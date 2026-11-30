@@ -20,14 +20,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import type { UniversityInfoOptions } from "@/lib/integrations/topwr";
 import type {
   RecruitmentAnalysis,
@@ -148,51 +140,31 @@ export function ImportPreviewTable({
         są pomijane — import nikogo nie nadpisuje.
       </p>
 
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Import</TableHead>
-              <TableHead>Osoba</TableHead>
-              <TableHead>Indeks</TableHead>
-              <TableHead>Konta</TableHead>
-              <TableHead>Studia</TableHead>
-              <TableHead>Sekcje</TableHead>
-              <TableHead>Uwagi</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {visibleRows.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={7}
-                  className="text-muted-foreground text-center"
-                >
-                  Nikt w pliku nie ma przypisanej sekcji. Pokaż wszystkich
-                  zgłoszonych, żeby wybrać osoby ręcznie.
-                </TableCell>
-              </TableRow>
-            ) : (
-              visibleRows.map(({ previewRow, index }) => (
-                <PreviewRow
-                  key={fields[index].id}
-                  form={form}
-                  index={index}
-                  previewRow={previewRow}
-                  sectionOptions={sectionOptions}
-                  universityInfo={universityInfo}
-                />
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
+      {visibleRows.length === 0 ? (
+        <p className="text-muted-foreground rounded-lg border border-dashed p-6 text-center text-sm">
+          Nikt w pliku nie ma przypisanej sekcji. Pokaż wszystkich zgłoszonych,
+          żeby wybrać osoby ręcznie.
+        </p>
+      ) : (
+        <ul className="space-y-3">
+          {visibleRows.map(({ previewRow, index }) => (
+            <PreviewRow
+              key={fields[index].id}
+              form={form}
+              index={index}
+              previewRow={previewRow}
+              sectionOptions={sectionOptions}
+              universityInfo={universityInfo}
+            />
+          ))}
+        </ul>
+      )}
 
       {form.formState.errors.root === undefined ? null : (
         <FieldError errors={[form.formState.errors.root]} />
       )}
 
-      <div className="flex gap-2">
+      <div className="bg-background/95 supports-backdrop-filter:bg-background/80 sticky bottom-0 -mx-4 flex flex-wrap gap-2 border-t px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
         <Button
           type="submit"
           disabled={form.formState.isSubmitting || includedCount === 0}
@@ -228,10 +200,11 @@ function PreviewRow({
   sectionOptions: { value: string; label: string }[];
   universityInfo: UniversityInfoOptions;
 }) {
-  const [include, department, studyYear, studyField] = useWatch({
+  const [include, fullName, department, studyYear, studyField] = useWatch({
     control: form.control,
     name: [
       `rows.${index}.include`,
+      `rows.${index}.fullName`,
       `rows.${index}.studyDepartment`,
       `rows.${index}.studyYear`,
       `rows.${index}.studyField`,
@@ -257,16 +230,20 @@ function PreviewRow({
     }));
 
   return (
-    <TableRow
-      className={cn("align-top", !include && "opacity-60")}
+    <li
+      className={cn(
+        "bg-card @container space-y-3 rounded-lg border p-3 transition-opacity sm:p-4",
+        !include && "opacity-60",
+      )}
       data-row-number={previewRow.rowNumber}
     >
-      <TableCell>
+      <div className="flex items-start gap-3">
         <Controller
           name={`rows.${index}.include`}
           control={form.control}
           render={({ field }) => (
             <Checkbox
+              className="mt-0.5"
               checked={field.value}
               disabled={previewRow.duplicateReason !== null}
               aria-label={label("Importuj")}
@@ -276,191 +253,217 @@ function PreviewRow({
             />
           )}
         />
-      </TableCell>
-
-      <TableCell className="min-w-72 space-y-1.5">
-        <TextField
-          control={form.control}
-          name={`rows.${index}.fullName`}
-          label={label("Imię i nazwisko")}
-        />
-        <TextField
-          control={form.control}
-          name={`rows.${index}.email`}
-          label={label("E-mail")}
-          placeholder="e-mail"
-        />
-        <Controller
-          name={`rows.${index}.emailKind`}
-          control={form.control}
-          render={({ field }) => (
-            <Select value={field.value} onValueChange={field.onChange}>
-              <SelectTrigger
-                className="w-full"
-                aria-label={label("Rodzaj adresu e-mail")}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="login">logowanie</SelectItem>
-                <SelectItem value="notification">powiadomienia</SelectItem>
-              </SelectContent>
-            </Select>
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <p className="truncate font-medium">
+              {fullName.trim() === "" ? "Bez imienia i nazwiska" : fullName}
+            </p>
+            <span className="text-muted-foreground text-xs">
+              wiersz {previewRow.rowNumber}
+            </span>
+            {previewRow.accepted ? null : (
+              <Badge variant="outline">nieprzyjęty w rekrutacji</Badge>
+            )}
+          </div>
+          {previewRow.duplicateReason === null ? null : (
+            <p className="text-muted-foreground text-xs">
+              Pominięty: {previewRow.duplicateReason}
+            </p>
           )}
-        />
-      </TableCell>
-
-      <TableCell className="min-w-28">
-        <TextField
-          control={form.control}
-          name={`rows.${index}.studentIndex`}
-          label={label("Indeks")}
-          placeholder="brak"
-        />
-      </TableCell>
-
-      <TableCell className="min-w-48 space-y-1.5">
-        <TextField
-          control={form.control}
-          name={`rows.${index}.githubUsername`}
-          label={label("GitHub")}
-          placeholder="GitHub"
-        />
-        <TextField
-          control={form.control}
-          name={`rows.${index}.discordId`}
-          label={label("Discord")}
-          placeholder="Discord"
-        />
-        <TextField
-          control={form.control}
-          name={`rows.${index}.facebookUrl`}
-          label={label("Facebook")}
-          placeholder="Facebook (link)"
-        />
-      </TableCell>
-
-      <TableCell className="min-w-64 space-y-1.5">
-        <Controller
-          name={`rows.${index}.studyDepartment`}
-          control={form.control}
-          render={({ field }) => (
-            <Select
-              value={field.value === "" ? emptySelectValue : field.value}
-              onValueChange={(value) => {
-                const next = value === emptySelectValue ? "" : value;
-                field.onChange(next);
-                const currentField = universityInfo.fieldsOfStudy.find(
-                  (option) => option.value === studyField,
-                );
-                if (
-                  currentField !== undefined &&
-                  currentField.department !== next
-                ) {
-                  form.setValue(`rows.${index}.studyField`, "");
-                }
-              }}
-            >
-              <SelectTrigger className="w-full" aria-label={label("Wydział")}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={emptySelectValue}>Wydział: brak</SelectItem>
-                {universityInfo.departments.map((option) => (
-                  <SelectItem key={option.id} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          {previewRow.duplicateReason !== null ||
+          previewRow.warnings.length === 0 ? null : (
+            <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-400">
+              {previewRow.warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
           )}
-        />
-        <Controller
-          name={`rows.${index}.studyField`}
-          control={form.control}
-          render={({ field }) => (
-            <Combobox
-              options={fieldOptions}
-              value={field.value}
-              onValueChange={(value) => {
-                field.onChange(value);
-                // A field of study always belongs to its own department.
-                const picked = universityInfo.fieldsOfStudy.find(
-                  (option) => option.value === value,
-                );
-                if (picked !== undefined) {
-                  form.setValue(
-                    `rows.${index}.studyDepartment`,
-                    picked.department,
+        </div>
+      </div>
+
+      <div className="grid gap-x-4 gap-y-3 @xl:grid-cols-2 @4xl:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_minmax(0,5fr)_minmax(0,3fr)]">
+        <FieldColumn title="Osoba">
+          <TextField
+            control={form.control}
+            name={`rows.${index}.fullName`}
+            label={label("Imię i nazwisko")}
+            placeholder="Imię i nazwisko"
+          />
+          <TextField
+            control={form.control}
+            name={`rows.${index}.email`}
+            label={label("E-mail")}
+            placeholder="e-mail"
+          />
+          <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-1.5">
+            <Controller
+              name={`rows.${index}.emailKind`}
+              control={form.control}
+              render={({ field }) => (
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger
+                    className="w-full"
+                    aria-label={label("Rodzaj adresu e-mail")}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="login">logowanie</SelectItem>
+                    <SelectItem value="notification">powiadomienia</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+            />
+            <TextField
+              control={form.control}
+              name={`rows.${index}.studentIndex`}
+              label={label("Indeks")}
+              placeholder="Indeks"
+            />
+          </div>
+        </FieldColumn>
+
+        <FieldColumn title="Konta">
+          <TextField
+            control={form.control}
+            name={`rows.${index}.githubUsername`}
+            label={label("GitHub")}
+            placeholder="GitHub"
+          />
+          <TextField
+            control={form.control}
+            name={`rows.${index}.discordId`}
+            label={label("Discord")}
+            placeholder="Discord"
+          />
+          <TextField
+            control={form.control}
+            name={`rows.${index}.facebookUrl`}
+            label={label("Facebook")}
+            placeholder="Facebook (link)"
+          />
+        </FieldColumn>
+
+        <FieldColumn title="Studia">
+          <Controller
+            name={`rows.${index}.studyDepartment`}
+            control={form.control}
+            render={({ field }) => (
+              <Select
+                value={field.value === "" ? emptySelectValue : field.value}
+                onValueChange={(value) => {
+                  const next = value === emptySelectValue ? "" : value;
+                  field.onChange(next);
+                  const currentField = universityInfo.fieldsOfStudy.find(
+                    (option) => option.value === studyField,
                   );
-                }
-              }}
-              placeholder="Kierunek"
-              aria-label={label("Kierunek")}
-            />
-          )}
-        />
-        <Controller
-          name={`rows.${index}.studyYear`}
-          control={form.control}
-          render={({ field }) => (
-            <Select
-              value={field.value === "" ? emptySelectValue : field.value}
-              onValueChange={(value) => {
-                field.onChange(value === emptySelectValue ? "" : value);
-              }}
-            >
-              <SelectTrigger className="w-full" aria-label={label("Rok")}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={emptySelectValue}>Rok: brak</SelectItem>
-                {studyYearOptions.map((year) => (
-                  <SelectItem key={year} value={year}>
-                    {year}
+                  if (
+                    currentField !== undefined &&
+                    currentField.department !== next
+                  ) {
+                    form.setValue(`rows.${index}.studyField`, "");
+                  }
+                }}
+              >
+                <SelectTrigger className="w-full" aria-label={label("Wydział")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={emptySelectValue}>
+                    Wydział: brak
                   </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        />
-      </TableCell>
+                  {universityInfo.departments.map((option) => (
+                    <SelectItem key={option.id} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          />
+          <Controller
+            name={`rows.${index}.studyField`}
+            control={form.control}
+            render={({ field }) => (
+              <Combobox
+                options={fieldOptions}
+                value={field.value}
+                onValueChange={(value) => {
+                  field.onChange(value);
+                  // A field of study always belongs to its own department.
+                  const picked = universityInfo.fieldsOfStudy.find(
+                    (option) => option.value === value,
+                  );
+                  if (picked !== undefined) {
+                    form.setValue(
+                      `rows.${index}.studyDepartment`,
+                      picked.department,
+                    );
+                  }
+                }}
+                placeholder="Kierunek"
+                aria-label={label("Kierunek")}
+              />
+            )}
+          />
+          <Controller
+            name={`rows.${index}.studyYear`}
+            control={form.control}
+            render={({ field }) => (
+              <Select
+                value={field.value === "" ? emptySelectValue : field.value}
+                onValueChange={(value) => {
+                  field.onChange(value === emptySelectValue ? "" : value);
+                }}
+              >
+                <SelectTrigger className="w-full" aria-label={label("Rok")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={emptySelectValue}>Rok: brak</SelectItem>
+                  {studyYearOptions.map((year) => (
+                    <SelectItem key={year} value={year}>
+                      {year}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          />
+        </FieldColumn>
 
-      <TableCell className="min-w-48">
-        <Controller
-          name={`rows.${index}.sectionIds`}
-          control={form.control}
-          render={({ field }) => (
-            <MultiSelect
-              options={sectionOptions}
-              value={field.value}
-              onChange={field.onChange}
-              placeholder="Sekcje"
-              aria-label={label("Sekcje")}
-            />
-          )}
-        />
-      </TableCell>
+        <FieldColumn title="Sekcje">
+          <Controller
+            name={`rows.${index}.sectionIds`}
+            control={form.control}
+            render={({ field }) => (
+              <MultiSelect
+                options={sectionOptions}
+                value={field.value}
+                onChange={field.onChange}
+                placeholder="Sekcje"
+                aria-label={label("Sekcje")}
+              />
+            )}
+          />
+        </FieldColumn>
+      </div>
+    </li>
+  );
+}
 
-      <TableCell className="min-w-56 space-y-1 text-xs whitespace-normal">
-        {previewRow.accepted ? null : (
-          <Badge variant="outline">nieprzyjęty w rekrutacji</Badge>
-        )}
-        {previewRow.duplicateReason === null ? null : (
-          <p className="text-muted-foreground">
-            Pominięty: {previewRow.duplicateReason}
-          </p>
-        )}
-        {previewRow.duplicateReason !== null ||
-        previewRow.warnings.length === 0 ? null : (
-          <ul className="space-y-0.5 text-amber-700 dark:text-amber-400">
-            {previewRow.warnings.map((warning) => (
-              <li key={warning}>{warning}</li>
-            ))}
-          </ul>
-        )}
-      </TableCell>
-    </TableRow>
+function FieldColumn({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <p className="text-muted-foreground text-xs font-medium">{title}</p>
+      {children}
+    </div>
   );
 }
 
