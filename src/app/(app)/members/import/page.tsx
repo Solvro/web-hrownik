@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { section } from "@/db/schema/sections";
 import { getCurrentMember } from "@/lib/current-member";
 import { getUniversityInfoOptionsOrEmpty } from "@/lib/integrations/topwr";
+import { suggestRecruitmentEdition } from "@/lib/member-import/edition";
 import { can, getMemberPermissions } from "@/lib/permissions";
 
 export default async function ImportMembersPage() {
@@ -68,6 +69,7 @@ export default async function ImportMembersPage() {
         sections={sections.map(({ id, name }) => ({ id, name }))}
         universityInfo={universityInfo}
         defaultJoinedAt={today}
+        suggestedEdition={suggestRecruitmentEdition(today)}
       />
     </div>
   );

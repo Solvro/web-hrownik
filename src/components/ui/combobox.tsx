@@ -66,7 +66,9 @@ export function Combobox({
           disabled={disabled}
           className={cn("w-full justify-between font-normal", className)}
         >
-          <span className={cn(value === "" && "text-muted-foreground")}>
+          <span
+            className={cn("truncate", value === "" && "text-muted-foreground")}
+          >
             {selected ? selected.label : placeholder}
           </span>
           <ChevronsUpDown className="text-muted-foreground size-4 shrink-0 opacity-50" />

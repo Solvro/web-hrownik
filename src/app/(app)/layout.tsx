@@ -98,7 +98,7 @@ export default async function AppLayout({
         memberEmail={user.email}
         grantKeys={[...permissions.grants]}
       />
-      <SidebarInset>
+      <SidebarInset className="min-w-0">
         <header className="flex h-12 items-center border-b px-4">
           <SidebarTrigger />
         </header>
