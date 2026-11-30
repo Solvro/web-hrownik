@@ -167,6 +167,27 @@ describe("matchSection", () => {
     expect(matchSection(raw, [management, promo])?.id ?? null).toBe(expected);
   });
 
+  it.each([
+    ["UI/UX Design", "graphics"],
+    ["UI/UX", "graphics"],
+    ["Projektowanie UI/UX", "graphics"],
+    ["ui/ux design", "graphics"],
+    ["Grafika", null],
+  ])("sends %j to Grafika i UI/UX", (raw, expected) => {
+    const graphics = { id: "graphics", name: "Grafika i UI/UX" };
+    const backend = { id: "backend", name: "Backend" };
+    expect(matchSection(raw, [backend, graphics])?.id ?? null).toBe(expected);
+  });
+
+  it("prefers Grafika i UI/UX to an older UI/UX section", () => {
+    expect(
+      matchSection("UI/UX Design", [
+        { id: "uiux", name: "UI/UX" },
+        { id: "graphics", name: "Grafika i UI/UX" },
+      ])?.id,
+    ).toBe("graphics");
+  });
+
   it("prefers an existing Project Management section to the alias", () => {
     expect(
       matchSection("Project management", [

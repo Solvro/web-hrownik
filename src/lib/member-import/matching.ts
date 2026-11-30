@@ -179,7 +179,9 @@ export function matchSection<Section extends { name: string }>(
     return exact;
   }
 
-  const aliasTarget = exactSectionAliases.get(raw);
+  const aliasTarget =
+    exactSectionAliases.get(raw) ??
+    (/UI\/UX/i.test(raw) ? "Grafika i UI/UX" : undefined);
   const aliasedSection = sections.find(
     (section) => section.name === aliasTarget,
   );
