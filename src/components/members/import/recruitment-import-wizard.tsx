@@ -57,10 +57,12 @@ export function RecruitmentImportWizard({
   sections,
   universityInfo,
   defaultJoinedAt,
+  suggestedEdition,
 }: {
   sections: { id: string; name: string }[];
   universityInfo: UniversityInfoOptions;
   defaultJoinedAt: string;
+  suggestedEdition: string;
 }) {
   const [state, setState] = useState<WizardState>({ step: "upload" });
   const [uploadDefaults, setUploadDefaults] = useState({
@@ -133,7 +135,11 @@ export function RecruitmentImportWizard({
       </ol>
 
       {state.step === "upload" ? (
-        <ImportUploadStep defaultValues={uploadDefaults} onUpload={onUpload} />
+        <ImportUploadStep
+          defaultValues={uploadDefaults}
+          suggestedEdition={suggestedEdition}
+          onUpload={onUpload}
+        />
       ) : null}
 
       {state.step === "mapping" ? (

@@ -38,7 +38,7 @@ export async function resetMembersAndSections(
     "Mobile",
     "UI/UX",
     "Management",
-    "Promocja",
+    "Promo",
   ],
 ): Promise<Record<string, string>> {
   const adminMemberId = await getAdminMemberId();

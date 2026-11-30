@@ -175,7 +175,7 @@ describe("analyzing an Eventownik export", () => {
     expect(row(analysis, 8)).toMatchObject({
       studyField: "",
       studyYear: "",
-      sectionIds: [sectionIds.Promocja],
+      sectionIds: [sectionIds.Promo],
       warnings: [
         "Nie rozpoznano roku studiów: „5 rok, I stopień”",
         "Nie dopasowano kierunku — wybierz z listy: „IST”",

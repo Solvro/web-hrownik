@@ -20,9 +20,11 @@ export type RecruitmentUpload = RecruitmentUploadValues;
 
 export function ImportUploadStep({
   defaultValues,
+  suggestedEdition,
   onUpload,
 }: {
   defaultValues: { edition: string; joinedAt: string };
+  suggestedEdition: string;
   onUpload: (upload: RecruitmentUpload) => Promise<string | null>;
 }) {
   const form = useForm<
@@ -89,12 +91,29 @@ export function ImportUploadStep({
           render={({ field, fieldState }) => (
             <Field data-invalid={fieldState.invalid}>
               <FieldLabel htmlFor={field.name}>Edycja rekrutacji</FieldLabel>
-              <Input
-                {...field}
-                id={field.name}
-                placeholder="np. Rekrutacja 2026Z"
-                aria-invalid={fieldState.invalid}
-              />
+              <div className="flex gap-2">
+                <Input
+                  {...field}
+                  id={field.name}
+                  placeholder={`np. ${suggestedEdition}`}
+                  aria-invalid={fieldState.invalid}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={field.value === suggestedEdition}
+                  onClick={() => {
+                    form.setValue("edition", suggestedEdition, {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    });
+                  }}
+                  className="max-w-56 shrink-0 truncate"
+                  title={suggestedEdition}
+                >
+                  {suggestedEdition}
+                </Button>
+              </div>
               <FieldDescription>
                 Zapisywana przy każdej zaimportowanej osobie, żeby było wiadomo,
                 z której rekrutacji przyszła.
