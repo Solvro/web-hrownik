@@ -151,7 +151,7 @@ export const eventownikParticipants: Participant[] = [
   },
   {
     // Row 8 — field given as an abbreviation, unrecognisable year,
-    // "Promotion" stored as "Promocja" in HRownik.
+    // "Promotion" stored as "Promo" in HRownik.
     participantUuid: "0b6f6c1e-1a2b-4c3d-8e9f-000000000007",
     email: "100007@student.pwr.edu.pl",
     Imię: "Grzegorz",

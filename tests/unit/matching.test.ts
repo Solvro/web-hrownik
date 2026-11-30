@@ -157,9 +157,14 @@ describe("matchSection", () => {
     ["project management", null],
     ["Project  management", null],
     ["Advanced Project management", null],
+    ["Promotion", "promo"],
+    ["Promocja", "promo"],
+    ["promotion", null],
+    ["Promocja wydarzeń", null],
   ])("matches the complete section alias %j", (raw, expected) => {
     const management = { id: "management", name: "Management" };
-    expect(matchSection(raw, [management])?.id ?? null).toBe(expected);
+    const promo = { id: "promo", name: "Promo" };
+    expect(matchSection(raw, [management, promo])?.id ?? null).toBe(expected);
   });
 
   it("prefers an existing Project Management section to the alias", () => {

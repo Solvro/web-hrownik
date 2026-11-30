@@ -164,6 +164,8 @@ const sectionAliasGroups = [
 const exactSectionAliases = new Map([
   ["Project management", "Management"],
   ["Project Management", "Management"],
+  ["Promotion", "Promo"],
+  ["Promocja", "Promo"],
 ]);
 
 /** An existing section by (aliased) name; the import never creates sections. */
