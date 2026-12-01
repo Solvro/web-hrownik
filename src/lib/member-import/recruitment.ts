@@ -48,10 +48,29 @@ export interface UniversityReference {
   fieldsOfStudy: FieldOfStudyOption[];
 }
 
+/** Preview fields a warning can point at. */
+export type RecruitmentWarningField =
+  | "email"
+  | "studentIndex"
+  | "githubUsername"
+  | "discordId"
+  | "facebookUrl"
+  | "studyYear"
+  | "studyDepartment"
+  | "studyField"
+  | "sectionIds";
+
+/** A value from the file that needs a look; `raw` is the cell text as read. */
+export interface RecruitmentWarning {
+  field: RecruitmentWarningField;
+  message: string;
+  raw: string;
+}
+
 export interface RecruitmentPreviewRow extends RecruitmentImportRow {
   /** Has a final section in the export, i.e. was accepted in recruitment. */
   accepted: boolean;
-  warnings: string[];
+  warnings: RecruitmentWarning[];
   /** Set when the person already exists (or appears earlier in the file); never imported. */
   duplicateReason: string | null;
 }
@@ -61,6 +80,8 @@ export interface RecruitmentAnalysis {
   mapping: ColumnMapping;
   detected: Partial<Record<RecruitmentImportField, DetectedColumn>>;
   missingFields: RequiredMapping[];
+  /** First non-empty value of each column, to show what a column holds. */
+  columnSamples: string[];
   rows: RecruitmentPreviewRow[];
 }
 
@@ -76,7 +97,7 @@ export type RecruitmentCommitResult =
   | { ok: true; summary: ImportSummary<RecruitmentImportRowResult> }
   | { ok: false; error: string };
 
-const deniedMessage = "Tylko zarząd może importować członków.";
+const deniedMessage = "Import członków jest dostępny dla zarządu.";
 
 /**
  * Reads an uploaded Eventownik export and returns the column mapping (auto-
@@ -116,7 +137,10 @@ export async function analyzeRecruitmentFile({
       ]),
     );
   if (Object.values(resolvedMapping).some((index) => index >= headers.length)) {
-    return { ok: false, error: "Mapowanie wskazuje kolumnę spoza pliku." };
+    return {
+      ok: false,
+      error: "Mapowanie wskazuje kolumnę, której w pliku brakuje.",
+    };
   }
 
   const analysis: RecruitmentAnalysis = {
@@ -124,6 +148,11 @@ export async function analyzeRecruitmentFile({
     mapping: resolvedMapping,
     detected,
     missingFields: missingRequiredFields(resolvedMapping),
+    columnSamples: headers.map((_, columnIndex) =>
+      truncate(
+        rows.map((cells) => cells[columnIndex] ?? "").find(Boolean) ?? "",
+      ),
+    ),
     rows: [],
   };
   if (analysis.missingFields.length > 0) {
@@ -165,8 +194,7 @@ export async function commitRecruitmentRows({
   if (!parsed.success) {
     return {
       ok: false,
-      error:
-        "Dane importu są nieprawidłowe — wróć do podglądu i popraw zaznaczone pola.",
+      error: "Część pól ma błędy. Wróć do podglądu i popraw zaznaczone pola.",
     };
   }
   const { edition, joinedAt } = parsed.data;
@@ -197,7 +225,7 @@ export async function commitRecruitmentRows({
         rowNumber: row.rowNumber,
         fullName: row.fullName,
         outcome: "error",
-        detail: "Nieznany wydział lub kierunek — wybierz je z listy ToPWR.",
+        detail: "Wydział albo kierunek spoza listy ToPWR. Wybierz je z listy.",
       });
       continue;
     }
@@ -308,7 +336,7 @@ function buildRecruitmentPreview({
         ? value
         : value.replaceAll(/\s+/g, " ").trim();
     };
-    const warnings: string[] = [];
+    const warnings: RecruitmentWarning[] = [];
 
     const fullName =
       read("fullName") ||
@@ -318,34 +346,46 @@ function buildRecruitmentPreview({
       continue;
     }
 
+    // Values that can't be normalized stay in the row as read, so the board
+    // fixes them in place instead of retyping them.
     const email = normalizeEmail(rawEmail);
     if (email === null && rawEmail !== "") {
-      warnings.push(rawValueWarning("Nieprawidłowy adres e-mail", rawEmail));
+      warnings.push(
+        warning("email", "Ten adres e-mail wygląda na niepełny", rawEmail),
+      );
     }
 
     const rawIndex = read("studentIndex");
     const studentIndex = normalizeStudentIndex(rawIndex);
     if (studentIndex === null && rawIndex !== "") {
       warnings.push(
-        rawValueWarning(
-          "Nieprawidłowy numer indeksu — popraw ręcznie",
-          rawIndex,
-        ),
+        warning("studentIndex", "Numer indeksu ma 6 cyfr", rawIndex),
       );
     }
 
     const rawGithub = read("githubUsername");
-    let githubUsername = normalizeGithubUsername(rawGithub);
+    const githubUsername =
+      normalizeGithubUsername(rawGithub) ??
+      githubUsernameFromPortfolio(read("githubPortfolio"));
     if (githubUsername === null && rawGithub !== "") {
-      warnings.push(rawValueWarning("Nie rozpoznano konta GitHub", rawGithub));
+      warnings.push(
+        warning(
+          "githubUsername",
+          "Wpisz samą nazwę użytkownika z GitHuba",
+          rawGithub,
+        ),
+      );
     }
-    githubUsername ??= githubUsernameFromPortfolio(read("githubPortfolio"));
 
     const rawDiscord = read("discordId");
     const discordId = normalizeDiscord(rawDiscord);
     if (discordId === null && rawDiscord !== "") {
       warnings.push(
-        rawValueWarning("Nie rozpoznano konta Discord", rawDiscord),
+        warning(
+          "discordId",
+          "To link, a potrzebna jest nazwa użytkownika albo ID",
+          rawDiscord,
+        ),
       );
     }
 
@@ -353,14 +393,14 @@ function buildRecruitmentPreview({
     const facebookUrl = normalizeFacebookUrl(rawFacebook);
     if (facebookUrl === null && rawFacebook !== "") {
       warnings.push(
-        rawValueWarning("Facebook bez linku do profilu", rawFacebook),
+        warning("facebookUrl", "Wklej link do profilu", rawFacebook),
       );
     }
 
     const rawYear = read("studyYear");
     const year = normalizeStudyYear(rawYear);
     if (year === null && rawYear !== "") {
-      warnings.push(rawValueWarning("Nie rozpoznano roku studiów", rawYear));
+      warnings.push(warning("studyYear", "Wybierz rok z listy", rawYear));
     }
 
     const rawDepartment = read("studyDepartment");
@@ -370,7 +410,9 @@ function buildRecruitmentPreview({
       rawDepartment !== "" &&
       normalizeForMatching(rawDepartment) !== "inny"
     ) {
-      warnings.push(rawValueWarning("Nie rozpoznano wydziału", rawDepartment));
+      warnings.push(
+        warning("studyDepartment", "Wybierz wydział z listy", rawDepartment),
+      );
     }
 
     const rawField = read("studyField");
@@ -387,7 +429,7 @@ function buildRecruitmentPreview({
           );
     if (field === null && rawField !== "") {
       warnings.push(
-        rawValueWarning("Nie dopasowano kierunku — wybierz z listy", rawField),
+        warning("studyField", "Wybierz kierunek z listy", rawField),
       );
     }
 
@@ -396,9 +438,7 @@ function buildRecruitmentPreview({
     for (const name of splitList(rawSections)) {
       const matched = matchSection(name, sections);
       if (matched === null) {
-        warnings.push(
-          rawValueWarning("Nie znaleziono sekcji — wybierz ręcznie", name),
-        );
+        warnings.push(warning("sectionIds", "Wybierz sekcję z listy", name));
       } else if (!sectionIds.includes(matched.id)) {
         sectionIds.push(matched.id);
       }
@@ -421,12 +461,12 @@ function buildRecruitmentPreview({
       include: accepted && duplicateReason === null,
       accepted,
       fullName,
-      email: identity.email,
+      email: email?.email ?? rawEmail,
       emailKind: email?.kind ?? "notification",
-      studentIndex: identity.studentIndex,
-      githubUsername: identity.githubUsername,
-      discordId: discordId ?? "",
-      facebookUrl: facebookUrl ?? "",
+      studentIndex: studentIndex ?? rawIndex,
+      githubUsername: githubUsername ?? rawGithub,
+      discordId: discordId ?? rawDiscord,
+      facebookUrl: facebookUrl ?? rawFacebook,
       studyDepartment: department?.value ?? "",
       studyField: field?.value ?? "",
       studyYear: year?.studyYear ?? "",
@@ -557,7 +597,7 @@ function findDuplicate(
 ): string | null {
   const byExternalId = getKey(index.byExternalId, identity.externalId);
   if (byExternalId !== undefined) {
-    return `To zgłoszenie zostało już zaimportowane (${describeOwner(byExternalId, false)}).`;
+    return `To zgłoszenie jest już w HRowniku (${describeOwner(byExternalId, false)}).`;
   }
   const checks: [Map<string, IdentityOwner>, string, string][] = [
     [index.byEmail, identity.email, "adres e-mail"],
@@ -619,17 +659,24 @@ function describeRowError(error: unknown): string {
       ? cause.code
       : undefined;
   if (code === "23505") {
-    return "Członek z tymi danymi już istnieje.";
+    return "W międzyczasie ktoś dodał członka z tymi danymi.";
   }
   if (code === "23503") {
-    return "Wybrana sekcja już nie istnieje.";
+    return "Wybraną sekcję usunięto w trakcie importu.";
   }
-  return "Nie udało się zapisać tego wiersza.";
+  return "Zapis tego wiersza się nie powiódł.";
 }
 
-function rawValueWarning(message: string, raw: string): string {
-  const value = raw.length > 60 ? `${raw.slice(0, 59)}…` : raw;
-  return `${message}: „${value}”`;
+function warning(
+  field: RecruitmentWarningField,
+  message: string,
+  raw: string,
+): RecruitmentWarning {
+  return { field, message, raw };
+}
+
+function truncate(value: string): string {
+  return value.length > 60 ? `${value.slice(0, 59)}…` : value;
 }
 
 function memberOwner(name: string): IdentityOwner {

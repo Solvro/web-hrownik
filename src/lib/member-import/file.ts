@@ -32,7 +32,7 @@ export async function readImportTable(file: File): Promise<ImportTableResult> {
       return {
         ok: false,
         error:
-          "Nie udało się odczytać pliku XLSX. Wgraj eksport uczestników z Eventownika.",
+          "Nie da się odczytać tego pliku XLSX. Pobierz eksport uczestników z Eventownika jeszcze raz.",
       };
     }
   } else if (/\.csv$/i.test(file.name)) {
@@ -40,7 +40,7 @@ export async function readImportTable(file: File): Promise<ImportTableResult> {
   } else {
     return {
       ok: false,
-      error: "Nieobsługiwany format pliku — wgraj plik .xlsx albo .csv.",
+      error: "Obsługujemy tylko pliki .xlsx i .csv.",
     };
   }
 
@@ -48,7 +48,7 @@ export async function readImportTable(file: File): Promise<ImportTableResult> {
   const headerIndex = trimmed.findIndex((row) => !isBlank(row));
   const rows = trimmed.slice(headerIndex + 1);
   if (headerIndex === -1 || rows.every((row) => isBlank(row))) {
-    return { ok: false, error: "Plik nie zawiera żadnych zgłoszeń." };
+    return { ok: false, error: "W pliku jest tylko nagłówek, bez zgłoszeń." };
   }
   return {
     ok: true,

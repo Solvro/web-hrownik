@@ -10,7 +10,10 @@ import {
   recruitmentImportFields,
   requiredMappingLabels,
 } from "@/lib/member-import/columns";
-import { githubUsernamePattern } from "@/lib/member-import/normalize";
+import {
+  githubUsernamePattern,
+  normalizeDiscord,
+} from "@/lib/member-import/normalize";
 import { studyYearOptions } from "@/lib/schemas/members";
 
 const maxImportFileBytes = 5 * 1024 * 1024;
@@ -24,11 +27,7 @@ const importFileSchema = z
     error: "Plik jest za duży (maks. 5 MB)",
   });
 
-const editionSchema = z
-  .string()
-  .trim()
-  .min(1, "Podaj nazwę edycji rekrutacji")
-  .max(120);
+const editionSchema = z.string().trim().min(1, "Wpisz nazwę edycji").max(120);
 
 const joinedAtSchema = z.iso.date("Podaj datę dołączenia");
 
@@ -47,7 +46,7 @@ const columnMappingSchema = z
       const columns = Object.values(mapping);
       return new Set(columns).size === columns.length;
     },
-    { error: "Każda kolumna może zasilać tylko jedno pole." },
+    { error: "Jedna kolumna może trafić tylko do jednego pola." },
   );
 
 /** What the analyze action accepts: the file plus an optional mapping override (JSON). */
@@ -62,7 +61,8 @@ export const recruitmentAnalyzeInputSchema = z.object({
       } catch {
         context.addIssue({
           code: "custom",
-          message: "Nieprawidłowe mapowanie kolumn.",
+          message:
+            "Mapowanie kolumn jest uszkodzone. Wczytaj plik jeszcze raz.",
         });
         return z.NEVER;
       }
@@ -105,7 +105,7 @@ export const columnMappingFormSchema = z
         context.addIssue({
           code: "custom",
           path: [field],
-          message: `Ta kolumna jest już przypisana do pola „${recruitmentImportFieldLabels[previous]}”`,
+          message: `Tę kolumnę wybrano już w polu „${recruitmentImportFieldLabels[previous]}”`,
         });
       }
     }
@@ -178,22 +178,22 @@ export const recruitmentImportRowSchema = z
       issue("email", "Podaj poprawny adres e-mail");
     }
     if (row.studentIndex !== "" && !/^\d{6}$/.test(row.studentIndex)) {
-      issue("studentIndex", "Indeks to 6 cyfr");
+      issue("studentIndex", "Numer indeksu ma 6 cyfr");
     }
     if (
       row.githubUsername !== "" &&
       !githubUsernamePattern.test(row.githubUsername)
     ) {
-      issue("githubUsername", "Nieprawidłowa nazwa użytkownika GitHub");
+      issue("githubUsername", "Wpisz samą nazwę użytkownika z GitHuba");
     }
-    if (row.discordId !== "" && !/^\S{2,32}$/.test(row.discordId)) {
-      issue("discordId", "Nieprawidłowa nazwa lub ID Discorda");
+    if (row.discordId !== "" && normalizeDiscord(row.discordId) === null) {
+      issue("discordId", "Wpisz nazwę użytkownika albo ID z Discorda");
     }
     if (
       row.facebookUrl !== "" &&
       !z.url({ protocol: /^https?$/ }).safeParse(row.facebookUrl).success
     ) {
-      issue("facebookUrl", "Podaj link zaczynający się od http(s)://");
+      issue("facebookUrl", "Wklej link do profilu, np. https://facebook.com/…");
     }
   });
 

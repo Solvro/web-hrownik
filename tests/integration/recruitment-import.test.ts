@@ -66,11 +66,29 @@ function row(analysis: RecruitmentAnalysis, rowNumber: number) {
   return found;
 }
 
-/** What the board submits after fixing the one broken e-mail in the file. */
+const clearableFields = [
+  "studentIndex",
+  "githubUsername",
+  "discordId",
+  "facebookUrl",
+] as const;
+
+/**
+ * What the board submits: the broken e-mail fixed, and the other values the
+ * preview flagged (left in the inputs as read from the file) cleared.
+ */
 function reviewedRows(analysis: RecruitmentAnalysis) {
-  return analysis.rows.map((r) =>
-    r.rowNumber === 10 ? { ...r, email: "hanna.brakmaila@example.com" } : r,
-  );
+  return analysis.rows.map((r) => {
+    const reviewed = { ...r };
+    for (const field of clearableFields) {
+      if (r.warnings.some((w) => w.field === field && w.raw === r[field])) {
+        reviewed[field] = "";
+      }
+    }
+    return r.rowNumber === 10
+      ? { ...reviewed, email: "hanna.brakmaila@example.com" }
+      : reviewed;
+  });
 }
 
 async function commit(rows: unknown[]) {
@@ -140,30 +158,54 @@ describe("analyzing an Eventownik export", () => {
       warnings: [],
     });
     expect(row(analysis, 5)).toMatchObject({
-      studentIndex: "",
+      studentIndex: "12345",
       studyDepartment: "",
       studyField: "",
       studyYear: "III inżynierski",
       githubUsername: "dawid-spoza",
       discordId: "dawid.spoza",
-      facebookUrl: "",
+      facebookUrl: "Dawid Spoza",
       sectionIds: [sectionIds["UI/UX"]],
       warnings: [
-        "Nieprawidłowy numer indeksu — popraw ręcznie: „12345”",
-        "Facebook bez linku do profilu: „Dawid Spoza”",
-        "Nie dopasowano kierunku — wybierz z listy: „Kognitywistyka”",
+        {
+          field: "studentIndex",
+          message: "Numer indeksu ma 6 cyfr",
+          raw: "12345",
+        },
+        {
+          field: "facebookUrl",
+          message: "Wklej link do profilu",
+          raw: "Dawid Spoza",
+        },
+        {
+          field: "studyField",
+          message: "Wybierz kierunek z listy",
+          raw: "Kognitywistyka",
+        },
       ],
     });
     expect(row(analysis, 6)).toMatchObject({
       studyYear: "I magisterski",
       studyField: "Informatyka stosowana w j. angielskim (II stopień, W4)",
-      githubUsername: "",
-      discordId: "",
+      githubUsername: "https://share.example.com/ewa",
+      discordId: "https://discord.gg/abcDEF",
       sectionIds: [sectionIds.Management],
       warnings: [
-        "Nie rozpoznano konta GitHub: „https://share.example.com/ewa”",
-        "Nie rozpoznano konta Discord: „https://discord.gg/abcDEF”",
-        "Nie znaleziono sekcji — wybierz ręcznie: „Robotyka”",
+        {
+          field: "githubUsername",
+          message: "Wpisz samą nazwę użytkownika z GitHuba",
+          raw: "https://share.example.com/ewa",
+        },
+        {
+          field: "discordId",
+          message: "To link, a potrzebna jest nazwa użytkownika albo ID",
+          raw: "https://discord.gg/abcDEF",
+        },
+        {
+          field: "sectionIds",
+          message: "Wybierz sekcję z listy",
+          raw: "Robotyka",
+        },
       ],
     });
     expect(row(analysis, 7)).toMatchObject({
@@ -177,8 +219,16 @@ describe("analyzing an Eventownik export", () => {
       studyYear: "",
       sectionIds: [sectionIds.Promo],
       warnings: [
-        "Nie rozpoznano roku studiów: „5 rok, I stopień”",
-        "Nie dopasowano kierunku — wybierz z listy: „IST”",
+        {
+          field: "studyYear",
+          message: "Wybierz rok z listy",
+          raw: "5 rok, I stopień",
+        },
+        {
+          field: "studyField",
+          message: "Wybierz kierunek z listy",
+          raw: "IST",
+        },
       ],
     });
     expect(row(analysis, 9)).toMatchObject({
@@ -187,8 +237,14 @@ describe("analyzing an Eventownik export", () => {
       duplicateReason: "Wiersz 2 w pliku ma ten sam adres e-mail.",
     });
     expect(row(analysis, 10)).toMatchObject({
-      email: "",
-      warnings: ["Nieprawidłowy adres e-mail: „hanna.brakmaila@”"],
+      email: "hanna.brakmaila@",
+      warnings: [
+        {
+          field: "email",
+          message: "Ten adres e-mail wygląda na niepełny",
+          raw: "hanna.brakmaila@",
+        },
+      ],
     });
   });
 
@@ -224,13 +280,16 @@ describe("analyzing an Eventownik export", () => {
   it.each([
     [
       JSON.stringify({ email: 1, firstName: 99 }),
-      "Mapowanie wskazuje kolumnę spoza pliku.",
+      "Mapowanie wskazuje kolumnę, której w pliku brakuje.",
     ],
     [
       JSON.stringify({ email: 1, firstName: 1 }),
-      "Każda kolumna może zasilać tylko jedno pole.",
+      "Jedna kolumna może trafić tylko do jednego pola.",
     ],
-    ["{not json", "Nieprawidłowe mapowanie kolumn."],
+    [
+      "{not json",
+      "Mapowanie kolumn jest uszkodzone. Wczytaj plik jeszcze raz.",
+    ],
   ])("rejects an invalid mapping override %s", async (mapping, error) => {
     expect(await analyze(undefined, mapping)).toEqual({ ok: false, error });
   });
@@ -284,12 +343,12 @@ describe("analyzing an Eventownik export", () => {
     [
       "a corrupted spreadsheet",
       new File(["definitely not a zip"], "participants.xlsx"),
-      "Nie udało się odczytać pliku XLSX. Wgraj eksport uczestników z Eventownika.",
+      "Nie da się odczytać tego pliku XLSX. Pobierz eksport uczestników z Eventownika jeszcze raz.",
     ],
     [
       "a sheet with headers only",
       xlsxFile([[...eventownikHeaders]]),
-      "Plik nie zawiera żadnych zgłoszeń.",
+      "W pliku jest tylko nagłówek, bez zgłoszeń.",
     ],
     [
       "a file over 5 MB",
@@ -432,7 +491,7 @@ describe("committing a recruitment import", () => {
     expect(importedRows.every((r) => r.duplicateReason !== null)).toBe(true);
     expect(importedRows.some((r) => r.include)).toBe(false);
     expect(row(second, 2).duplicateReason).toBe(
-      "To zgłoszenie zostało już zaimportowane (członek „Anna Testowa”).",
+      "To zgłoszenie jest już w HRowniku (członek „Anna Testowa”).",
     );
 
     // Even when the board ticks every one of them again.
@@ -473,7 +532,7 @@ describe("committing a recruitment import", () => {
     expect(summary).toMatchObject({ created: 2, skipped: 0, errors: 1 });
     expect(summary.rows.find((r) => r.rowNumber === 3)).toMatchObject({
       outcome: "error",
-      detail: "Wybrana sekcja już nie istnieje.",
+      detail: "Wybraną sekcję usunięto w trakcie importu.",
     });
     const members = await importedMembers();
     expect(members.map((m) => m.fullName).toSorted(byText)).toEqual([
@@ -512,6 +571,29 @@ describe("committing a recruitment import", () => {
     ).toEqual([sectionIds.Frontend, sectionIds.Mobile].toSorted(byText));
   });
 
+  it.each([
+    ["discordId", "https://discord.gg/abcDEF"],
+    ["facebookUrl", "Dawid Spoza"],
+    ["studentIndex", "12345"],
+  ] as const)(
+    "keeps an unreadable %s from the file out of the database",
+    async (field, raw) => {
+      const analysis = await analyzeOk();
+      const rows = reviewedRows(analysis).map((r) =>
+        r.rowNumber === 2 ? { ...r, [field]: raw } : r,
+      );
+
+      const result = await commitRecruitmentRows({
+        actorMemberId: adminId,
+        input: { edition, joinedAt, rows },
+        university,
+      });
+
+      expect(result.ok).toBe(false);
+      expect(await importedMembers()).toEqual([]);
+    },
+  );
+
   it("rejects the whole submission when an included row is invalid", async () => {
     const analysis = await analyzeOk();
 
@@ -523,8 +605,7 @@ describe("committing a recruitment import", () => {
 
     expect(result).toEqual({
       ok: false,
-      error:
-        "Dane importu są nieprawidłowe — wróć do podglądu i popraw zaznaczone pola.",
+      error: "Część pól ma błędy. Wróć do podglądu i popraw zaznaczone pola.",
     });
     expect(await importedMembers()).toEqual([]);
   });
@@ -550,7 +631,7 @@ describe("committing a recruitment import", () => {
         rowNumber: 2,
         fullName: "Anna Testowa",
         outcome: "error",
-        detail: "Nieznany wydział lub kierunek — wybierz je z listy ToPWR.",
+        detail: "Wydział albo kierunek spoza listy ToPWR. Wybierz je z listy.",
       },
       expect.objectContaining({ rowNumber: 7, outcome: "created" }),
     ]);
@@ -601,7 +682,7 @@ describe("authorization", () => {
       ).rejects.toThrow(
         actorMemberId === null
           ? "Unauthorized"
-          : "Tylko zarząd może importować członków.",
+          : "Import członków jest dostępny dla zarządu.",
       );
       await expect(
         commitRecruitmentRows({
@@ -612,7 +693,7 @@ describe("authorization", () => {
       ).rejects.toThrow(
         actorMemberId === null
           ? "Unauthorized"
-          : "Tylko zarząd może importować członków.",
+          : "Import członków jest dostępny dla zarządu.",
       );
     }
   });
