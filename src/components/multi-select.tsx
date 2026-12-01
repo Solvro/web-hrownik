@@ -32,6 +32,7 @@ export function MultiSelect({
   onChange,
   placeholder = "Wybierz...",
   id,
+  className,
   "aria-label": ariaLabel,
   "aria-invalid": ariaInvalid,
 }: {
@@ -40,6 +41,8 @@ export function MultiSelect({
   onChange: (value: string[]) => void;
   placeholder?: string;
   id?: string;
+  /** Extra classes for the trigger button. */
+  className?: string;
   "aria-label"?: string;
   "aria-invalid"?: boolean;
 }) {
@@ -86,7 +89,7 @@ export function MultiSelect({
             aria-label={ariaLabel}
             aria-invalid={ariaInvalid}
             id={id}
-            className="w-full justify-between font-normal"
+            className={cn("w-full justify-between font-normal", className)}
           >
             <span className="text-muted-foreground">
               {selected.length === 0

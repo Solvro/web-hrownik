@@ -1,7 +1,9 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useForm } from "react-hook-form";
+import { ArrowRight, FileSpreadsheet, Sparkles, Upload } from "lucide-react";
+import { useEffect } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import type * as z from "zod";
 
 import { Button } from "@/components/ui/button";
@@ -15,16 +17,20 @@ import {
 import { Input } from "@/components/ui/input";
 import type { RecruitmentUploadValues } from "@/lib/schemas/member-import";
 import { recruitmentUploadSchema } from "@/lib/schemas/member-import";
+import { cn } from "@/lib/utils";
 
 export type RecruitmentUpload = RecruitmentUploadValues;
 
 export function ImportUploadStep({
   defaultValues,
   suggestedEdition,
+  onValuesChange,
   onUpload,
 }: {
   defaultValues: { edition: string; joinedAt: string };
   suggestedEdition: string;
+  /** Edition and date as typed, to restore them after a refresh. */
+  onValuesChange: (values: { edition: string; joinedAt: string }) => void;
   onUpload: (upload: RecruitmentUpload) => Promise<string | null>;
 }) {
   const form = useForm<
@@ -35,6 +41,21 @@ export function ImportUploadStep({
     resolver: zodResolver(recruitmentUploadSchema),
     defaultValues,
   });
+  const file = useWatch({ control: form.control, name: "file" });
+
+  useEffect(() => {
+    const subscription = form.watch((values, { name }) => {
+      if (name === "edition" || name === "joinedAt") {
+        onValuesChange({
+          edition: values.edition ?? "",
+          joinedAt: values.joinedAt ?? "",
+        });
+      }
+    });
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [form, onValuesChange]);
 
   async function onSubmit(values: RecruitmentUploadValues) {
     try {
@@ -61,22 +82,48 @@ export function ImportUploadStep({
           control={form.control}
           render={({ field: { onChange, name }, fieldState }) => (
             <Field data-invalid={fieldState.invalid}>
-              <FieldLabel htmlFor={name}>Eksport uczestników</FieldLabel>
-              <input
-                id={name}
-                name={name}
-                type="file"
-                accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
-                aria-invalid={fieldState.invalid}
-                onChange={(event) => {
-                  onChange(event.target.files?.[0]);
-                }}
-                className="border-input file:text-foreground rounded-md border px-3 py-2 text-sm file:mr-3 file:border-0 file:bg-transparent file:text-sm file:font-medium"
-              />
+              <FieldLabel htmlFor={name}>Eksport z Eventownika</FieldLabel>
+              <div
+                className={cn(
+                  "hover:bg-muted/50 focus-within:ring-ring/50 relative flex items-center gap-3 rounded-lg border border-dashed px-4 py-5 transition-colors focus-within:ring-[3px]",
+                  file instanceof File && "border-primary/50 bg-primary/5",
+                  fieldState.invalid && "border-destructive",
+                )}
+              >
+                <span className="bg-muted text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-md">
+                  {file instanceof File ? (
+                    <FileSpreadsheet className="text-primary size-5" />
+                  ) : (
+                    <Upload className="size-5" />
+                  )}
+                </span>
+                <div className="min-w-0 text-sm">
+                  <p className="truncate font-medium">
+                    {file instanceof File
+                      ? file.name
+                      : "Wybierz plik albo przeciągnij go tutaj"}
+                  </p>
+                  <p className="text-muted-foreground">
+                    {file instanceof File
+                      ? "Kliknij, żeby wybrać inny"
+                      : ".xlsx albo .csv, do 5 MB"}
+                  </p>
+                </div>
+                <input
+                  id={name}
+                  name={name}
+                  type="file"
+                  accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+                  aria-invalid={fieldState.invalid}
+                  onChange={(event) => {
+                    onChange(event.target.files?.[0]);
+                  }}
+                  className="absolute inset-0 cursor-pointer opacity-0"
+                />
+              </div>
               <FieldDescription>
-                Plik .xlsx wyeksportowany z wydarzenia rekrutacyjnego w
-                Eventowniku (albo .csv z tymi samymi kolumnami), maks. 5 MB. Nic
-                nie zostanie zapisane przed ostatnim krokiem.
+                Lista uczestników wyeksportowana z wydarzenia rekrutacyjnego. Do
+                bazy trafi dopiero to, co zatwierdzisz w ostatnim kroku.
               </FieldDescription>
               {fieldState.invalid ? (
                 <FieldError errors={[fieldState.error]} />
@@ -108,15 +155,15 @@ export function ImportUploadStep({
                       shouldValidate: true,
                     });
                   }}
-                  className="max-w-56 shrink-0 truncate"
-                  title={suggestedEdition}
+                  className="max-w-56 shrink-0"
+                  title={`Wpisz „${suggestedEdition}”`}
                 >
-                  {suggestedEdition}
+                  <Sparkles />
+                  <span className="truncate">{suggestedEdition}</span>
                 </Button>
               </div>
               <FieldDescription>
-                Zapisywana przy każdej zaimportowanej osobie, żeby było wiadomo,
-                z której rekrutacji przyszła.
+                Zapisze się przy każdej zaimportowanej osobie.
               </FieldDescription>
               {fieldState.invalid ? (
                 <FieldError errors={[fieldState.error]} />
@@ -155,6 +202,7 @@ export function ImportUploadStep({
         <div>
           <Button type="submit" disabled={form.formState.isSubmitting}>
             {form.formState.isSubmitting ? "Wczytuję…" : "Wczytaj plik"}
+            <ArrowRight />
           </Button>
         </div>
       </FieldGroup>

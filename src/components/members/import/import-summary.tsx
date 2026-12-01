@@ -1,3 +1,4 @@
+import { RotateCcw, Users } from "lucide-react";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
@@ -8,7 +9,7 @@ import type { ImportSummary } from "@/lib/member-import/summary";
 const outcomeLabels: Record<RecruitmentImportRowResult["outcome"], string> = {
   created: "dodano",
   skipped_duplicate: "pominięto",
-  error: "błąd",
+  error: "nie zapisano",
 };
 
 export function RecruitmentImportSummary({
@@ -21,11 +22,9 @@ export function RecruitmentImportSummary({
   return (
     <div className="max-w-3xl space-y-4">
       <div className="flex flex-wrap gap-2">
-        <Badge>Utworzono: {summary.created}</Badge>
+        <Badge>Dodano: {summary.created}</Badge>
         {summary.skipped > 0 ? (
-          <Badge variant="secondary">
-            Pominięto duplikaty: {summary.skipped}
-          </Badge>
+          <Badge variant="secondary">Już w bazie: {summary.skipped}</Badge>
         ) : null}
         {summary.errors > 0 ? (
           <Badge variant="destructive">Błędy: {summary.errors}</Badge>
@@ -58,17 +57,21 @@ export function RecruitmentImportSummary({
               }
             >
               {outcomeLabels[row.outcome]}
-              {row.detail === undefined ? "" : ` — ${row.detail}`}
+              {row.detail === undefined ? "" : `: ${row.detail}`}
             </span>
           </li>
         ))}
       </ul>
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button asChild>
-          <Link href="/members">Przejdź do listy członków</Link>
+          <Link href="/members">
+            <Users />
+            Lista członków
+          </Link>
         </Button>
         <Button type="button" variant="outline" onClick={onRestart}>
+          <RotateCcw />
           Importuj kolejny plik
         </Button>
       </div>

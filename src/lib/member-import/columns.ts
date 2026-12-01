@@ -41,7 +41,7 @@ export const recruitmentImportFieldLabels: Record<
 > = {
   firstName: "Imię",
   lastName: "Nazwisko",
-  fullName: "Imię i nazwisko (jedna kolumna)",
+  fullName: "Imię i nazwisko razem",
   email: "E-mail",
   externalId: "ID zgłoszenia w Eventowniku",
   studentIndex: "Indeks",
@@ -49,10 +49,10 @@ export const recruitmentImportFieldLabels: Record<
   studyField: "Kierunek",
   studyYear: "Rok i stopień studiów",
   githubUsername: "GitHub",
-  githubPortfolio: "Portfolio (GitHub, jeśli brak osobnej kolumny)",
+  githubPortfolio: "Portfolio",
   discordId: "Discord",
   facebookUrl: "Facebook",
-  sections: "Sekcje, do których przyjęto",
+  sections: "Sekcja po rekrutacji",
 };
 
 interface FieldRules {
@@ -271,7 +271,7 @@ function scoreColumn(
 export type RequiredMapping = "name" | "email";
 
 export const requiredMappingLabels: Record<RequiredMapping, string> = {
-  name: "imię i nazwisko (dwie kolumny albo jedna wspólna)",
+  name: "imię i nazwisko",
   email: "e-mail",
 };
 

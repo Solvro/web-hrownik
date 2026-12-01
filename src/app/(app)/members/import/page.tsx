@@ -21,7 +21,7 @@ export default async function ImportMembersPage() {
   if (permissions === null || !can(permissions, "members", "write")) {
     return (
       <p className="text-muted-foreground">
-        Tylko zarząd może importować członków.
+        Import członków jest dostępny dla zarządu.
       </p>
     );
   }
@@ -42,10 +42,8 @@ export default async function ImportMembersPage() {
           Import przyjętych z rekrutacji
         </h1>
         <p className="text-muted-foreground max-w-3xl text-sm">
-          Wgraj eksport uczestników wydarzenia rekrutacyjnego z Eventownika.
-          Przyjęte osoby (z wybraną sekcją ostateczną) zostaną dodane jako nowi
-          członkowie z rolą członka swoich sekcji. Import nie wysyła zaproszeń
-          (GitHub, Discord) i nie tworzy nowych sekcji.
+          Wgraj eksport z Eventownika, a osoby przyjęte do sekcji dodamy jako
+          nowych członków. Zaproszenia na GitHuba i Discorda wysyła się osobno.
         </p>
         <Link
           href="/members/import/legacy"
@@ -57,11 +55,10 @@ export default async function ImportMembersPage() {
       {universityInfo.departments.length === 0 ? (
         <Alert className="max-w-3xl">
           <TriangleAlert />
-          <AlertTitle>Brak danych o wydziałach i kierunkach z ToPWR</AlertTitle>
+          <AlertTitle>ToPWR nie odpowiada</AlertTitle>
           <AlertDescription>
-            ToPWR jest teraz niedostępne. Import zadziała, ale bez wydziału i
-            kierunku — uzupełnisz je później na profilach albo spróbuj za
-            chwilę.
+            Możesz importować dalej, a wydział i kierunek uzupełnić później na
+            profilach. Możesz też spróbować za kilka minut.
           </AlertDescription>
         </Alert>
       ) : null}
