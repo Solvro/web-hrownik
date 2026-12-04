@@ -46,6 +46,12 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* Concentric radii: a floating surface with p-1 around h-9 pill rows. */
+  --radius-menu: calc(var(--spacing) * 4.5 + var(--spacing) * 1);
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-soft: cubic-bezier(0.4, 0, 1, 1);
 }
 
 :root {
@@ -152,6 +158,30 @@
   --sidebar-accent-foreground: oklch(0.987 0.002 197.1);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.56 0.021 213.5);
+}
+
+/*
+ * Shared glass surface for every floating layer (menus, selects, popovers,
+ * comboboxes). Translucent popover tint + blur, hairline ring and soft shadow.
+ */
+@utility surface-glass {
+  background-color: color-mix(in oklch, var(--popover) 78%, transparent);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  box-shadow:
+    0 0 0 1px color-mix(in oklch, var(--foreground) 9%, transparent),
+    inset 0 1px 0 0 color-mix(in oklch, white 6%, transparent),
+    0 2px 6px -2px rgb(0 0 0 / 0.12),
+    0 16px 40px -12px rgb(0 0 0 / 0.3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
 }
 
 @layer base {

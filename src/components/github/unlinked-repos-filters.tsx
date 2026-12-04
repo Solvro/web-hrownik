@@ -46,7 +46,7 @@ export function UnlinkedReposFilters() {
   }
 
   return (
-    <div className="grid gap-2 lg:grid-cols-[minmax(14rem,1fr)_auto]">
+    <div className="flex flex-col gap-2">
       <ListFilters
         query={query}
         onQueryChange={(value) => {
@@ -55,25 +55,26 @@ export function UnlinkedReposFilters() {
         }}
         queryPlaceholder="Szukaj po nazwie repozytorium…"
         selects={[]}
-      />
-      <Select
-        value={String(pageSize)}
-        onValueChange={(value) => {
-          setPageSize(Number(value));
-          updateUrl({ pageSize: value, page: 1 });
-        }}
       >
-        <SelectTrigger className="w-full md:w-36">
-          <SelectValue placeholder="Na stronę" />
-        </SelectTrigger>
-        <SelectContent>
-          {pageSizeOptions.map((option) => (
-            <SelectItem key={option} value={String(option)}>
-              {option} / stronę
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        <Select
+          value={String(pageSize)}
+          onValueChange={(value) => {
+            setPageSize(Number(value));
+            updateUrl({ pageSize: value, page: 1 });
+          }}
+        >
+          <SelectTrigger className="w-full sm:w-auto">
+            <SelectValue placeholder="Na stronę" />
+          </SelectTrigger>
+          <SelectContent>
+            {pageSizeOptions.map((option) => (
+              <SelectItem key={option} value={String(option)}>
+                {option} / stronę
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </ListFilters>
     </div>
   );
 }
