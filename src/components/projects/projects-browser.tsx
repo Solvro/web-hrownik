@@ -195,7 +195,7 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
   return (
     <TooltipProvider>
       <div className="flex flex-1 flex-col gap-4">
-        <div className="grid gap-2 lg:grid-cols-[minmax(14rem,1fr)_auto]">
+        <div className="flex flex-col gap-2">
           <ListFilters
             query={query}
             onQueryChange={(value) => {
@@ -203,7 +203,7 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
               setPage(1);
               updateUrl({ q: value, page: 1 });
             }}
-            queryPlaceholder="Szukaj po nazwie, statusie lub widoczności..."
+            queryPlaceholder="Szukaj: nazwa, status, widoczność…"
             selects={[
               {
                 value: status,
@@ -222,7 +222,6 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
                     }),
                   ),
                 ],
-                className: "md:w-44",
               },
               {
                 value: visibility,
@@ -239,7 +238,6 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
                     label,
                   })),
                 ],
-                className: "md:w-52",
               },
               {
                 value: sort,
@@ -255,56 +253,54 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
                   { value: "status-asc", label: "status" },
                   { value: "visibility-asc", label: "widoczność" },
                 ],
-                className: "md:w-44",
               },
             ]}
-          />
-          <Select
-            value={String(pageSize)}
-            onValueChange={(value) => {
-              setPageSize(Number(value));
-              localStorage.setItem("projects-page-size", value);
-              setPage(1);
-              updateUrl({ pageSize: value, page: 1 });
-            }}
           >
-            <SelectTrigger className="w-full md:w-36">
-              <SelectValue placeholder="Na stronę" />
-            </SelectTrigger>
-            <SelectContent>
-              {pageSizeOptions.map((option) => (
-                <SelectItem key={option} value={String(option)}>
-                  {option} / stronę
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <div className="flex items-center gap-2">
-            <Input
-              type="date"
-              aria-label="Data od"
-              value={startDate}
-              onChange={(event) => {
-                const value = event.target.value;
-                setStartDate(value);
+            <div className="flex items-center gap-2 *:flex-1 sm:*:w-40 sm:*:flex-none">
+              <Input
+                type="date"
+                aria-label="Data od"
+                value={startDate}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setStartDate(value);
+                  setPage(1);
+                  updateUrl({ startDate: value, page: 1 });
+                }}
+              />
+              <Input
+                type="date"
+                aria-label="Data do"
+                value={endDate}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setEndDate(value);
+                  setPage(1);
+                  updateUrl({ endDate: value, page: 1 });
+                }}
+              />
+            </div>
+            <Select
+              value={String(pageSize)}
+              onValueChange={(value) => {
+                setPageSize(Number(value));
+                localStorage.setItem("projects-page-size", value);
                 setPage(1);
-                updateUrl({ startDate: value, page: 1 });
+                updateUrl({ pageSize: value, page: 1 });
               }}
-              className="w-40"
-            />
-            <Input
-              type="date"
-              aria-label="Data do"
-              value={endDate}
-              onChange={(event) => {
-                const value = event.target.value;
-                setEndDate(value);
-                setPage(1);
-                updateUrl({ endDate: value, page: 1 });
-              }}
-              className="w-40"
-            />
-          </div>
+            >
+              <SelectTrigger className="w-full sm:w-auto">
+                <SelectValue placeholder="Na stronę" />
+              </SelectTrigger>
+              <SelectContent>
+                {pageSizeOptions.map((option) => (
+                  <SelectItem key={option} value={String(option)}>
+                    {option} / stronę
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </ListFilters>
         </div>
 
         <div className="flex-1">

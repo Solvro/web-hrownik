@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronsUpDown, X } from "lucide-react";
+import { ChevronsUpDown, X } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -96,7 +96,7 @@ export function MultiSelect({
                 ? placeholder
                 : `Wybrano ${declineNumeric(selected.length, "element")}`}
             </span>
-            <ChevronsUpDown className="text-muted-foreground" />
+            <ChevronsUpDown className="text-muted-foreground opacity-60" />
           </Button>
         </PopoverTrigger>
         <PopoverContent
@@ -115,15 +115,8 @@ export function MultiSelect({
                     onSelect={() => {
                       toggle(option.value);
                     }}
+                    data-checked={value.includes(option.value)}
                   >
-                    <Check
-                      className={cn(
-                        "mr-2",
-                        value.includes(option.value)
-                          ? "opacity-100"
-                          : "opacity-0",
-                      )}
-                    />
                     {option.label}
                   </CommandItem>
                 ))}
