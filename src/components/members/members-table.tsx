@@ -229,8 +229,8 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
             setPage(1);
             updateUrl({ q: value, page: 1 });
           }}
-          queryPlaceholder="Szukaj po imieniu, nazwisku, GitHubie, sekcji lub roli…"
-          className="min-w-0 flex-1 md:flex-wrap"
+          queryPlaceholder="Szukaj: imię, GitHub, sekcja, rola…"
+          className="min-w-0 flex-1"
           selects={[
             {
               value: sectionId,
@@ -247,7 +247,6 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
                   label: section.name,
                 })),
               ],
-              className: "md:w-52",
             },
             {
               value: roleId,
@@ -280,7 +279,6 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
                   label,
                 })),
               ],
-              className: "md:w-44",
             },
             {
               value: githubFilter,
@@ -294,7 +292,6 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
                 { value: "all", label: "Wszystkie konta" },
                 { value: "invalid", label: "Nieprawidłowe konto" },
               ],
-              className: "md:w-56",
             },
             {
               value: sort,
@@ -309,30 +306,30 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
                 { value: "name-desc", label: "nazwa Z-A" },
                 { value: "status-asc", label: "status" },
               ],
-              className: "md:w-44",
             },
           ]}
-        />
-        <Select
-          value={String(pageSize)}
-          onValueChange={(value) => {
-            setPageSize(Number(value));
-            localStorage.setItem("members-page-size", value);
-            setPage(1);
-            updateUrl({ pageSize: value, page: 1 });
-          }}
         >
-          <SelectTrigger className="w-full md:w-36">
-            <SelectValue placeholder="Na stronę" />
-          </SelectTrigger>
-          <SelectContent>
-            {pageSizeOptions.map((option) => (
-              <SelectItem key={option} value={String(option)}>
-                {option} / stronę
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          <Select
+            value={String(pageSize)}
+            onValueChange={(value) => {
+              setPageSize(Number(value));
+              localStorage.setItem("members-page-size", value);
+              setPage(1);
+              updateUrl({ pageSize: value, page: 1 });
+            }}
+          >
+            <SelectTrigger className="w-full sm:w-auto">
+              <SelectValue placeholder="Na stronę" />
+            </SelectTrigger>
+            <SelectContent>
+              {pageSizeOptions.map((option) => (
+                <SelectItem key={option} value={String(option)}>
+                  {option} / stronę
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </ListFilters>
       </div>
 
       <div className="flex-1">
