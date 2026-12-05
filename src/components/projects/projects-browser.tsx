@@ -6,11 +6,11 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import { ListFilters } from "@/components/list-filters";
+import { ListPagination } from "@/components/list-pagination";
 import {
   ProjectStatusBadge,
   projectStatusLabels,
 } from "@/components/status-badge";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -25,7 +25,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { declineNumeric } from "@/lib/polish";
 
 type ProjectStatus = "active" | "completed" | "suspended";
 type ProjectVisibility = "internal" | "public";
@@ -367,45 +366,17 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
           ) : null}
         </div>
 
-        <div className="text-muted-foreground flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-          <span>
-            Wyniki{" "}
-            {filtered.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–
-            {Math.min(currentPage * pageSize, filtered.length)} z{" "}
-            {declineNumeric(filtered.length, "projekt", true)}
-          </span>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={currentPage === 1}
-              onClick={() => {
-                const nextPage = Math.max(1, currentPage - 1);
-                setPage(nextPage);
-                updateUrl({ page: nextPage });
-              }}
-            >
-              Poprzednia
-            </Button>
-            <span>
-              Strona {currentPage} z {pageCount}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={currentPage === pageCount}
-              onClick={() => {
-                const nextPage = Math.min(pageCount, currentPage + 1);
-                setPage(nextPage);
-                updateUrl({ page: nextPage });
-              }}
-            >
-              Następna
-            </Button>
-          </div>
-        </div>
+        <ListPagination
+          currentPage={currentPage}
+          pageCount={pageCount}
+          pageSize={pageSize}
+          total={filtered.length}
+          noun="projekt"
+          onPageChange={(nextPage) => {
+            setPage(nextPage);
+            updateUrl({ page: nextPage });
+          }}
+        />
       </div>
     </TooltipProvider>
   );
