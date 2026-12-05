@@ -42,6 +42,14 @@ const form = useForm<z.infer<typeof formSchema>>({
 
 Install before writing form code: `pnpm dlx shadcn@latest add field` and `pnpm add zod @hookform/resolvers react-hook-form`.
 
+## Validation messages
+
+All validation messages are Polish and written for non-technical users.
+
+- Default Zod messages come from the central error map in `src/lib/zod-polish.ts`. It is applied to every runtime by `src/instrumentation.ts` (server, including server actions), `src/instrumentation-client.ts` (browser) and `tests/setup/zod-polish.ts` (Vitest). Keep importing from `"zod"` directly: the Zod lint rules only recognise that import.
+- Don't repeat generic messages in schemas (`.max(80)`, `z.url()`, `z.email()`, enums, numbers): the map covers them. Pass a message only when it adds field-specific context (e.g. `"Podaj nazwę projektu"`) or for custom refinements. If a generic message is wrong, fix it in the map.
+- Never rely on native browser validation (`required`, `pattern`, …): every `<form>` uses react-hook-form with `noValidate`.
+
 # UI consistency
 
 Every piece of UI must look like it belongs to the existing design system. Never ship browser-default or ad-hoc UI.

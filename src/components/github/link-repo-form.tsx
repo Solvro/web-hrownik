@@ -1,0 +1,106 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Controller, useForm } from "react-hook-form";
+
+import { linkRepoToProject, linkRepoToProjectAndTeam } from "@/actions/github";
+import type {
+  ProjectOption,
+  TeamOption,
+} from "@/components/github/unlinked-repos-list";
+import { Button } from "@/components/ui/button";
+import { Field, FieldError } from "@/components/ui/field";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import type { LinkRepoFormValues } from "@/lib/schemas/github";
+import { linkRepoFormSchema } from "@/lib/schemas/github";
+import { showActionError } from "@/lib/show-action-error";
+
+export function LinkRepoForm({
+  fullName,
+  projects,
+  teams,
+}: {
+  fullName: string;
+  projects: ProjectOption[];
+  teams: TeamOption[];
+}) {
+  const form = useForm<LinkRepoFormValues>({
+    resolver: zodResolver(linkRepoFormSchema),
+    defaultValues: { projectId: "", teamId: "none" },
+  });
+
+  async function onSubmit({ projectId, teamId }: LinkRepoFormValues) {
+    try {
+      await (teamId === "" || teamId === "none"
+        ? linkRepoToProject(fullName, projectId)
+        : linkRepoToProjectAndTeam(fullName, projectId, teamId));
+    } catch (error) {
+      showActionError(error);
+    }
+  }
+
+  const pending = form.formState.isSubmitting;
+
+  return (
+    <form
+      onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
+      noValidate
+      className="flex flex-wrap items-start gap-2"
+    >
+      <Controller
+        name="projectId"
+        control={form.control}
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid} className="w-44 gap-1">
+            <Select value={field.value} onValueChange={field.onChange}>
+              <SelectTrigger
+                className="h-8 w-44"
+                aria-invalid={fieldState.invalid}
+              >
+                <SelectValue placeholder="Wybierz projekt" />
+              </SelectTrigger>
+              <SelectContent>
+                {projects.map((project) => (
+                  <SelectItem key={project.id} value={project.id}>
+                    {project.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {fieldState.invalid ? (
+              <FieldError errors={[fieldState.error]} />
+            ) : null}
+          </Field>
+        )}
+      />
+      <Controller
+        name="teamId"
+        control={form.control}
+        render={({ field }) => (
+          <Select value={field.value} onValueChange={field.onChange}>
+            <SelectTrigger className="h-8 w-44">
+              <SelectValue placeholder="Zespół (opcjonalnie)" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Bez zespołu</SelectItem>
+              {teams.map((team) => (
+                <SelectItem key={team.id} value={team.id}>
+                  {team.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      />
+      <Button type="submit" size="sm" className="h-8" disabled={pending}>
+        {pending ? "Przypisywanie…" : "Przypisz"}
+      </Button>
+    </form>
+  );
+}

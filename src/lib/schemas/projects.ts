@@ -11,19 +11,10 @@ export const projectFormSchema = z.object({
   status: z.enum(["active", "completed", "suspended"]),
   startedAt: z.string().trim().optional(),
   visibility: z.enum(["internal", "public"]),
-  productionUrl: z.url("Podaj poprawny adres URL").optional().or(z.literal("")),
-  driveFolderUrl: z
-    .url("Podaj poprawny adres URL")
-    .optional()
-    .or(z.literal("")),
-  projectCardDriveUrl: z
-    .url("Podaj poprawny adres URL")
-    .optional()
-    .or(z.literal("")),
-  reportDriveUrl: z
-    .url("Podaj poprawny adres URL")
-    .optional()
-    .or(z.literal("")),
+  productionUrl: z.url().optional().or(z.literal("")),
+  driveFolderUrl: z.url().optional().or(z.literal("")),
+  projectCardDriveUrl: z.url().optional().or(z.literal("")),
+  reportDriveUrl: z.url().optional().or(z.literal("")),
   leaderboardLimit: z.int().min(1).max(50),
   leaderboardIncludeExternal: z.boolean(),
   leaderboardIncludeBots: z.boolean(),

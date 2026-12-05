@@ -8,6 +8,8 @@ export default defineConfig({
   test: {
     // src/env.ts validates on import; unit tests never connect to the
     // database, integration tests get a real URL from tests/setup.
+    // Same Zod messages as the app (configured via instrumentation there).
+    setupFiles: ["tests/setup/zod-polish.ts"],
     env: {
       DATABASE_URL: "postgresql://unused@localhost:5432/unused",
       ADMIN_EMAIL: "admin@example.com",
@@ -24,7 +26,10 @@ export default defineConfig({
           name: "integration",
           include: ["tests/integration/**/*.test.ts"],
           globalSetup: ["tests/setup/test-database.ts"],
-          setupFiles: ["tests/setup/use-test-database.ts"],
+          setupFiles: [
+            "tests/setup/zod-polish.ts",
+            "tests/setup/use-test-database.ts",
+          ],
           // One throwaway database per run, shared by the files in order.
           fileParallelism: false,
           testTimeout: 30_000,
