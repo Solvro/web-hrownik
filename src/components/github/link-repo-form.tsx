@@ -20,6 +20,7 @@ import {
 import type { LinkRepoFormValues } from "@/lib/schemas/github";
 import { linkRepoFormSchema } from "@/lib/schemas/github";
 import { showActionError } from "@/lib/show-action-error";
+import { teamsForProject } from "@/lib/team-options";
 
 export function LinkRepoForm({
   fullName,
@@ -46,6 +47,8 @@ export function LinkRepoForm({
   }
 
   const pending = form.formState.isSubmitting;
+  const selectedProjectId = form.watch("projectId");
+  const projectTeams = teamsForProject(teams, selectedProjectId);
 
   return (
     <form
@@ -58,7 +61,13 @@ export function LinkRepoForm({
         control={form.control}
         render={({ field, fieldState }) => (
           <Field data-invalid={fieldState.invalid} className="w-44 gap-1">
-            <Select value={field.value} onValueChange={field.onChange}>
+            <Select
+              value={field.value}
+              onValueChange={(value) => {
+                field.onChange(value);
+                form.setValue("teamId", "none");
+              }}
+            >
               <SelectTrigger
                 className="h-8 w-44"
                 aria-invalid={fieldState.invalid}
@@ -83,19 +92,32 @@ export function LinkRepoForm({
         name="teamId"
         control={form.control}
         render={({ field }) => (
-          <Select value={field.value} onValueChange={field.onChange}>
-            <SelectTrigger className="h-8 w-44">
-              <SelectValue placeholder="Zespół (opcjonalnie)" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">Bez zespołu</SelectItem>
-              {teams.map((team) => (
-                <SelectItem key={team.id} value={team.id}>
-                  {team.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Field className="w-44 gap-1">
+            <Select
+              value={field.value}
+              onValueChange={field.onChange}
+              disabled={selectedProjectId === ""}
+            >
+              <SelectTrigger
+                className="h-8 w-44"
+                title={
+                  selectedProjectId === ""
+                    ? "Najpierw wybierz projekt"
+                    : undefined
+                }
+              >
+                <SelectValue placeholder="Zespół (opcjonalnie)" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Bez zespołu</SelectItem>
+                {projectTeams.map((team) => (
+                  <SelectItem key={team.id} value={team.id}>
+                    {team.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
         )}
       />
       <Button type="submit" size="sm" className="h-8" disabled={pending}>
