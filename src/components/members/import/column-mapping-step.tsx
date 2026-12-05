@@ -53,6 +53,7 @@ import {
   toColumnMapping,
   toColumnMappingFormValues,
 } from "@/lib/schemas/member-import";
+import { showActionError } from "@/lib/show-action-error";
 import { cn } from "@/lib/utils";
 
 const skipValue = "__none";
@@ -241,9 +242,7 @@ export function ColumnMappingStep({
         form.setError("root", { message: error });
       }
     } catch (error) {
-      form.setError("root", {
-        message: error instanceof Error ? error.message : "Coś poszło nie tak.",
-      });
+      showActionError(error);
     }
   }
 

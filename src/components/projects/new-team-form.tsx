@@ -6,23 +6,22 @@ import { useState } from "react";
 import { createTeam } from "@/actions/projects";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { showActionError } from "@/lib/show-action-error";
 
 export function NewTeamForm({ projectId }: { projectId: string }) {
   const [name, setName] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function handleCreate() {
     if (name.trim() === "") {
       return;
     }
     setPending(true);
-    setError(null);
     try {
       await createTeam(projectId, name);
       setName("");
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
+      showActionError(error_);
     } finally {
       setPending(false);
     }
@@ -49,9 +48,6 @@ export function NewTeamForm({ projectId }: { projectId: string }) {
           Dodaj zespół
         </Button>
       </div>
-      {error === null ? null : (
-        <p className="text-destructive text-sm">{error}</p>
-      )}
     </div>
   );
 }

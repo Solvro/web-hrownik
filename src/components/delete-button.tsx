@@ -12,6 +12,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { showActionError } from "@/lib/show-action-error";
 
 export function DeleteButton({
   action,
@@ -28,10 +29,8 @@ export function DeleteButton({
 }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function handleConfirm() {
-    setError(null);
     setPending(true);
     try {
       await action();
@@ -47,9 +46,7 @@ export function DeleteButton({
       ) {
         throw error_;
       }
-      setError(
-        error_ instanceof Error ? error_.message : "Coś poszło nie tak.",
-      );
+      showActionError(error_);
       setPending(false);
     }
   }
@@ -71,9 +68,6 @@ export function DeleteButton({
           <DialogTitle>Potwierdź usunięcie</DialogTitle>
           <DialogDescription>{confirmMessage}</DialogDescription>
         </DialogHeader>
-        {error === null ? null : (
-          <p className="text-destructive text-sm">{error}</p>
-        )}
         <DialogFooter>
           <Button
             type="button"

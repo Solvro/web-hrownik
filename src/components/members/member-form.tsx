@@ -36,6 +36,7 @@ import {
   memberStatusOptions,
   studyYearOptions,
 } from "@/lib/schemas/members";
+import { showActionError } from "@/lib/show-action-error";
 
 const emptySelectValue = "__empty";
 
@@ -91,7 +92,6 @@ export function MemberForm({
   defaultValues: MemberFormInput;
 }) {
   const router = useRouter();
-  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
   const form = useForm<MemberFormInput, unknown, MemberFormValues>({
@@ -134,7 +134,6 @@ export function MemberForm({
   );
 
   async function onSubmit(values: MemberFormValues) {
-    setSubmitError(null);
     setSubmitSuccess(false);
     try {
       if (mode === "create") {
@@ -153,12 +152,7 @@ export function MemberForm({
       }
     } catch (error) {
       console.error("MemberForm onSubmit error:", error);
-      form.setError("root", {
-        message: error instanceof Error ? error.message : "Coś poszło nie tak.",
-      });
-      setSubmitError(
-        error instanceof Error ? error.message : "Coś poszło nie tak.",
-      );
+      showActionError(error);
     }
   }
 
@@ -799,23 +793,6 @@ export function MemberForm({
             </Field>
           </>
         ) : null}
-
-        {submitError === null ? null : (
-          <div
-            role="alert"
-            className="border-destructive/50 bg-destructive/10 text-destructive rounded-md border px-4 py-3 text-sm"
-          >
-            {submitError}
-          </div>
-        )}
-        {form.formState.errors.root?.message === undefined ? null : (
-          <div
-            role="alert"
-            className="border-destructive/50 bg-destructive/10 text-destructive rounded-md border px-4 py-3 text-sm"
-          >
-            {form.formState.errors.root.message}
-          </div>
-        )}
 
         <div className="flex gap-2">
           <Button type="submit" disabled={form.formState.isSubmitting}>

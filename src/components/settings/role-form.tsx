@@ -1,7 +1,6 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
 import { createRoleDefinition, updateRoleDefinition } from "@/actions/roles";
@@ -32,6 +31,7 @@ import {
 } from "@/components/ui/select";
 import type { RoleDefinitionFormValues } from "@/lib/schemas/roles";
 import { roleDefinitionFormSchema } from "@/lib/schemas/roles";
+import { showActionError } from "@/lib/show-action-error";
 
 const scopeLabels = {
   board: "Zarząd",
@@ -58,8 +58,6 @@ export function RoleForm({
   permissionGroups: { id: string; name: string }[];
   onSaved: () => void;
 }) {
-  const [submitError, setSubmitError] = useState<string | null>(null);
-
   const form = useForm<RoleDefinitionFormValues>({
     resolver: zodResolver(roleDefinitionFormSchema),
     defaultValues: {
@@ -72,7 +70,6 @@ export function RoleForm({
   });
 
   async function onSubmit(values: RoleDefinitionFormValues) {
-    setSubmitError(null);
     try {
       await (role === undefined
         ? createRoleDefinition(values)
@@ -80,9 +77,7 @@ export function RoleForm({
       form.reset();
       onSaved();
     } catch (error) {
-      setSubmitError(
-        error instanceof Error ? error.message : "Coś poszło nie tak.",
-      );
+      showActionError(error);
     }
   }
 
@@ -200,11 +195,6 @@ export function RoleForm({
               </Field>
             )}
           />
-          {submitError === null ? null : (
-            <FieldDescription className="text-destructive">
-              {submitError}
-            </FieldDescription>
-          )}
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button" variant="outline">

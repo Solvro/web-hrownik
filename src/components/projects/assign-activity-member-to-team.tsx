@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { showActionError } from "@/lib/show-action-error";
 
 const formSchema = z.object({
   teamId: z.string().trim().min(1),
@@ -38,7 +39,6 @@ export function AssignActivityMemberToTeam({
   roleDefinitions: { id: string; name: string }[];
 }) {
   const [open, setOpen] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: {
@@ -50,7 +50,6 @@ export function AssignActivityMemberToTeam({
   const teamId = form.watch("teamId");
 
   async function onSubmit(values: FormValues) {
-    setSubmitError(null);
     try {
       await assignProjectMemberToTeam({
         projectId,
@@ -62,7 +61,7 @@ export function AssignActivityMemberToTeam({
       form.reset();
       setOpen(false);
     } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : "Błąd");
+      showActionError(error);
     }
   }
 
@@ -169,9 +168,6 @@ export function AssignActivityMemberToTeam({
       >
         Anuluj
       </Button>
-      {submitError === null ? null : (
-        <p className="text-destructive w-full text-xs">{submitError}</p>
-      )}
     </form>
   );
 }

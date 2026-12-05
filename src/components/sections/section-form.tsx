@@ -3,14 +3,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Save } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
 import { createSection, updateSection } from "@/actions/sections";
 import { Button } from "@/components/ui/button";
 import {
   Field,
-  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -19,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes-warning";
 import type { SectionFormValues } from "@/lib/schemas/sections";
 import { sectionFormSchema } from "@/lib/schemas/sections";
+import { showActionError } from "@/lib/show-action-error";
 
 export function SectionForm({
   mode,
@@ -32,7 +31,6 @@ export function SectionForm({
   defaultValues?: SectionFormValues;
 }) {
   const router = useRouter();
-  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const form = useForm<SectionFormValues>({
     resolver: zodResolver(sectionFormSchema),
@@ -43,7 +41,6 @@ export function SectionForm({
   );
 
   async function onSubmit(values: SectionFormValues) {
-    setSubmitError(null);
     try {
       if (mode === "create") {
         await createSection(values);
@@ -62,9 +59,7 @@ export function SectionForm({
       ) {
         throw error;
       }
-      setSubmitError(
-        error instanceof Error ? error.message : "Coś poszło nie tak.",
-      );
+      showActionError(error);
     }
   }
 
@@ -109,11 +104,6 @@ export function SectionForm({
             </Field>
           )}
         />
-        {submitError === null ? null : (
-          <FieldDescription className="text-destructive">
-            {submitError}
-          </FieldDescription>
-        )}
         <div className="flex gap-2">
           <Button type="submit" disabled={form.formState.isSubmitting}>
             <Save />

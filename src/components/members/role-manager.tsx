@@ -5,6 +5,7 @@ import { useState } from "react";
 import { assignRole, endRoleAssignment } from "@/actions/roles";
 import { Button } from "@/components/ui/button";
 import type { RoleAssignmentDraft } from "@/lib/schemas/roles";
+import { showActionError } from "@/lib/show-action-error";
 
 import type { RoleDefinitionOption } from "./role-picker-fields";
 import { RolePickerFields } from "./role-picker-fields";
@@ -32,19 +33,17 @@ export function RoleManager({
     roleDefinitionId: "",
   });
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function handleAssign() {
     if (draft.roleDefinitionId === "") {
       return;
     }
     setPending(true);
-    setError(null);
     try {
       await assignRole(memberId, draft);
       setDraft({ roleDefinitionId: "" });
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
+      showActionError(error_);
     } finally {
       setPending(false);
     }
@@ -52,11 +51,10 @@ export function RoleManager({
 
   async function handleEnd(roleAssignmentId: string) {
     setPending(true);
-    setError(null);
     try {
       await endRoleAssignment(roleAssignmentId);
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
+      showActionError(error_);
     } finally {
       setPending(false);
     }
@@ -108,9 +106,6 @@ export function RoleManager({
           Dodaj
         </Button>
       </div>
-      {error === null ? null : (
-        <p className="text-destructive text-sm">{error}</p>
-      )}
     </div>
   );
 }

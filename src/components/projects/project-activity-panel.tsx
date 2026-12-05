@@ -21,6 +21,7 @@ import {
 } from "@/lib/activity-range";
 import type { SyncResult } from "@/lib/integrations/github-activity";
 import { declineNumeric } from "@/lib/polish";
+import { showActionError } from "@/lib/show-action-error";
 
 export function ProjectActivityPanel({
   projectId,
@@ -55,9 +56,7 @@ export function ProjectActivityPanel({
         setSummary(formatSyncSummary(syncResults));
         router.refresh();
       } catch (error) {
-        setSummary(
-          error instanceof Error ? error.message : "Błąd synchronizacji.",
-        );
+        showActionError(error);
       } finally {
         setPending(false);
         if (clearAutoSyncUrl) {

@@ -44,6 +44,7 @@ import {
   memberImportCommitSchema,
   memberImportFormSchema,
 } from "@/lib/schemas/members";
+import { showActionError } from "@/lib/show-action-error";
 
 const sheetTypeLabels: Record<MemberImportFormValues["sheetType"], string> = {
   active: "Aktywni",
@@ -95,15 +96,12 @@ function MemberImportUploadForm({
 }: {
   onParsed: (preview: LegacyImportPreviewResult) => void;
 }) {
-  const [submitError, setSubmitError] = useState<string | null>(null);
-
   const form = useForm<MemberImportFormValues>({
     resolver: zodResolver(memberImportFormSchema),
     defaultValues: { sheetType: "active" },
   });
 
   async function onSubmit(values: MemberImportFormValues) {
-    setSubmitError(null);
     try {
       const fileContents = await values.file.text();
       const preview = await previewLegacyMemberImport(
@@ -112,9 +110,7 @@ function MemberImportUploadForm({
       );
       onParsed(preview);
     } catch (error) {
-      setSubmitError(
-        error instanceof Error ? error.message : "Coś poszło nie tak.",
-      );
+      showActionError(error);
     }
   }
 
@@ -180,12 +176,6 @@ function MemberImportUploadForm({
             )}
           />
 
-          {submitError === null ? null : (
-            <FieldDescription className="text-destructive">
-              {submitError}
-            </FieldDescription>
-          )}
-
           <div>
             <Button type="submit" disabled={form.formState.isSubmitting}>
               {form.formState.isSubmitting ? "Wczytuję…" : "Dalej"}
@@ -209,8 +199,6 @@ function MemberImportReviewTable({
   onBack: () => void;
   onCommitted: (summary: ImportSummary) => void;
 }) {
-  const [submitError, setSubmitError] = useState<string | null>(null);
-
   const form = useForm<ReviewFormValues>({
     resolver: zodResolver(reviewFormSchema),
     defaultValues: {
@@ -242,14 +230,11 @@ function MemberImportReviewTable({
   );
 
   async function onSubmit(values: ReviewFormValues) {
-    setSubmitError(null);
     try {
       const summary = await commitLegacyMemberImport(values.rows);
       onCommitted(summary);
     } catch (error) {
-      setSubmitError(
-        error instanceof Error ? error.message : "Coś poszło nie tak.",
-      );
+      showActionError(error);
     }
   }
 
@@ -398,12 +383,6 @@ function MemberImportReviewTable({
             </TableBody>
           </Table>
         </div>
-
-        {submitError === null ? null : (
-          <FieldDescription className="text-destructive mt-2">
-            {submitError}
-          </FieldDescription>
-        )}
 
         <div className="flex gap-2 pt-4">
           <Button type="submit" disabled={form.formState.isSubmitting}>
