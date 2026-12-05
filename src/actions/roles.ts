@@ -106,14 +106,6 @@ export async function createRoleDefinition(input: RoleDefinitionFormValues) {
     .values({
       scope: values.scope,
       name: values.name,
-      githubTeamSlug:
-        values.githubTeamSlug === undefined || values.githubTeamSlug === ""
-          ? null
-          : values.githubTeamSlug,
-      discordRoleId:
-        values.discordRoleId === undefined || values.discordRoleId === ""
-          ? null
-          : values.discordRoleId,
     })
     .returning();
 
@@ -141,14 +133,6 @@ export async function updateRoleDefinition(
     .set({
       scope: values.scope,
       name: values.name,
-      githubTeamSlug:
-        values.githubTeamSlug === undefined || values.githubTeamSlug === ""
-          ? null
-          : values.githubTeamSlug,
-      discordRoleId:
-        values.discordRoleId === undefined || values.discordRoleId === ""
-          ? null
-          : values.discordRoleId,
     })
     .where(eq(roleDefinition.id, roleDefinitionId));
 

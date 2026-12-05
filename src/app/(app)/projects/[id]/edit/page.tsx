@@ -212,6 +212,8 @@ export default async function EditProjectPage({
                 <TeamPanel
                   teamId={teamRow.id}
                   teamName={teamRow.name}
+                  githubTeamSlug={teamRow.githubTeamSlug}
+                  discordRoleId={teamRow.discordRoleId}
                   canManage
                   roleDefinitions={projectTeamRoleDefinitions.map((role) => ({
                     id: role.id,
