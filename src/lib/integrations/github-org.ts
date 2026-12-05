@@ -1,10 +1,16 @@
+import { RequestError } from "@octokit/request-error";
+import type { Octokit } from "@octokit/rest";
+
+import type { GithubOrgClient } from "@/lib/integrations/github";
 import {
   getGithubAppClient,
   getGithubOrgClient,
 } from "@/lib/integrations/github";
-import type { GithubOrgClient } from "@/lib/integrations/github";
+import { GithubRateLimitError } from "@/lib/integrations/github-rate-limit";
 
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** GitHub's invitation quota resets on a rolling 24 h window; an hour is a polite first retry. */
+const INVITATION_LIMIT_RETRY_MS = 60 * 60 * 1000;
 const PER_PAGE = 100;
 const GRAPHQL_PAGE_SIZE = 100;
 const GRAPHQL_TEAMS_PER_QUERY = 10;
@@ -19,6 +25,23 @@ export interface ActionResult {
   alreadyDone: boolean;
 }
 
+/** The team, repo or user an operation targets does not exist (any more). */
+export class GithubTargetMissingError extends Error {
+  readonly kind: "team" | "repo" | "user";
+  readonly target: string;
+
+  constructor(
+    kind: "team" | "repo" | "user",
+    target: string,
+    options?: { cause?: unknown },
+  ) {
+    super(`GitHub ${kind} ${target} does not exist`, options);
+    this.name = "GithubTargetMissingError";
+    this.kind = kind;
+    this.target = target;
+  }
+}
+
 async function requireOrgClient(): Promise<GithubOrgClient> {
   const client = await getGithubOrgClient();
   if (client === null) {
@@ -27,37 +50,96 @@ async function requireOrgClient(): Promise<GithubOrgClient> {
   return client;
 }
 
-function errorStatus(error: unknown): number | null {
-  return typeof error === "object" &&
-    error !== null &&
-    "status" in error &&
-    typeof error.status === "number"
-    ? error.status
-    : null;
+function isStatus(error: unknown, status: number): error is RequestError {
+  return error instanceof RequestError && error.status === status;
 }
 
-function errorText(error: unknown): string {
-  if (typeof error !== "object" || error === null) {
-    return String(error);
+/** Messages from the response body only, so unrelated error text can't match. */
+function responseMessages(error: RequestError): string[] {
+  const data: unknown = error.response?.data;
+  if (typeof data !== "object" || data === null) {
+    return [];
   }
-  const parts: string[] = [];
-  if ("message" in error && typeof error.message === "string") {
-    parts.push(error.message);
+  const messages: string[] = [];
+  if ("message" in data && typeof data.message === "string") {
+    messages.push(data.message);
   }
-  if ("response" in error) {
-    parts.push(JSON.stringify(error.response));
+  if ("errors" in data && Array.isArray(data.errors)) {
+    for (const item of data.errors as unknown[]) {
+      if (typeof item === "string") {
+        messages.push(item);
+      } else if (
+        typeof item === "object" &&
+        item !== null &&
+        "message" in item &&
+        typeof item.message === "string"
+      ) {
+        messages.push(item.message);
+      }
+    }
   }
-  return parts.join(" ");
+  return messages;
 }
 
-async function ignoreNotFound(
+async function exists(run: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await run();
+    return true;
+  } catch (error) {
+    if (isStatus(error, 404)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+async function teamExists(client: GithubOrgClient, slug: string) {
+  return exists(async () =>
+    client.octokit.request("GET /orgs/{org}/teams/{team_slug}", {
+      org: client.org,
+      team_slug: slug,
+    }),
+  );
+}
+
+async function repoExists(octokit: Octokit, owner: string, repo: string) {
+  return exists(async () =>
+    octokit.request("GET /repos/{owner}/{repo}", { owner, repo }),
+  );
+}
+
+async function assertTeamExists(
+  client: GithubOrgClient,
+  slug: string,
+  cause: unknown,
+): Promise<void> {
+  if (!(await teamExists(client, slug))) {
+    throw new GithubTargetMissingError("team", slug, { cause });
+  }
+}
+
+async function assertRepoExists(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  cause: unknown,
+): Promise<void> {
+  if (!(await repoExists(octokit, owner, repo))) {
+    throw new GithubTargetMissingError("repo", `${owner}/${repo}`, { cause });
+  }
+}
+
+/** Runs a removal where 404 means "already gone", after `onNotFound` has ruled out a missing parent. */
+async function removal(
   run: () => Promise<unknown>,
+  onNotFound?: (error: RequestError) => Promise<void>,
 ): Promise<ActionResult> {
   try {
     await run();
     return { alreadyDone: false };
   } catch (error) {
-    if (errorStatus(error) === 404) {
+    if (isStatus(error, 404)) {
+      await onNotFound?.(error);
       return { alreadyDone: true };
     }
     throw error;
@@ -68,9 +150,10 @@ async function ignoreNotFound(
 
 export interface InstallationHealth {
   installationId: number;
-  permissions: Record<string, string>;
+  permissions: Partial<Record<string, "read" | "write" | "admin">>;
   repositorySelection: "all" | "selected";
   events: string[];
+  suspendedAt: Date | null;
 }
 
 export async function getInstallationHealth(): Promise<InstallationHealth> {
@@ -80,21 +163,19 @@ export async function getInstallationHealth(): Promise<InstallationHealth> {
   }
   const { data } = await client.octokit.request(
     "GET /orgs/{org}/installation",
-    {
-      org: client.org,
-    },
+    { org: client.org },
   );
-  const permissions: Record<string, string> = {};
+  const permissions: InstallationHealth["permissions"] = {};
   for (const [key, value] of Object.entries(data.permissions)) {
-    if (typeof value === "string") {
-      permissions[key] = value;
-    }
+    permissions[key] = value;
   }
   return {
     installationId: data.id,
     permissions,
     repositorySelection: data.repository_selection,
     events: data.events,
+    suspendedAt:
+      data.suspended_at === null ? null : new Date(data.suspended_at),
   };
 }
 
@@ -111,7 +192,8 @@ export interface OrgMember {
 export async function listOrgMembers(): Promise<OrgMember[]> {
   const { octokit, org } = await requireOrgClient();
   const result = new Map<number, OrgMember>();
-  // Admins first so a user returned by both lists keeps the higher role.
+  // Admins are scanned first, so if a user ever shows up in both lists the
+  // first sighting (admin) wins.
   for (const role of ["admin", "member"] as const) {
     const users = await octokit.paginate("GET /orgs/{org}/members", {
       org,
@@ -133,10 +215,33 @@ export async function listOrgMembers(): Promise<OrgMember[]> {
   return [...result.values()];
 }
 
+/** Null when the user has neither joined nor been invited. */
+export async function getOrgMembership(
+  login: string,
+): Promise<"active" | "pending" | null> {
+  const { octokit, org } = await requireOrgClient();
+  try {
+    const { data } = await octokit.request(
+      "GET /orgs/{org}/memberships/{username}",
+      { org, username: login },
+    );
+    return data.state === "pending" ? "pending" : "active";
+  } catch (error) {
+    if (isStatus(error, 404)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Removes a member, or cancels a pending invitation. Deliberately the DELETE
+ * memberships endpoint; the PUT counterpart could demote owners.
+ */
 export async function removeOrgMember(login: string): Promise<ActionResult> {
   const { octokit, org } = await requireOrgClient();
-  return ignoreNotFound(async () =>
-    octokit.request("DELETE /orgs/{org}/members/{username}", {
+  return removal(async () =>
+    octokit.request("DELETE /orgs/{org}/memberships/{username}", {
       org,
       username: login,
     }),
@@ -155,16 +260,25 @@ export async function listOutsideCollaborators(): Promise<
   const { octokit, org } = await requireOrgClient();
   const users = await octokit.paginate(
     "GET /orgs/{org}/outside_collaborators",
-    {
-      org,
-      per_page: PER_PAGE,
-    },
+    { org, per_page: PER_PAGE },
   );
   return users.map((user) => ({
     id: user.id,
     login: user.login,
     avatarUrl: user.avatar_url,
   }));
+}
+
+export async function removeOutsideCollaborator(
+  login: string,
+): Promise<ActionResult> {
+  const { octokit, org } = await requireOrgClient();
+  return removal(async () =>
+    octokit.request("DELETE /orgs/{org}/outside_collaborators/{username}", {
+      org,
+      username: login,
+    }),
+  );
 }
 
 // --- Invitations ----------------------------------------------------------
@@ -227,22 +341,44 @@ export async function listFailedOrgInvitations(): Promise<
   }));
 }
 
-export async function inviteToOrg(inviteeId: number): Promise<ActionResult> {
+export interface InviteResult extends ActionResult {
+  /** Present only when this call created the invitation. */
+  invitationId?: number;
+  createdAt?: Date;
+}
+
+export async function inviteToOrg(inviteeId: number): Promise<InviteResult> {
   const { octokit, org } = await requireOrgClient();
   try {
-    await octokit.request("POST /orgs/{org}/invitations", {
+    const { data } = await octokit.request("POST /orgs/{org}/invitations", {
       org,
       invitee_id: inviteeId,
     });
-    return { alreadyDone: false };
+    return {
+      alreadyDone: false,
+      invitationId: Number(data.id),
+      createdAt: new Date(data.created_at),
+    };
   } catch (error) {
-    if (
-      errorStatus(error) === 422 &&
-      /already (?:a part of|a member|invited|exists)|pending invitation/i.test(
-        errorText(error),
-      )
-    ) {
-      return { alreadyDone: true };
+    if (error instanceof RequestError) {
+      const messages = responseMessages(error);
+      if (
+        messages.some((message) => /over invitation rate limit/i.test(message))
+      ) {
+        throw new GithubRateLimitError(INVITATION_LIMIT_RETRY_MS, {
+          cause: error,
+        });
+      }
+      if (
+        error.status === 422 &&
+        messages.some((message) =>
+          /already (?:a part of|a member|invited|exists)|pending invitation/i.test(
+            message,
+          ),
+        )
+      ) {
+        return { alreadyDone: true };
+      }
     }
     throw error;
   }
@@ -252,7 +388,7 @@ export async function cancelOrgInvitation(
   invitationId: number,
 ): Promise<ActionResult> {
   const { octokit, org } = await requireOrgClient();
-  return ignoreNotFound(async () =>
+  return removal(async () =>
     octokit.request("DELETE /orgs/{org}/invitations/{invitation_id}", {
       org,
       invitation_id: invitationId,
@@ -264,10 +400,32 @@ export async function cancelOrgInvitation(
 
 export interface OrgTeam {
   id: number;
+  /** GraphQL global id, needed for `listTeamImmediateMembers`. */
+  nodeId: string;
   slug: string;
   name: string;
-  privacy: string;
+  privacy: "secret" | "closed";
   parentId: number | null;
+}
+
+interface RestTeam {
+  id: number;
+  node_id: string;
+  slug: string;
+  name: string;
+  privacy?: string;
+  parent?: { id: number } | null;
+}
+
+function mapTeam(team: RestTeam): OrgTeam {
+  return {
+    id: team.id,
+    nodeId: team.node_id,
+    slug: team.slug,
+    name: team.name,
+    privacy: team.privacy === "secret" ? "secret" : "closed",
+    parentId: team.parent?.id ?? null,
+  };
 }
 
 export async function listOrgTeams(): Promise<OrgTeam[]> {
@@ -276,34 +434,49 @@ export async function listOrgTeams(): Promise<OrgTeam[]> {
     org,
     per_page: PER_PAGE,
   });
-  return teams.map((team) => ({
-    id: team.id,
-    slug: team.slug,
-    name: team.name,
-    privacy: team.privacy ?? "closed",
-    parentId: team.parent?.id ?? null,
-  }));
+  return teams.map((team) => mapTeam(team));
+}
+
+/** Approximates GitHub's name-to-slug rule (best effort for non-ASCII); used to find a team that already exists. */
+function slugifyTeamName(name: string): string {
+  return name
+    .replaceAll("ł", "l")
+    .replaceAll("Ł", "L")
+    .normalize("NFKD")
+    .replaceAll(/\p{M}/gu, "")
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "");
 }
 
 export async function createOrgTeam(input: {
   name: string;
   parentTeamId?: number;
   privacy: "closed";
-}): Promise<OrgTeam> {
-  const { octokit, org } = await requireOrgClient();
-  const { data: team } = await octokit.request("POST /orgs/{org}/teams", {
-    org,
-    name: input.name,
-    privacy: input.privacy,
-    parent_team_id: input.parentTeamId,
-  });
-  return {
-    id: team.id,
-    slug: team.slug,
-    name: team.name,
-    privacy: team.privacy ?? input.privacy,
-    parentId: team.parent?.id ?? null,
-  };
+}): Promise<OrgTeam & ActionResult> {
+  const client = await requireOrgClient();
+  try {
+    const { data } = await client.octokit.request("POST /orgs/{org}/teams", {
+      org: client.org,
+      name: input.name,
+      privacy: input.privacy,
+      parent_team_id: input.parentTeamId,
+    });
+    return { ...mapTeam(data), alreadyDone: false };
+  } catch (error) {
+    if (
+      isStatus(error, 422) &&
+      error.response?.data !== undefined &&
+      JSON.stringify(error.response.data).includes("already_exists")
+    ) {
+      const { data } = await client.octokit.request(
+        "GET /orgs/{org}/teams/{team_slug}",
+        { org: client.org, team_slug: slugifyTeamName(input.name) },
+      );
+      return { ...mapTeam(data), alreadyDone: true };
+    }
+    throw error;
+  }
 }
 
 export interface TeamMember {
@@ -320,7 +493,7 @@ interface TeamMembersPage {
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
 }
 
-const TEAM_FIELDS = `members(membership: IMMEDIATE, first: ${String(GRAPHQL_PAGE_SIZE)}, after: $CURSOR) {
+const MEMBERS_FIELDS = `members(membership: IMMEDIATE, first: ${String(GRAPHQL_PAGE_SIZE)}, after: $CURSOR) {
   edges { role node { databaseId login } }
   pageInfo { hasNextPage endCursor }
 }`;
@@ -328,21 +501,23 @@ const TEAM_FIELDS = `members(membership: IMMEDIATE, first: ${String(GRAPHQL_PAGE
 /**
  * Direct (non-inherited) members per team. REST also returns members of child
  * teams, which would hide real discrepancies, hence GraphQL IMMEDIATE.
- * Teams are batched as aliases in one query; unknown slugs yield an empty list.
+ * Teams are looked up by node id, so a deleted or renamed team shows up as
+ * `null` instead of masquerading as an empty team. Several teams share one
+ * query as aliases; teams with more pages are re-queried with their cursor.
  */
 export async function listTeamImmediateMembers(
-  teamSlugs: string[],
-): Promise<Map<string, TeamMember[]>> {
-  const { octokit, org } = await requireOrgClient();
-  const result = new Map<string, TeamMember[]>();
-  let pending = new Map<string, string | null>();
-  for (const slug of teamSlugs) {
-    result.set(slug, []);
-    pending.set(slug, null);
+  teams: { id: number; nodeId: string }[],
+): Promise<Map<number, TeamMember[] | null>> {
+  const { octokit } = await requireOrgClient();
+  const result = new Map<number, TeamMember[] | null>();
+  let pending = new Map<number, { nodeId: string; cursor: string | null }>();
+  for (const team of teams) {
+    result.set(team.id, []);
+    pending.set(team.id, { nodeId: team.nodeId, cursor: null });
   }
 
   while (pending.size > 0) {
-    const next = new Map<string, string | null>();
+    const next = new Map<number, { nodeId: string; cursor: string | null }>();
     const entries = [...pending.entries()];
     for (
       let offset = 0;
@@ -352,36 +527,33 @@ export async function listTeamImmediateMembers(
       const batch = entries.slice(offset, offset + GRAPHQL_TEAMS_PER_QUERY);
       const variableDefs = batch
         .map(
-          (_, index) =>
-            `$s${String(index)}: String!, $c${String(index)}: String`,
+          (_, index) => `$n${String(index)}: ID!, $c${String(index)}: String`,
         )
         .join(", ");
       const aliases = batch
         .map(
           (_, index) =>
-            `t${String(index)}: team(slug: $s${String(index)}) { ${TEAM_FIELDS.replace("$CURSOR", `$c${String(index)}`)} }`,
+            `t${String(index)}: node(id: $n${String(index)}) { ... on Team { ${MEMBERS_FIELDS.replace("$CURSOR", `$c${String(index)}`)} } }`,
         )
         .join("\n");
-      const variables: Record<string, string | null> = { org };
-      for (const [index, [slug, cursor]] of batch.entries()) {
-        variables[`s${String(index)}`] = slug;
+      const variables: Record<string, string | null> = {};
+      for (const [index, [, { nodeId, cursor }]] of batch.entries()) {
+        variables[`n${String(index)}`] = nodeId;
         variables[`c${String(index)}`] = cursor;
       }
 
-      const data = await octokit.graphql<{
-        organization: Record<string, { members: TeamMembersPage } | null>;
-      }>(
-        `query($org: String!, ${variableDefs}) { organization(login: $org) { ${aliases} } }`,
-        variables,
-      );
+      const data = await octokit.graphql<
+        Record<string, { members?: TeamMembersPage } | null>
+      >(`query(${variableDefs}) { ${aliases} }`, variables);
 
-      for (const [index, [slug]] of batch.entries()) {
-        const members = data.organization[`t${String(index)}`]?.members;
-        if (members === undefined) {
+      for (const [index, [teamId]] of batch.entries()) {
+        const node = data[`t${String(index)}`];
+        if (node?.members === undefined) {
+          result.set(teamId, null);
           continue;
         }
-        const list = result.get(slug);
-        for (const edge of members.edges) {
+        const list = result.get(teamId);
+        for (const edge of node.members.edges) {
           if (edge.node.databaseId === null) {
             continue;
           }
@@ -391,11 +563,10 @@ export async function listTeamImmediateMembers(
             role: edge.role === "MAINTAINER" ? "maintainer" : "member",
           });
         }
-        if (
-          members.pageInfo.hasNextPage &&
-          members.pageInfo.endCursor !== null
-        ) {
-          next.set(slug, members.pageInfo.endCursor);
+        const { hasNextPage, endCursor } = node.members.pageInfo;
+        const current = pending.get(teamId);
+        if (hasNextPage && endCursor !== null && current !== undefined) {
+          next.set(teamId, { nodeId: current.nodeId, cursor: endCursor });
         }
       }
     }
@@ -404,29 +575,43 @@ export async function listTeamImmediateMembers(
   return result;
 }
 
+/**
+ * `pending` means the user is not in the org yet and was sent an org
+ * invitation. A 404 with an existing team means the user does not exist.
+ */
 export async function setTeamMembership(
   teamSlug: string,
   login: string,
   role: TeamRole,
 ): Promise<{ state: "active" | "pending" }> {
-  const { octokit, org } = await requireOrgClient();
-  const { data } = await octokit.request(
-    "PUT /orgs/{org}/teams/{team_slug}/memberships/{username}",
-    { org, team_slug: teamSlug, username: login, role },
-  );
-  return { state: data.state === "pending" ? "pending" : "active" };
+  const client = await requireOrgClient();
+  try {
+    const { data } = await client.octokit.request(
+      "PUT /orgs/{org}/teams/{team_slug}/memberships/{username}",
+      { org: client.org, team_slug: teamSlug, username: login, role },
+    );
+    return { state: data.state === "pending" ? "pending" : "active" };
+  } catch (error) {
+    if (isStatus(error, 404)) {
+      await assertTeamExists(client, teamSlug, error);
+      throw new GithubTargetMissingError("user", login, { cause: error });
+    }
+    throw error;
+  }
 }
 
 export async function removeTeamMembership(
   teamSlug: string,
   login: string,
 ): Promise<ActionResult> {
-  const { octokit, org } = await requireOrgClient();
-  return ignoreNotFound(async () =>
-    octokit.request(
-      "DELETE /orgs/{org}/teams/{team_slug}/memberships/{username}",
-      { org, team_slug: teamSlug, username: login },
-    ),
+  const client = await requireOrgClient();
+  return removal(
+    async () =>
+      client.octokit.request(
+        "DELETE /orgs/{org}/teams/{team_slug}/memberships/{username}",
+        { org: client.org, team_slug: teamSlug, username: login },
+      ),
+    async (error) => assertTeamExists(client, teamSlug, error),
   );
 }
 
@@ -446,6 +631,17 @@ const PERMISSION_ORDER: RepoPermission[] = [
   "pull",
 ];
 
+/** `role_name` uses the legacy names read/write for pull/push. */
+function normalizeRoleName(roleName: string | undefined): string | undefined {
+  if (roleName === "read") {
+    return "pull";
+  }
+  if (roleName === "write") {
+    return "push";
+  }
+  return roleName;
+}
+
 function isRepoPermission(value: string | undefined): value is RepoPermission {
   return PERMISSION_ORDER.includes(value as RepoPermission);
 }
@@ -460,18 +656,23 @@ function highestPermission(
   if (fromFlags !== undefined) {
     return fromFlags;
   }
-  return isRepoPermission(roleName) ? roleName : "pull";
+  const normalized = normalizeRoleName(roleName);
+  return isRepoPermission(normalized) ? normalized : "pull";
 }
 
+/**
+ * GitHub's docs describe this endpoint only as the team's repositories
+ * visible to the app, and say explicitly that inheritance through parent teams
+ * is covered by the separate "check team permissions for a repository"
+ * endpoint. We therefore treat this list as the team's own assignments and
+ * compute the effective permission over the parent chain ourselves. This was
+ * not verified against a live org.
+ */
 export async function listTeamRepos(teamSlug: string): Promise<TeamRepo[]> {
   const { octokit, org } = await requireOrgClient();
   const repos = await octokit.paginate(
     "GET /orgs/{org}/teams/{team_slug}/repos",
-    {
-      org,
-      team_slug: teamSlug,
-      per_page: PER_PAGE,
-    },
+    { org, team_slug: teamSlug, per_page: PER_PAGE },
   );
   return repos.map((repo) => ({
     id: repo.id,
@@ -486,11 +687,19 @@ export async function setTeamRepoPermission(
   repo: string,
   permission: GrantablePermission,
 ): Promise<void> {
-  const { octokit, org } = await requireOrgClient();
-  await octokit.request(
-    "PUT /orgs/{org}/teams/{team_slug}/repos/{owner}/{repo}",
-    { org, team_slug: teamSlug, owner, repo, permission },
-  );
+  const client = await requireOrgClient();
+  try {
+    await client.octokit.request(
+      "PUT /orgs/{org}/teams/{team_slug}/repos/{owner}/{repo}",
+      { org: client.org, team_slug: teamSlug, owner, repo, permission },
+    );
+  } catch (error) {
+    if (isStatus(error, 404)) {
+      await assertTeamExists(client, teamSlug, error);
+      await assertRepoExists(client.octokit, owner, repo, error);
+    }
+    throw error;
+  }
 }
 
 export async function removeTeamRepo(
@@ -498,17 +707,17 @@ export async function removeTeamRepo(
   owner: string,
   repo: string,
 ): Promise<ActionResult> {
-  const { octokit, org } = await requireOrgClient();
-  return ignoreNotFound(async () =>
-    octokit.request(
-      "DELETE /orgs/{org}/teams/{team_slug}/repos/{owner}/{repo}",
-      {
-        org,
-        team_slug: teamSlug,
-        owner,
-        repo,
-      },
-    ),
+  const client = await requireOrgClient();
+  return removal(
+    async () =>
+      client.octokit.request(
+        "DELETE /orgs/{org}/teams/{team_slug}/repos/{owner}/{repo}",
+        { org: client.org, team_slug: teamSlug, owner, repo },
+      ),
+    async (error) => {
+      await assertTeamExists(client, teamSlug, error);
+      await assertRepoExists(client.octokit, owner, repo, error);
+    },
   );
 }
 
@@ -525,18 +734,61 @@ export async function listRepoDirectCollaborators(
   const { octokit } = await requireOrgClient();
   const users = await octokit.paginate(
     "GET /repos/{owner}/{repo}/collaborators",
-    {
-      owner,
-      repo,
-      affiliation: "direct",
-      per_page: PER_PAGE,
-    },
+    { owner, repo, affiliation: "direct", per_page: PER_PAGE },
   );
   return users.map((user) => ({
     id: user.id,
     login: user.login,
     permission: highestPermission(user.permissions, user.role_name),
   }));
+}
+
+export async function removeRepoCollaborator(
+  owner: string,
+  repo: string,
+  login: string,
+): Promise<ActionResult> {
+  const { octokit } = await requireOrgClient();
+  return removal(
+    async () =>
+      octokit.request("DELETE /repos/{owner}/{repo}/collaborators/{username}", {
+        owner,
+        repo,
+        username: login,
+      }),
+    async (error) => assertRepoExists(octokit, owner, repo, error),
+  );
+}
+
+export interface GithubRepoById {
+  id: number;
+  fullName: string;
+  archived: boolean;
+}
+
+/** Resolves the current full name of a repo tracked by numeric id; null when gone. */
+export async function getRepoById(id: number): Promise<GithubRepoById | null> {
+  const { octokit } = await requireOrgClient();
+  try {
+    // Octokit has no typed route for this endpoint, so the response is untyped.
+    const response = await octokit.request(
+      "GET /repositories/{repository_id}",
+      {
+        repository_id: id,
+      },
+    );
+    const data = response.data as {
+      id: number;
+      full_name: string;
+      archived: boolean;
+    };
+    return { id: data.id, fullName: data.full_name, archived: data.archived };
+  } catch (error) {
+    if (isStatus(error, 404)) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 // --- Users ----------------------------------------------------------------
@@ -562,7 +814,29 @@ export async function getGithubUserById(
       avatarUrl: data.avatar_url,
     };
   } catch (error) {
-    if (errorStatus(error) === 404) {
+    if (isStatus(error, 404)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/** Null when no account has this login. */
+export async function getGithubUserByLogin(
+  login: string,
+): Promise<GithubUserById | null> {
+  const { octokit } = await requireOrgClient();
+  try {
+    const { data } = await octokit.request("GET /users/{username}", {
+      username: login,
+    });
+    return {
+      id: Number(data.id),
+      login: data.login,
+      avatarUrl: data.avatar_url,
+    };
+  } catch (error) {
+    if (isStatus(error, 404)) {
       return null;
     }
     throw error;

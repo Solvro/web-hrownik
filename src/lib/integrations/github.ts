@@ -1,8 +1,10 @@
 import { createAppAuth } from "@octokit/auth-app";
-import { Octokit } from "@octokit/rest";
+import { RequestError } from "@octokit/request-error";
+import type { Octokit } from "@octokit/rest";
 
 import { env } from "@/env";
-import { applyGithubRateLimit } from "@/lib/integrations/github-rate-limit";
+import { getGithubUserByLogin } from "@/lib/integrations/github-org";
+import { createGithubOctokit } from "@/lib/integrations/github-rate-limit";
 
 interface GithubConfig {
   appId: string;
@@ -49,18 +51,27 @@ async function getOrgOctokit(config: GithubConfig): Promise<Octokit> {
   return cachedOctokit;
 }
 
-async function resolveOrgOctokit(config: GithubConfig): Promise<Octokit> {
-  const appOctokit = new Octokit({
-    authStrategy: createAppAuth,
-    auth: { appId: config.appId, privateKey: config.privateKey },
-  });
+/**
+ * Revoked tokens (401) and a reinstalled app (the old installation id 404s when
+ * minting a token) both mean the cached client is dead for good.
+ */
+function isStaleInstallationError(error: unknown): boolean {
+  if (!(error instanceof RequestError)) {
+    return false;
+  }
+  return (
+    error.status === 401 ||
+    (error.status === 404 && error.request.url.includes("/access_tokens"))
+  );
+}
 
-  const { data: installation } = await appOctokit.request(
+async function resolveOrgOctokit(config: GithubConfig): Promise<Octokit> {
+  const { data: installation } = await getAppClient(config).octokit.request(
     "GET /orgs/{org}/installation",
     { org: config.org },
   );
 
-  const octokit = new Octokit({
+  const octokit = createGithubOctokit({
     authStrategy: createAppAuth,
     auth: {
       appId: config.appId,
@@ -68,7 +79,12 @@ async function resolveOrgOctokit(config: GithubConfig): Promise<Octokit> {
       installationId: installation.id,
     },
   });
-  applyGithubRateLimit(octokit);
+  octokit.hook.error("request", (error) => {
+    if (isStaleInstallationError(error)) {
+      cachedOctokit = null;
+    }
+    throw error;
+  });
   return octokit;
 }
 
@@ -81,11 +97,12 @@ export async function inviteMemberToOrg(githubUsername: string): Promise<void> {
     return;
   }
 
-  const octokit = await getOrgOctokit(config);
-  const { data: user } = await octokit.rest.users.getByUsername({
-    username: githubUsername,
-  });
+  const user = await getGithubUserByLogin(githubUsername);
+  if (user === null) {
+    throw new Error(`GitHub user ${githubUsername} does not exist`);
+  }
 
+  const octokit = await getOrgOctokit(config);
   await octokit.rest.orgs.createInvitation({
     org: config.org,
     invitee_id: user.id,
@@ -143,12 +160,7 @@ export interface GithubUserProfile {
 }
 
 function isNotFound(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "status" in error &&
-    error.status === 404
-  );
+  return error instanceof RequestError && error.status === 404;
 }
 
 export async function getGithubUserProfile(
@@ -281,19 +293,24 @@ export async function getGithubOrgClient(): Promise<GithubOrgClient | null> {
   return { octokit: await getOrgOctokit(config), org: config.org };
 }
 
+let cachedAppClient: GithubOrgClient | null = null;
+
+function getAppClient(config: GithubConfig): GithubOrgClient {
+  cachedAppClient ??= {
+    octokit: createGithubOctokit({
+      authStrategy: createAppAuth,
+      auth: { appId: config.appId, privateKey: config.privateKey },
+    }),
+    org: config.org,
+  };
+  return cachedAppClient;
+}
+
 /**
  * App-JWT-authenticated client. Some endpoints (e.g. the org installation
  * lookup) reject installation tokens and only accept the app's own identity.
  */
 export function getGithubAppClient(): GithubOrgClient | null {
   const config = getGithubConfig();
-  if (config === null) {
-    return null;
-  }
-  const octokit = new Octokit({
-    authStrategy: createAppAuth,
-    auth: { appId: config.appId, privateKey: config.privateKey },
-  });
-  applyGithubRateLimit(octokit);
-  return { octokit, org: config.org };
+  return config === null ? null : getAppClient(config);
 }
