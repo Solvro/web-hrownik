@@ -1,5 +1,5 @@
 import type { Octokit } from "@octokit/rest";
-import { and, desc, eq, gte, ilike, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, isNull, sql } from "drizzle-orm";
 
 import type { DatabaseExecutor } from "@/db";
 import { db } from "@/db";
@@ -7,6 +7,7 @@ import { githubActivityEvent } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
 
 import { getGithubOctokit } from "./github";
+import { githubLoginEquals, normalizeGithubLogin } from "./github-members";
 
 export function isBotLogin(login: string): boolean {
   return login.toLowerCase().endsWith("[bot]");
@@ -55,15 +56,19 @@ async function getMemberIdByGithubLogin(): Promise<Map<string, string>> {
   const membersWithGithub = await db.query.member.findMany({
     where: isNotNull(member.githubUsername),
     columns: { id: true, githubUsername: true },
+    orderBy: [asc(member.createdAt), asc(member.id)],
   });
-  return new Map(
-    membersWithGithub
-      .filter(
-        (row): row is typeof row & { githubUsername: string } =>
-          row.githubUsername !== null,
-      )
-      .map((row) => [row.githubUsername.toLowerCase(), row.id]),
-  );
+  const map = new Map<string, string>();
+  for (const row of membersWithGithub) {
+    if (row.githubUsername === null) {
+      continue;
+    }
+    const key = normalizeGithubLogin(row.githubUsername);
+    if (key !== "" && !map.has(key)) {
+      map.set(key, row.id);
+    }
+  }
+  return map;
 }
 
 /**
@@ -84,7 +89,7 @@ export async function reattributeActivityForMember(
     .where(
       and(
         isNull(githubActivityEvent.memberId),
-        ilike(githubActivityEvent.githubLogin, githubUsername),
+        githubLoginEquals(githubActivityEvent.githubLogin, githubUsername),
       ),
     )
     .returning({ id: githubActivityEvent.id });
@@ -130,7 +135,7 @@ export async function syncProjectRepositoryActivity(
     events.push({
       projectRepositoryId: repo.id,
       projectId: repo.projectId,
-      memberId: memberIdByLogin.get(login.toLowerCase()) ?? null,
+      memberId: memberIdByLogin.get(normalizeGithubLogin(login)) ?? null,
       githubLogin: login,
       type: "commit",
       externalId: commit.sha,
@@ -157,7 +162,7 @@ export async function syncProjectRepositoryActivity(
     events.push({
       projectRepositoryId: repo.id,
       projectId: repo.projectId,
-      memberId: memberIdByLogin.get(login.toLowerCase()) ?? null,
+      memberId: memberIdByLogin.get(normalizeGithubLogin(login)) ?? null,
       githubLogin: login,
       type: item.pull_request === undefined ? "issue" : "pull_request",
       externalId: String(item.number),

@@ -9,9 +9,9 @@ import crypto from "node:crypto";
 
 import { db } from "@/db";
 import { githubActivityEvent, projectRepository } from "@/db/schema/github";
-import { member } from "@/db/schema/members";
 import { env } from "@/env";
 import { isBotLogin } from "@/lib/integrations/github-activity";
+import { findMemberIdByGithubLogin } from "@/lib/integrations/github-members";
 import { isDefaultBranchPush } from "@/lib/integrations/github-push";
 
 function verifySignature(
@@ -37,13 +37,6 @@ async function resolveRepo(fullName: string) {
   });
 }
 
-async function resolveMemberId(login: string): Promise<string | null> {
-  const row = await db.query.member.findFirst({
-    where: eq(member.githubUsername, login),
-  });
-  return row?.id ?? null;
-}
-
 async function handlePush(payload: PushEvent) {
   if (!isDefaultBranchPush(payload)) {
     return;
@@ -62,7 +55,7 @@ async function handlePush(payload: PushEvent) {
     events.push({
       projectRepositoryId: repo.id,
       projectId: repo.projectId,
-      memberId: await resolveMemberId(login),
+      memberId: await findMemberIdByGithubLogin(login),
       githubLogin: login,
       type: "commit" as const,
       externalId: commit.id,
@@ -96,7 +89,7 @@ async function handlePullRequest(payload: PullRequestEvent) {
     .values({
       projectRepositoryId: repo.id,
       projectId: repo.projectId,
-      memberId: await resolveMemberId(login),
+      memberId: await findMemberIdByGithubLogin(login),
       githubLogin: login,
       type: "pull_request",
       externalId: String(payload.pull_request.number),
@@ -126,7 +119,7 @@ async function handleIssue(payload: IssuesEvent) {
     .values({
       projectRepositoryId: repo.id,
       projectId: repo.projectId,
-      memberId: await resolveMemberId(login),
+      memberId: await findMemberIdByGithubLogin(login),
       githubLogin: login,
       type: "issue",
       externalId: String(payload.issue.number),
