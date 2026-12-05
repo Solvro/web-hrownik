@@ -12,6 +12,7 @@ import { githubActivityEvent, projectRepository } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
 import { env } from "@/env";
 import { isBotLogin } from "@/lib/integrations/github-activity";
+import { isDefaultBranchPush } from "@/lib/integrations/github-push";
 
 function verifySignature(
   rawBody: string,
@@ -44,6 +45,9 @@ async function resolveMemberId(login: string): Promise<string | null> {
 }
 
 async function handlePush(payload: PushEvent) {
+  if (!isDefaultBranchPush(payload)) {
+    return;
+  }
   const repo = await resolveRepo(payload.repository.full_name);
   if (repo === undefined) {
     return;
