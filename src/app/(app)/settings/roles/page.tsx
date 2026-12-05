@@ -42,8 +42,6 @@ export default async function RolesSettingsPage() {
           id: role.id,
           scope: role.scope,
           name: role.name,
-          githubTeamSlug: role.githubTeamSlug,
-          discordRoleId: role.discordRoleId,
           permissionGroupIds: role.permissionGroupLinks.map(
             (link) => link.permissionGroupId,
           ),
