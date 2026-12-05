@@ -89,7 +89,11 @@ export function AppSidebar({
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild tooltip="HRownik">
+            <SidebarMenuButton
+              asChild
+              tooltip="HRownik"
+              className="group-data-[collapsible=icon]:p-1!"
+            >
               <Link href="/" onClick={closeMobileSidebar}>
                 <span className="flex size-6 shrink-0 items-center justify-center">
                   <Image
