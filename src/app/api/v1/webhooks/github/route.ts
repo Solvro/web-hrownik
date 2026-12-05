@@ -11,7 +11,11 @@ import { db } from "@/db";
 import { githubActivityEvent, projectRepository } from "@/db/schema/github";
 import { env } from "@/env";
 import { isBotLogin } from "@/lib/integrations/github-activity";
-import { findMemberIdByGithubLogin } from "@/lib/integrations/github-members";
+import {
+  findMemberIdByEmail,
+  findMemberIdByGithubLogin,
+  resolveCommitAuthor,
+} from "@/lib/integrations/github-members";
 import { isDefaultBranchPush } from "@/lib/integrations/github-push";
 
 function verifySignature(
@@ -48,15 +52,28 @@ async function handlePush(payload: PushEvent) {
 
   const events = [];
   for (const commit of payload.commits) {
-    const login = commit.author.username ?? commit.author.name;
-    if (isBotLogin(login)) {
+    const author = resolveCommitAuthor({
+      username: commit.author.username,
+      name: commit.author.name,
+      email: commit.author.email,
+    });
+    if (isBotLogin(author.githubLogin ?? author.authorName ?? "")) {
       continue;
     }
+    const memberId =
+      (author.githubLogin === null
+        ? null
+        : await findMemberIdByGithubLogin(author.githubLogin)) ??
+      (author.authorEmail === null
+        ? null
+        : await findMemberIdByEmail(author.authorEmail));
     events.push({
       projectRepositoryId: repo.id,
       projectId: repo.projectId,
-      memberId: await findMemberIdByGithubLogin(login),
-      githubLogin: login,
+      memberId,
+      githubLogin: author.githubLogin,
+      authorName: author.authorName,
+      authorEmail: author.authorEmail,
       type: "commit" as const,
       externalId: commit.id,
       occurredAt: new Date(commit.timestamp),
@@ -91,6 +108,8 @@ async function handlePullRequest(payload: PullRequestEvent) {
       projectId: repo.projectId,
       memberId: await findMemberIdByGithubLogin(login),
       githubLogin: login,
+      authorName: null,
+      authorEmail: null,
       type: "pull_request",
       externalId: String(payload.pull_request.number),
       occurredAt: new Date(payload.pull_request.created_at),
@@ -121,6 +140,8 @@ async function handleIssue(payload: IssuesEvent) {
       projectId: repo.projectId,
       memberId: await findMemberIdByGithubLogin(login),
       githubLogin: login,
+      authorName: null,
+      authorEmail: null,
       type: "issue",
       externalId: String(payload.issue.number),
       occurredAt: new Date(payload.issue.created_at),

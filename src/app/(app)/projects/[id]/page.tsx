@@ -313,13 +313,19 @@ export default async function ProjectPage({
                 url: event.url,
                 occurredAt: event.occurredAt,
                 title: event.title ?? fallbackActivityTitle(event),
-                actorName: event.member?.fullName ?? event.githubLogin,
+                actorName:
+                  event.member?.fullName ??
+                  event.githubLogin ??
+                  event.authorName ??
+                  "Nieznany autor",
                 actorHref:
                   event.member === null
                     ? undefined
                     : `/members/${event.member.id}`,
                 addMemberHref:
-                  canAddMembers && event.member === null
+                  canAddMembers &&
+                  event.member === null &&
+                  event.githubLogin !== null
                     ? `/members/new?githubUsername=${encodeURIComponent(event.githubLogin)}`
                     : undefined,
                 assignToTeam:
