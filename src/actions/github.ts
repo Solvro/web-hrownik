@@ -71,23 +71,28 @@ export async function linkRepoToProjectAndTeam(
   if (teamRow === undefined) {
     throw new Error("Nie znaleziono zespołu.");
   }
+  if (teamRow.projectId !== projectId) {
+    throw new Error("Wybrany zespół nie należy do tego projektu.");
+  }
 
   const orgRepos = await listOrgRepos();
   const orgRepo = orgRepos.find((r) => r.fullName === githubRepoFullName);
   const githubRepoId = orgRepo === undefined ? "0" : String(orgRepo.id);
 
-  const [created] = await db
-    .insert(projectRepository)
-    .values({
-      projectId,
-      githubRepoFullName,
-      githubRepoId,
-    })
-    .returning();
+  await db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(projectRepository)
+      .values({
+        projectId,
+        githubRepoFullName,
+        githubRepoId,
+      })
+      .returning();
 
-  await db.insert(teamRepository).values({
-    teamId,
-    projectRepositoryId: created.id,
+    await tx.insert(teamRepository).values({
+      teamId,
+      projectRepositoryId: created.id,
+    });
   });
 
   revalidatePath("/settings/github");
