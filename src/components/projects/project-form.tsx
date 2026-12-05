@@ -91,9 +91,19 @@ export function ProjectForm({
   const slug = form.watch("slug");
   const suggestedSlug = slugify(projectName);
   const status = form.watch("status");
-  const suggestedRepoOptions = repoOptions.filter((repo) =>
-    repo.label.toLowerCase().includes(slug.toLowerCase()),
+  const selectedRepoFullNames = form.watch("repositoryFullNames");
+  const suggestedRepoOptions = repoOptions.filter(
+    (repo) =>
+      !selectedRepoFullNames.includes(repo.value) &&
+      repo.label.toLowerCase().includes(slug.toLowerCase()),
   );
+  const initialRepoFullNames = defaultValues?.repositoryFullNames ?? [];
+  const removedRepoFullNames =
+    mode === "edit"
+      ? initialRepoFullNames.filter(
+          (fullName) => !selectedRepoFullNames.includes(fullName),
+        )
+      : [];
   const suggestedRepoValues = suggestedRepoOptions.map((repo) => repo.value);
 
   async function onSubmit(values: ProjectFormValues) {
@@ -325,65 +335,81 @@ export function ProjectForm({
             )}
           />
         ) : null}
-        {mode === "create" ? (
-          <Controller
-            name="repositoryFullNames"
-            control={form.control}
-            render={({ field }) => (
-              <Field>
-                <FieldLabel>Repozytoria GitHub</FieldLabel>
-                {repoOptions.length === 0 ? (
-                  <FieldDescription>
-                    Integracja z GitHub nie jest skonfigurowana albo organizacja
-                    nie ma repozytoriów — repozytoria można podłączyć później.
-                  </FieldDescription>
-                ) : (
-                  <div className="space-y-2">
-                    {slug.trim() !== "" && suggestedRepoOptions.length > 0 ? (
-                      <div className="bg-muted/40 rounded-md border p-2 text-sm">
-                        <div className="flex items-center justify-between gap-2">
-                          <span>
-                            Sugerowane dla slugu:{" "}
-                            {declineNumeric(
-                              suggestedRepoOptions.length,
-                              "repozytorium",
-                            )}
-                          </span>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              field.onChange([
-                                ...new Set([
-                                  ...field.value,
-                                  ...suggestedRepoValues,
-                                ]),
-                              ]);
-                            }}
-                          >
-                            Wybierz wszystkie
-                          </Button>
-                        </div>
-                        <p className="text-muted-foreground mt-1 truncate">
-                          {suggestedRepoOptions
-                            .map((repo) => repo.label)
-                            .join(", ")}
-                        </p>
+        <Controller
+          name="repositoryFullNames"
+          control={form.control}
+          render={({ field }) => (
+            <Field>
+              <FieldLabel>Repozytoria GitHub</FieldLabel>
+              {repoOptions.length === 0 ? (
+                <FieldDescription>
+                  Integracja z GitHub nie jest skonfigurowana albo organizacja
+                  nie ma repozytoriów — repozytoria można podłączyć później.
+                </FieldDescription>
+              ) : (
+                <div className="space-y-2">
+                  {slug.trim() !== "" && suggestedRepoOptions.length > 0 ? (
+                    <div className="bg-muted/40 rounded-md border p-2 text-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <span>
+                          Sugerowane dla slugu:{" "}
+                          {declineNumeric(
+                            suggestedRepoOptions.length,
+                            "repozytorium",
+                          )}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            field.onChange([
+                              ...new Set([
+                                ...field.value,
+                                ...suggestedRepoValues,
+                              ]),
+                            ]);
+                          }}
+                        >
+                          Wybierz wszystkie
+                        </Button>
                       </div>
-                    ) : null}
-                    <MultiSelect
-                      options={repoOptions}
-                      value={field.value}
-                      onChange={field.onChange}
-                      placeholder="Wybierz repozytoria"
-                    />
-                  </div>
-                )}
-              </Field>
-            )}
-          />
-        ) : null}
+                      <p className="text-muted-foreground mt-1 truncate">
+                        {suggestedRepoOptions
+                          .map((repo) => repo.label)
+                          .join(", ")}
+                      </p>
+                    </div>
+                  ) : null}
+                  <MultiSelect
+                    options={repoOptions}
+                    value={field.value}
+                    onChange={field.onChange}
+                    placeholder="Wybierz repozytoria"
+                  />
+                  {removedRepoFullNames.length > 0 ? (
+                    <Alert variant="warning">
+                      <FileWarning />
+                      <AlertTitle>
+                        Odłączysz{" "}
+                        {declineNumeric(
+                          removedRepoFullNames.length,
+                          "repozytorium",
+                        )}
+                      </AlertTitle>
+                      <AlertDescription>
+                        Po zapisaniu z projektu zniknie zebrana aktywność z{" "}
+                        {removedRepoFullNames.join(", ")} oraz przypisania tych
+                        repozytoriów do zespołów. Samo repozytorium na GitHubie
+                        pozostanie bez zmian.
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
+                </div>
+              )}
+            </Field>
+          )}
+        />
         {mode === "edit" && statusHistory.length > 0 ? (
           <Field>
             <FieldLabel>Historia statusów</FieldLabel>
