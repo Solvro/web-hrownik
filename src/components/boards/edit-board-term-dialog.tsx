@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { BoardTermFormValues } from "@/lib/schemas/boards";
 import { boardTermFormSchema } from "@/lib/schemas/boards";
+import { showActionError } from "@/lib/show-action-error";
 
 export function EditBoardTermDialog({
   boardTermId,
@@ -30,21 +31,17 @@ export function EditBoardTermDialog({
   defaultValues: BoardTermFormValues;
 }) {
   const [open, setOpen] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
   const form = useForm<BoardTermFormValues>({
     resolver: zodResolver(boardTermFormSchema),
     defaultValues,
   });
 
   async function onSubmit(values: BoardTermFormValues) {
-    setSubmitError(null);
     try {
       await updateBoardTerm(boardTermId, values);
       setOpen(false);
     } catch (error) {
-      setSubmitError(
-        error instanceof Error ? error.message : "Coś poszło nie tak.",
-      );
+      showActionError(error);
     }
   }
 
@@ -137,9 +134,6 @@ export function EditBoardTermDialog({
               </Field>
             )}
           />
-          {submitError === null ? null : (
-            <p className="text-destructive text-sm">{submitError}</p>
-          )}
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button" variant="outline">

@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { PERMISSION_MATRIX_COLUMNS, grantKey } from "@/lib/permissions/catalog";
+import { showActionError } from "@/lib/show-action-error";
 
 export interface PermissionGroupData {
   id: string;
@@ -29,7 +30,6 @@ export function PermissionMatrix({
   const [createOpen, setCreateOpen] = useState(false);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   // Optimistic overlay on top of server-provided grants, keyed by
   // `${permissionGroupId}:${resource}:${action}`; cleared once the server
   // state (revalidated via the action's revalidatePath) catches up.
@@ -54,7 +54,6 @@ export function PermissionMatrix({
   async function toggle(groupId: string, resource: string, action: string) {
     const key = `${groupId}:${grantKey(resource, action)}`;
     const nextValue = !isGranted(groupId, resource, action);
-    setError(null);
     setPendingKey(key);
     setOverrides((previous) => new Map(previous).set(key, nextValue));
     try {
@@ -66,9 +65,7 @@ export function PermissionMatrix({
       });
     } catch (error_) {
       setOverrides((previous) => new Map(previous).set(key, !nextValue));
-      setError(
-        error_ instanceof Error ? error_.message : "Coś poszło nie tak.",
-      );
+      showActionError(error_);
     } finally {
       setPendingKey(null);
     }
@@ -193,9 +190,6 @@ export function PermissionMatrix({
             </tbody>
           </table>
         </div>
-      )}
-      {error === null ? null : (
-        <p className="text-destructive text-sm">{error}</p>
       )}
     </div>
   );

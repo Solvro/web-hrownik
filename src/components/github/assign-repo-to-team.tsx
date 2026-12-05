@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { showActionError } from "@/lib/show-action-error";
 
 export function AssignRepoToTeam({
   repoId,
@@ -27,19 +28,17 @@ export function AssignRepoToTeam({
   );
   const [pending, setPending] = useState(false);
   const [assigned, setAssigned] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function handleAssign() {
     if (selectedTeamId === "") {
       return;
     }
     setPending(true);
-    setError(null);
     try {
       await assignRepoToTeam(repoId, selectedTeamId);
       setAssigned(true);
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
+      showActionError(error_);
     } finally {
       setPending(false);
     }
@@ -72,9 +71,6 @@ export function AssignRepoToTeam({
       >
         Przypisz
       </Button>
-      {error === null ? null : (
-        <span className="text-destructive text-xs">{error}</span>
-      )}
     </div>
   );
 }

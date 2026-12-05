@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { declineNumeric } from "@/lib/polish";
+import { showActionError } from "@/lib/show-action-error";
 
 export interface ProjectOption {
   id: string;
@@ -50,7 +51,6 @@ export function UnlinkedReposList({
     Math.max(1, Number(searchParameters.get("page") ?? 1)),
   );
   const [assigning, setAssigning] = useState<Record<string, boolean>>({});
-  const [error, setError] = useState<string | null>(null);
 
   function updateUrl(updates: Record<string, string | number>) {
     const parameters = new URLSearchParams(searchParameters.toString());
@@ -87,7 +87,6 @@ export function UnlinkedReposList({
 
   async function handleAssign(fullName: string, formData: FormData) {
     setAssigning((previous) => ({ ...previous, [fullName]: true }));
-    setError(null);
     try {
       const projectId = formData.get("projectId") as string;
       const teamId = formData.get("teamId") as string;
@@ -95,7 +94,7 @@ export function UnlinkedReposList({
         ? linkRepoToProjectAndTeam(fullName, projectId, teamId)
         : linkRepoToProject(fullName, projectId));
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
+      showActionError(error_);
     } finally {
       setAssigning((previous) => ({ ...previous, [fullName]: false }));
     }
@@ -173,9 +172,6 @@ export function UnlinkedReposList({
           {paginated.length === 0 ? (
             <li className="text-muted-foreground p-2">Brak wyników.</li>
           ) : null}
-          {error === null ? null : (
-            <li className="text-destructive p-2 text-xs">{error}</li>
-          )}
         </ul>
       </div>
 

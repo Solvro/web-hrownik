@@ -17,7 +17,6 @@ import {
 } from "@/components/ui/dialog";
 import {
   Field,
-  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -25,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input";
 import type { ApiKeyFormValues } from "@/lib/schemas/api-keys";
 import { apiKeyFormSchema } from "@/lib/schemas/api-keys";
+import { showActionError } from "@/lib/show-action-error";
 
 export function CreateApiKeyDialog({ onClose }: { onClose: () => void }) {
   const [created, setCreated] = useState<{
@@ -51,23 +51,18 @@ function ApiKeyNameForm({
 }: {
   onCreated: (created: { name: string; secret: string }) => void;
 }) {
-  const [submitError, setSubmitError] = useState<string | null>(null);
-
   const form = useForm<ApiKeyFormValues>({
     resolver: zodResolver(apiKeyFormSchema),
     defaultValues: { name: "" },
   });
 
   async function onSubmit(values: ApiKeyFormValues) {
-    setSubmitError(null);
     try {
       const result = await createApiKey(values);
       form.reset();
       onCreated({ name: result.name, secret: result.secret });
     } catch (error) {
-      setSubmitError(
-        error instanceof Error ? error.message : "Coś poszło nie tak.",
-      );
+      showActionError(error);
     }
   }
 
@@ -103,11 +98,6 @@ function ApiKeyNameForm({
               </Field>
             )}
           />
-          {submitError === null ? null : (
-            <FieldDescription className="text-destructive">
-              {submitError}
-            </FieldDescription>
-          )}
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button" variant="outline">

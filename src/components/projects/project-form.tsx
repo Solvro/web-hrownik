@@ -3,7 +3,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { FileWarning, Plus, Save, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
 
 import {
@@ -34,6 +33,7 @@ import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes-warning";
 import { declineNumeric } from "@/lib/polish";
 import type { ProjectFormValues } from "@/lib/schemas/projects";
 import { projectFormSchema } from "@/lib/schemas/projects";
+import { showActionError } from "@/lib/show-action-error";
 
 function slugify(value: string) {
   return value
@@ -61,7 +61,6 @@ export function ProjectForm({
   defaultValues?: ProjectFormValues;
 }) {
   const router = useRouter();
-  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const form = useForm<ProjectFormValues>({
     resolver: zodResolver(projectFormSchema),
@@ -99,7 +98,6 @@ export function ProjectForm({
   const suggestedRepoValues = suggestedRepoOptions.map((repo) => repo.value);
 
   async function onSubmit(values: ProjectFormValues) {
-    setSubmitError(null);
     try {
       if (mode === "create") {
         await createProject(values);
@@ -116,9 +114,7 @@ export function ProjectForm({
       ) {
         throw error;
       }
-      setSubmitError(
-        error instanceof Error ? error.message : "Coś poszło nie tak.",
-      );
+      showActionError(error);
     }
   }
 
@@ -618,11 +614,6 @@ export function ProjectForm({
             </div>
           </Field>
         ) : null}
-        {submitError === null ? null : (
-          <FieldDescription className="text-destructive">
-            {submitError}
-          </FieldDescription>
-        )}
         <div className="flex gap-2">
           <Button type="submit" disabled={form.formState.isSubmitting}>
             {mode === "create" ? <Plus /> : <Save />}

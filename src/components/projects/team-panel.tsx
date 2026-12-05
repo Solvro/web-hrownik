@@ -31,6 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { showActionError } from "@/lib/show-action-error";
 
 interface TeamMemberRow {
   teamMemberId: string;
@@ -86,7 +87,6 @@ export function TeamPanel({
   );
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const [filterActiveOnly, setFilterActiveOnly] = useState(true);
   const [filterProjectContributions, setFilterProjectContributions] =
@@ -126,14 +126,13 @@ export function TeamPanel({
       return;
     }
     setPending(true);
-    setError(null);
     try {
       await addTeamMember(teamId, selectedMemberId, selectedRoleId);
       setSelectedMemberId("");
       setSelectedRoleId(roleDefinitions[0]?.id ?? "");
       setAddDialogOpen(false);
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
+      showActionError(error_);
     } finally {
       setPending(false);
     }
@@ -144,11 +143,10 @@ export function TeamPanel({
       return;
     }
     setPending(true);
-    setError(null);
     try {
       await updateTeamName(teamId, name);
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
+      showActionError(error_);
     } finally {
       setPending(false);
     }
@@ -156,11 +154,10 @@ export function TeamPanel({
 
   async function handleRepositoryChange(nextRepositoryIds: string[]) {
     setPending(true);
-    setError(null);
     try {
       await updateTeamRepositories(teamId, nextRepositoryIds);
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
+      showActionError(error_);
     } finally {
       setPending(false);
     }
@@ -168,11 +165,10 @@ export function TeamPanel({
 
   async function handleRemove(teamMemberId: string) {
     setPending(true);
-    setError(null);
     try {
       await removeTeamMember(teamMemberId);
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
+      showActionError(error_);
     } finally {
       setPending(false);
     }
@@ -183,7 +179,6 @@ export function TeamPanel({
     roleDefinitionId: string,
   ) {
     setPending(true);
-    setError(null);
     try {
       await updateTeamMemberDetails(memberRow.teamMemberId, {
         roleDefinitionId,
@@ -191,7 +186,7 @@ export function TeamPanel({
         leftAt: toDateInput(memberRow.leftAt),
       });
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
+      showActionError(error_);
     } finally {
       setPending(false);
     }
@@ -465,9 +460,6 @@ export function TeamPanel({
           </DialogContent>
         </Dialog>
       ) : null}
-      {error === null ? null : (
-        <p className="text-destructive text-sm">{error}</p>
-      )}
     </div>
   );
 }

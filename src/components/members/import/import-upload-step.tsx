@@ -17,6 +17,7 @@ import {
 import { Input } from "@/components/ui/input";
 import type { RecruitmentUploadValues } from "@/lib/schemas/member-import";
 import { recruitmentUploadSchema } from "@/lib/schemas/member-import";
+import { showActionError } from "@/lib/show-action-error";
 import { cn } from "@/lib/utils";
 
 export type RecruitmentUpload = RecruitmentUploadValues;
@@ -64,9 +65,7 @@ export function ImportUploadStep({
         form.setError("root", { message: error });
       }
     } catch (error) {
-      form.setError("root", {
-        message: error instanceof Error ? error.message : "Coś poszło nie tak.",
-      });
+      showActionError(error);
     }
   }
 
