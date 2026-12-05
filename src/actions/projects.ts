@@ -176,8 +176,86 @@ export async function updateProject(
     );
   }
 
+  const addedRepositoryCount = await syncProjectRepositories(
+    projectId,
+    values.repositoryFullNames,
+  );
+
   revalidatePath(`/projects/${values.slug}`);
-  redirect(`/projects/${values.slug}`);
+  revalidatePath("/settings/github", "layout");
+  redirect(
+    `/projects/${values.slug}${addedRepositoryCount > 0 ? "?ingestActivity=1" : ""}`,
+  );
+}
+
+/** Makes the project's linked repositories match `repositoryFullNames`:
+ * unlinks the deselected ones (their collected activity and team
+ * assignments go with them) and links new ones from the GitHub org.
+ * Returns how many repositories were newly linked. */
+async function syncProjectRepositories(
+  projectId: string,
+  repositoryFullNames: string[],
+): Promise<number> {
+  const wanted = new Set(repositoryFullNames);
+  const current = await db.query.projectRepository.findMany({
+    where: eq(projectRepository.projectId, projectId),
+  });
+  const currentFullNames = new Set(
+    current.map((repo) => repo.githubRepoFullName),
+  );
+
+  const removedIds = current
+    .filter((repo) => !wanted.has(repo.githubRepoFullName))
+    .map((repo) => repo.id);
+  if (removedIds.length > 0) {
+    await db
+      .delete(projectRepository)
+      .where(
+        and(
+          eq(projectRepository.projectId, projectId),
+          inArray(projectRepository.id, removedIds),
+        ),
+      );
+  }
+
+  const toAdd = [...wanted].filter(
+    (fullName) => !currentFullNames.has(fullName),
+  );
+  if (toAdd.length === 0) {
+    return 0;
+  }
+
+  const takenElsewhere = await db.query.projectRepository.findMany({
+    where: inArray(projectRepository.githubRepoFullName, toAdd),
+  });
+  if (takenElsewhere.length > 0) {
+    throw new Error(
+      `Repozytorium ${takenElsewhere[0].githubRepoFullName} jest już przypisane do innego projektu.`,
+    );
+  }
+
+  const orgRepos = await listOrgRepos();
+  const reposByFullName = new Map(
+    orgRepos.map((repo) => [repo.fullName, repo]),
+  );
+  const matched = toAdd
+    .map((fullName) => reposByFullName.get(fullName))
+    .filter((repo) => repo !== undefined);
+  if (matched.length === 0) {
+    return 0;
+  }
+
+  const inserted = await db
+    .insert(projectRepository)
+    .values(
+      matched.map((repo) => ({
+        projectId,
+        githubRepoFullName: repo.fullName,
+        githubRepoId: String(repo.id),
+      })),
+    )
+    .returning();
+  return inserted.length;
 }
 
 export async function createTeam(projectId: string, name: string) {

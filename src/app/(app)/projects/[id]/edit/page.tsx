@@ -12,6 +12,7 @@ import { member } from "@/db/schema/members";
 import { project, projectStatus } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
 import { getCurrentMember } from "@/lib/current-member";
+import { listOrgRepos } from "@/lib/integrations/github";
 import { canManageProject, getMemberPermissions } from "@/lib/permissions";
 
 export default async function EditProjectPage({
@@ -62,6 +63,8 @@ export default async function EditProjectPage({
     projectTeamRoleDefinitions,
     firstEvent,
     membersWithProjectEvents,
+    orgRepos,
+    allLinkedRepos,
   ] = await Promise.all([
     db.query.member.findMany({ orderBy: asc(member.fullName) }),
     db.query.roleDefinition.findMany({
@@ -85,7 +88,33 @@ export default async function EditProjectPage({
           sql`${githubActivityEvent.memberId} IS NOT NULL`,
         ),
       ),
+    listOrgRepos(),
+    db.query.projectRepository.findMany({
+      columns: { projectId: true, githubRepoFullName: true },
+    }),
   ]);
+
+  // Repos linked to this project stay selectable even when GitHub can't
+  // list them (integration off, repo renamed or moved), so saving the form
+  // doesn't silently unlink them.
+  const linkedRepoFullNames = projectRow.repositories.map(
+    (repo) => repo.githubRepoFullName,
+  );
+  const linkedElsewhere = new Set(
+    allLinkedRepos
+      .filter((repo) => repo.projectId !== projectRow.id)
+      .map((repo) => repo.githubRepoFullName),
+  );
+  const repoOptions = [
+    ...new Set([
+      ...linkedRepoFullNames,
+      ...orgRepos
+        .map((repo) => repo.fullName)
+        .filter((fullName) => !linkedElsewhere.has(fullName)),
+    ]),
+  ]
+    .toSorted((a, b) => a.localeCompare(b))
+    .map((fullName) => ({ value: fullName, label: fullName }));
 
   const projectContributorIds = new Set(
     membersWithProjectEvents
@@ -101,7 +130,7 @@ export default async function EditProjectPage({
       <ProjectForm
         mode="edit"
         projectId={projectRow.id}
-        repoOptions={[]}
+        repoOptions={repoOptions}
         statusHistory={statusHistory.map((entry) => ({
           id: entry.id,
           status: entry.status,
@@ -131,7 +160,7 @@ export default async function EditProjectPage({
           leaderboardLimit: projectRow.leaderboardLimit,
           leaderboardIncludeExternal: projectRow.leaderboardIncludeExternal,
           leaderboardIncludeBots: projectRow.leaderboardIncludeBots,
-          repositoryFullNames: [],
+          repositoryFullNames: linkedRepoFullNames,
           projectRoles: projectRow.roleAssignments
             .filter(
               (assignment) =>
