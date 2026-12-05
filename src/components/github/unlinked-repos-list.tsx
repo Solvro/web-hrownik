@@ -5,17 +5,9 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
-import { linkRepoToProject, linkRepoToProjectAndTeam } from "@/actions/github";
+import { LinkRepoForm } from "@/components/github/link-repo-form";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { declineNumeric } from "@/lib/polish";
-import { showActionError } from "@/lib/show-action-error";
 
 export interface ProjectOption {
   id: string;
@@ -50,7 +42,6 @@ export function UnlinkedReposList({
   const [page, setPage] = useState(() =>
     Math.max(1, Number(searchParameters.get("page") ?? 1)),
   );
-  const [assigning, setAssigning] = useState<Record<string, boolean>>({});
 
   function updateUrl(updates: Record<string, string | number>) {
     const parameters = new URLSearchParams(searchParameters.toString());
@@ -85,21 +76,6 @@ export function UnlinkedReposList({
     currentPage * pageSize,
   );
 
-  async function handleAssign(fullName: string, formData: FormData) {
-    setAssigning((previous) => ({ ...previous, [fullName]: true }));
-    try {
-      const projectId = formData.get("projectId") as string;
-      const teamId = formData.get("teamId") as string;
-      await (teamId !== "" && teamId !== "none"
-        ? linkRepoToProjectAndTeam(fullName, projectId, teamId)
-        : linkRepoToProject(fullName, projectId));
-    } catch (error_) {
-      showActionError(error_);
-    } finally {
-      setAssigning((previous) => ({ ...previous, [fullName]: false }));
-    }
-  }
-
   return (
     <div className="flex flex-1 flex-col gap-3">
       <div className="flex-1">
@@ -127,46 +103,11 @@ export function UnlinkedReposList({
                   nowy projekt
                 </Link>
               </div>
-              <form
-                action={async (formData) => {
-                  await handleAssign(fullName, formData);
-                }}
-                className="flex flex-wrap items-center gap-2"
-              >
-                <Select name="projectId" required>
-                  <SelectTrigger className="h-8 w-44">
-                    <SelectValue placeholder="Wybierz projekt" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {projects.map((project) => (
-                      <SelectItem key={project.id} value={project.id}>
-                        {project.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select name="teamId" defaultValue="none">
-                  <SelectTrigger className="h-8 w-44">
-                    <SelectValue placeholder="Zespół (opcjonalnie)" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Bez zespołu</SelectItem>
-                    {teams.map((t) => (
-                      <SelectItem key={t.id} value={t.id}>
-                        {t.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button
-                  type="submit"
-                  size="sm"
-                  className="h-8"
-                  disabled={assigning[fullName]}
-                >
-                  {assigning[fullName] ? "Przypisywanie…" : "Przypisz"}
-                </Button>
-              </form>
+              <LinkRepoForm
+                fullName={fullName}
+                projects={projects}
+                teams={teams}
+              />
             </li>
           ))}
           {paginated.length === 0 ? (

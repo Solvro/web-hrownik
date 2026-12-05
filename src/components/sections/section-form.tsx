@@ -14,7 +14,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes-warning";
+import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
 import type { SectionFormValues } from "@/lib/schemas/sections";
 import { sectionFormSchema } from "@/lib/schemas/sections";
 import { showActionError } from "@/lib/show-action-error";
@@ -36,9 +36,8 @@ export function SectionForm({
     resolver: zodResolver(sectionFormSchema),
     defaultValues: defaultValues ?? { name: "", description: "" },
   });
-  useUnsavedChangesWarning(
-    form.formState.isDirty && !form.formState.isSubmitting,
-  );
+  const hasUnsavedChanges =
+    form.formState.isDirty && !form.formState.isSubmitting;
 
   async function onSubmit(values: SectionFormValues) {
     try {
@@ -69,6 +68,7 @@ export function SectionForm({
       noValidate
       className="max-w-2xl"
     >
+      <UnsavedChangesGuard when={hasUnsavedChanges} />
       <FieldGroup>
         <Controller
           name="name"

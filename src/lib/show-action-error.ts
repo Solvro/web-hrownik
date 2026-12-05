@@ -1,18 +1,10 @@
-const fallbackMessage =
-  "Niestety, coś poszło nie tak. Skontaktuj się z Konradem lub Kamilem.";
+import { toast } from "sonner";
 
-const minifiedReactError = /^Minified React error #\d+\b/u;
-const hiddenServerError =
-  "An error occurred in the Server Components render. The specific message is omitted in production builds";
+import { describeActionError } from "@/lib/action-error";
 
+/** Shows a caught action error as a toast with a friendly, non-technical message. */
 export function showActionError(error: unknown): void {
-  const message = error instanceof Error ? error.message.trim() : "";
-  const useFallback =
-    message === "" ||
-    minifiedReactError.test(message) ||
-    message.startsWith(hiddenServerError);
-
-  // Use the browser's acknowledgment dialog even when the action ran in a modal.
-  // eslint-disable-next-line no-alert
-  window.alert(useFallback ? fallbackMessage : message);
+  const { title, description } = describeActionError(error);
+  console.error(error);
+  toast.error(title, { description });
 }

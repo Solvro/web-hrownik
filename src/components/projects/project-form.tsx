@@ -29,7 +29,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes-warning";
+import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
 import { declineNumeric } from "@/lib/polish";
 import type { ProjectFormValues } from "@/lib/schemas/projects";
 import { projectFormSchema } from "@/lib/schemas/projects";
@@ -81,9 +81,8 @@ export function ProjectForm({
       projectRoles: [],
     },
   });
-  useUnsavedChangesWarning(
-    form.formState.isDirty && !form.formState.isSubmitting,
-  );
+  const hasUnsavedChanges =
+    form.formState.isDirty && !form.formState.isSubmitting;
   const projectRoles = useFieldArray({
     control: form.control,
     name: "projectRoles",
@@ -124,6 +123,7 @@ export function ProjectForm({
       noValidate
       className="max-w-2xl"
     >
+      <UnsavedChangesGuard when={hasUnsavedChanges} />
       <FieldGroup>
         <Controller
           name="name"

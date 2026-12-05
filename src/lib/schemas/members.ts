@@ -1,7 +1,7 @@
 import * as z from "zod";
 
 export const emailSchema = z.object({
-  email: z.email("Podaj poprawny adres e-mail"),
+  email: z.email(),
   kind: z.enum(["login", "notification"]),
 });
 
@@ -39,11 +39,11 @@ export const memberFormSchema = z.object({
   parentId: z.string().trim().optional().or(z.literal("")),
   githubUsername: z.string().trim().max(64).optional().or(z.literal("")),
   discordId: z.string().trim().max(32).optional().or(z.literal("")),
-  facebookUrl: z.url("Podaj poprawny adres URL").optional().or(z.literal("")),
-  linkedinUrl: z.url("Podaj poprawny adres URL").optional().or(z.literal("")),
-  instagramUrl: z.url("Podaj poprawny adres URL").optional().or(z.literal("")),
-  websiteUrl: z.url("Podaj poprawny adres URL").optional().or(z.literal("")),
-  photoUrl: z.url("Podaj poprawny adres URL").optional().or(z.literal("")),
+  facebookUrl: z.url().optional().or(z.literal("")),
+  linkedinUrl: z.url().optional().or(z.literal("")),
+  instagramUrl: z.url().optional().or(z.literal("")),
+  websiteUrl: z.url().optional().or(z.literal("")),
+  photoUrl: z.url().optional().or(z.literal("")),
   studentIndex: z.string().trim().max(32).optional().or(z.literal("")),
   studyDepartment: z.string().trim().max(160).optional().or(z.literal("")),
   studyField: z.string().trim().max(160).optional().or(z.literal("")),

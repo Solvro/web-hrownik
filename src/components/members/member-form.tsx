@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes-warning";
+import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
 import type { MemberFormInput, MemberFormValues } from "@/lib/schemas/members";
 import {
   memberFormSchema,
@@ -98,9 +98,8 @@ export function MemberForm({
     resolver: zodResolver(memberFormSchema),
     defaultValues,
   });
-  useUnsavedChangesWarning(
-    form.formState.isDirty && !form.formState.isSubmitting,
-  );
+  const hasUnsavedChanges =
+    form.formState.isDirty && !form.formState.isSubmitting;
   const emailFields = useFieldArray({ control: form.control, name: "emails" });
   const roleFields = useFieldArray({
     control: form.control,
@@ -181,6 +180,7 @@ export function MemberForm({
       noValidate
       className="max-w-2xl"
     >
+      <UnsavedChangesGuard when={hasUnsavedChanges} />
       <FieldGroup>
         {fullAccess ? (
           <>
