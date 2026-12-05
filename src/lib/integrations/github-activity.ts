@@ -113,6 +113,7 @@ export async function syncProjectRepositoryActivity(
   const since = fullHistory ? undefined : await getSinceDate(repo.id);
   const events: NewActivityEvent[] = [];
 
+  // Without `sha`, GitHub lists commits from the default branch only, matching the webhook push filter (isDefaultBranchPush).
   const commits = await octokit.paginate(octokit.rest.repos.listCommits, {
     owner,
     repo: repoName,
