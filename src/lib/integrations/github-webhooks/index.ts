@@ -5,10 +5,10 @@ import type {
   RepositoryEvent,
 } from "@octokit/webhooks-types";
 
+import { handleRepositoryEvent } from "@/lib/integrations/github-repositories";
 import { handleIssuesEvent } from "@/lib/integrations/github-webhooks/issues";
 import { handlePullRequestEvent } from "@/lib/integrations/github-webhooks/pull-request";
 import { handlePushEvent } from "@/lib/integrations/github-webhooks/push";
-import { handleRepositoryEvent } from "@/lib/integrations/github-webhooks/repository";
 
 /** Payload is trusted: the route verifies the HMAC signature before dispatching. */
 export async function handleGithubWebhook(
