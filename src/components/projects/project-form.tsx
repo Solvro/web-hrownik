@@ -231,15 +231,19 @@ export function ProjectForm({
         <Controller
           name="startedAt"
           control={form.control}
-          render={({ field }) => (
-            <Field>
+          render={({ field, fieldState }) => (
+            <Field data-invalid={fieldState.invalid}>
               <FieldLabel htmlFor={field.name}>Data rozpoczęcia</FieldLabel>
               <Input
                 {...field}
                 id={field.name}
                 type="date"
                 aria-label="Data rozpoczęcia projektu"
+                aria-invalid={fieldState.invalid}
               />
+              {fieldState.invalid ? (
+                <FieldError errors={[fieldState.error]} />
+              ) : null}
             </Field>
           )}
         />
