@@ -44,8 +44,6 @@ export interface RoleDefinitionData {
   id: string;
   scope: "board" | "section" | "project_team" | "project";
   name: string;
-  githubTeamSlug: string | null;
-  discordRoleId: string | null;
   permissionGroupIds: string[];
 }
 
@@ -63,8 +61,6 @@ export function RoleForm({
     defaultValues: {
       scope: role?.scope ?? "board",
       name: role?.name ?? "",
-      githubTeamSlug: role?.githubTeamSlug ?? "",
-      discordRoleId: role?.discordRoleId ?? "",
       permissionGroupIds: role?.permissionGroupIds ?? [],
     },
   });
@@ -154,44 +150,6 @@ export function RoleForm({
                   onChange={field.onChange}
                   placeholder="Brak grup"
                 />
-              </Field>
-            )}
-          />
-          <Controller
-            name="githubTeamSlug"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor={field.name}>
-                  Slug zespołu GitHub (opcjonalnie)
-                </FieldLabel>
-                <Input
-                  {...field}
-                  id={field.name}
-                  aria-invalid={fieldState.invalid}
-                />
-                {fieldState.invalid ? (
-                  <FieldError errors={[fieldState.error]} />
-                ) : null}
-              </Field>
-            )}
-          />
-          <Controller
-            name="discordRoleId"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor={field.name}>
-                  ID roli Discord (opcjonalnie)
-                </FieldLabel>
-                <Input
-                  {...field}
-                  id={field.name}
-                  aria-invalid={fieldState.invalid}
-                />
-                {fieldState.invalid ? (
-                  <FieldError errors={[fieldState.error]} />
-                ) : null}
               </Field>
             )}
           />

@@ -6,12 +6,13 @@ import {
   addTeamMember,
   deleteTeam,
   removeTeamMember,
+  updateTeam,
   updateTeamMemberDetails,
-  updateTeamName,
   updateTeamRepositories,
 } from "@/actions/projects";
 import { DeleteButton } from "@/components/delete-button";
 import { MultiSelect } from "@/components/multi-select";
+import { TeamForm } from "@/components/projects/team-form";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import {
@@ -58,6 +59,8 @@ function toDateInput(date: Date | null): string {
 export function TeamPanel({
   teamId,
   teamName,
+  githubTeamSlug,
+  discordRoleId,
   members,
   availableMembers,
   repositories,
@@ -70,6 +73,8 @@ export function TeamPanel({
 }: {
   teamId: string;
   teamName: string;
+  githubTeamSlug: string | null;
+  discordRoleId: string | null;
   members: TeamMemberRow[];
   availableMembers: AvailableMember[];
   repositories: { id: string; name: string }[];
@@ -80,7 +85,6 @@ export function TeamPanel({
   projectEndedAt?: string;
   firstCommitDate?: string;
 }) {
-  const [name, setName] = useState(teamName);
   const [selectedMemberId, setSelectedMemberId] = useState<string>("");
   const [selectedRoleId, setSelectedRoleId] = useState<string>(
     roleDefinitions[0]?.id ?? "",
@@ -131,20 +135,6 @@ export function TeamPanel({
       setSelectedMemberId("");
       setSelectedRoleId(roleDefinitions[0]?.id ?? "");
       setAddDialogOpen(false);
-    } catch (error_) {
-      showActionError(error_);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function handleRename() {
-    if (name.trim() === "" || name.trim() === teamName) {
-      return;
-    }
-    setPending(true);
-    try {
-      await updateTeamName(teamId, name);
     } catch (error_) {
       showActionError(error_);
     } finally {
@@ -208,25 +198,16 @@ export function TeamPanel({
   return (
     <div className="space-y-2">
       {canManage ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value);
+        <div className="space-y-2">
+          <TeamForm
+            defaultValues={{
+              name: teamName,
+              githubTeamSlug: githubTeamSlug ?? "",
+              discordRoleId: discordRoleId ?? "",
             }}
-            onBlur={() => void handleRename()}
-            className="w-56"
-            aria-label="Nazwa zespołu"
+            submitLabel="Zapisz zespół"
+            onSubmit={async (values) => updateTeam(teamId, values)}
           />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={pending || name.trim() === "" || name.trim() === teamName}
-            onClick={() => void handleRename()}
-          >
-            Zmień nazwę
-          </Button>
           {members.length === 0 && selectedRepositoryIds.length === 0 ? (
             <DeleteButton
               action={deleteTeam.bind(null, teamId)}

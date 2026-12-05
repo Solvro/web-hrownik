@@ -15,8 +15,8 @@ import { listOrgRepos } from "@/lib/integrations/github";
 import { syncRepositories } from "@/lib/integrations/github-activity";
 import type { SyncResult } from "@/lib/integrations/github-activity";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
-import { projectFormSchema } from "@/lib/schemas/projects";
-import type { ProjectFormValues } from "@/lib/schemas/projects";
+import { projectFormSchema, teamFormSchema } from "@/lib/schemas/projects";
+import type { ProjectFormValues, TeamFormInput } from "@/lib/schemas/projects";
 import { grantTeamAccess, revokeTeamAccess } from "@/lib/team-sync";
 
 const assignProjectMemberToTeamSchema = z.object({
@@ -254,24 +254,23 @@ async function syncProjectRepositories(
   return inserted.length;
 }
 
-export async function createTeam(projectId: string, name: string) {
+export async function createTeam(projectId: string, input: TeamFormInput) {
   await assertCanManageProject(projectId);
+  const values = teamFormSchema.parse(input);
 
-  await db.insert(team).values({ projectId, name: name.trim() });
+  await db.insert(team).values({ projectId, ...values });
   revalidatePath(`/projects/${projectId}`);
 }
 
-export async function updateTeamName(teamId: string, name: string) {
+export async function updateTeam(teamId: string, input: TeamFormInput) {
   const teamRow = await db.query.team.findFirst({ where: eq(team.id, teamId) });
   if (teamRow === undefined) {
     throw new Error("Nie znaleziono zespołu.");
   }
   await assertCanManageProject(teamRow.projectId);
-  if (name.trim() === "") {
-    throw new Error("Podaj nazwę zespołu.");
-  }
+  const values = teamFormSchema.parse(input);
 
-  await db.update(team).set({ name: name.trim() }).where(eq(team.id, teamId));
+  await db.update(team).set(values).where(eq(team.id, teamId));
   revalidatePath(`/projects/${teamRow.projectId}`);
 }
 
