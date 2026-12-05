@@ -2,6 +2,7 @@ import { createAppAuth } from "@octokit/auth-app";
 import { Octokit } from "@octokit/rest";
 
 import { env } from "@/env";
+import { applyGithubRateLimit } from "@/lib/integrations/github-rate-limit";
 
 interface GithubConfig {
   appId: string;
@@ -59,7 +60,7 @@ async function resolveOrgOctokit(config: GithubConfig): Promise<Octokit> {
     { org: config.org },
   );
 
-  return new Octokit({
+  const octokit = new Octokit({
     authStrategy: createAppAuth,
     auth: {
       appId: config.appId,
@@ -67,6 +68,8 @@ async function resolveOrgOctokit(config: GithubConfig): Promise<Octokit> {
       installationId: installation.id,
     },
   });
+  applyGithubRateLimit(octokit);
+  return octokit;
 }
 
 export async function inviteMemberToOrg(githubUsername: string): Promise<void> {
@@ -262,4 +265,35 @@ export async function listOpenIssuesAndPulls(
     console.warn(`Failed to list issues for ${githubRepoFullName}:`, error);
     return [];
   }
+}
+
+export interface GithubOrgClient {
+  octokit: Octokit;
+  org: string;
+}
+
+/** Installation-authenticated client plus the org login, or null when GitHub is not configured. */
+export async function getGithubOrgClient(): Promise<GithubOrgClient | null> {
+  const config = getGithubConfig();
+  if (config === null) {
+    return null;
+  }
+  return { octokit: await getOrgOctokit(config), org: config.org };
+}
+
+/**
+ * App-JWT-authenticated client. Some endpoints (e.g. the org installation
+ * lookup) reject installation tokens and only accept the app's own identity.
+ */
+export function getGithubAppClient(): GithubOrgClient | null {
+  const config = getGithubConfig();
+  if (config === null) {
+    return null;
+  }
+  const octokit = new Octokit({
+    authStrategy: createAppAuth,
+    auth: { appId: config.appId, privateKey: config.privateKey },
+  });
+  applyGithubRateLimit(octokit);
+  return { octokit, org: config.org };
 }
