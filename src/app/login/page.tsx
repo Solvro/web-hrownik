@@ -3,7 +3,7 @@
 import Image from "next/image";
 
 import logoMono from "@/assets/logo-mono.svg";
-import { Button } from "@/components/ui/button";
+import { LoginMethodButton } from "@/components/auth/login-method-button";
 import {
   Card,
   CardContent,
@@ -34,8 +34,8 @@ export default function LoginPage() {
         </CardHeader>
         <CardContent>
           <FieldGroup className="gap-3">
-            <Button
-              type="button"
+            <LoginMethodButton
+              method="keycloak"
               variant="default"
               onClick={() => {
                 void authClient.signIn.oauth2({
@@ -45,16 +45,16 @@ export default function LoginPage() {
               }}
             >
               Zaloguj przez Solvro Auth
-            </Button>
-            <Button
-              type="button"
+            </LoginMethodButton>
+            <LoginMethodButton
+              method="usos"
               variant="outline"
               onClick={() => {
                 void authClient.signIn.usos({ callbackURL: "/" });
               }}
             >
               Zaloguj przez USOS
-            </Button>
+            </LoginMethodButton>
           </FieldGroup>
         </CardContent>
       </Card>

@@ -1,6 +1,7 @@
 import { betterAuth } from "better-auth";
 import { usosAuth } from "better-auth-usos";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { lastLoginMethod } from "better-auth/plugins";
 import { genericOAuth, keycloak } from "better-auth/plugins/generic-oauth";
 
 import { db } from "@/db";
@@ -89,5 +90,13 @@ export const auth = betterAuth({
       lastName: { type: "string", required: false },
     },
   },
-  plugins: authPlugins,
+  plugins: [
+    ...authPlugins,
+    lastLoginMethod({
+      // USOS signs in on its own callback path, which the default resolver
+      // doesn't recognise; Solvro Auth (/oauth2/callback/keycloak) is built in.
+      customResolveMethod: (context) =>
+        context.path === "/usos/callback" ? "usos" : null,
+    }),
+  ],
 });
