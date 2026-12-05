@@ -371,6 +371,40 @@ describe("analyzing an Eventownik export", () => {
 describe("committing a recruitment import", () => {
   beforeEach(resetDatabase);
 
+  it.each(["Członek", "CZLONEK"])(
+    "assigns the section member role when it is named %s",
+    async (name) => {
+      const [role] = await db
+        .update(roleDefinition)
+        .set({ name })
+        .where(
+          and(
+            eq(roleDefinition.scope, "section"),
+            eq(roleDefinition.name, "członek"),
+          ),
+        )
+        .returning();
+      try {
+        const [anna] = reviewedRows(await analyzeOk());
+        const summary = await commit([anna]);
+
+        expect(summary).toMatchObject({ created: 1, skipped: 0, errors: 0 });
+        const [imported] = await importedMembers();
+        expect(imported.roleAssignments).toContainEqual(
+          expect.objectContaining({
+            roleDefinitionId: role.id,
+            sectionId: sectionIds.Backend,
+          }),
+        );
+      } finally {
+        await db
+          .update(roleDefinition)
+          .set({ name: "członek" })
+          .where(eq(roleDefinition.id, role.id));
+      }
+    },
+  );
+
   it("creates new members with e-mails, section roles and recruitment records", async () => {
     const sectionsBefore = await db.select().from(section);
     const summary = await commit(reviewedRows(await analyzeOk()));
