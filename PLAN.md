@@ -375,7 +375,7 @@ access_rule              -- „kto" → „co"
   id, provider: enum('discord','github','google_drive')
   subject_type: enum('member_status','section','role_definition','team','project')
   subject_id (nullable), statuses: member_status[] (dla subject_type = 'member_status')
-  target_kind: enum('discord_guild','discord_role','github_org','github_team','drive')
+  target_kind: enum('discord_guild','discord_role','github_org','github_team','github_repo','drive')
   target_id, target_label (nazwa z cache)
   access_level (nullable) -- github_team: 'member'|'maintainer'; drive: 'reader'|'commenter'|'writer'|'fileOrganizer'|'organizer'
   created_at, created_by_member_id
@@ -393,7 +393,7 @@ external_account         -- inwentarz kont na platformach; konto z member_id = t
 
 external_membership      -- migawka faktycznego stanu z ostatniego skanu
   id, external_account_id, target_kind, target_id
-  state: enum('member','invited','invite_failed')
+  state: enum('member','invited','invite_failed','collaborator')
   access_level (nullable), external_ref (nullable) -- permissionId Dysku / id zaproszenia GitHub
   seen_at
   unique(external_account_id, target_kind, target_id)
@@ -457,13 +457,13 @@ Domyślne reguły (seed), zgodne z tabelą z issue #11:
 
 Odpowiadające reguły: `member_status ≠ inactive` → `github_org`, `drive` (dysk współdzielony koła); `member_status = active` → `github_team` „KN Solvro". Dostęp Discorda i konfigurację ról określa Faza 5.
 
-- Po każdej akcji zmieniającej stan oczekiwany (`createMember`, `updateMember` ze zmianą statusu, `assignRole`, `endRoleAssignment`, `addTeamMember`, `assignProjectMemberToTeam`, `updateTeamMemberDetails`, `removeTeamMember`, `deleteTeam`, zmiany `access_rule`, import z Fazy 4) akcja zwraca `suggestedAccessActions` dla dotkniętych członków.
-- UI: sugerowane zmiany po operacji pozostają widoczne na profilu i w ustawieniach. Discord pokazuje zmiany wynikające z danej operacji również przed zapisem, zgodnie z Fazą 5.
+- Akcje zmieniające stan oczekiwany (`createMember`, `updateMember` ze zmianą statusu, `deleteMember`, `assignRole`, `endRoleAssignment`, `addTeamMember`, `assignProjectMemberToTeam`, `updateTeamMemberDetails`, `removeTeamMember`, `deleteTeam`, zmiany przypisań repozytoriów, zmiany `access_rule`, import z Fazy 4) mają dwa etapy: podgląd liczy diff stanu oczekiwanego przed i po operacji dla dotkniętych członków, a zapis przyjmuje zatwierdzony diff z polami „Zastosuj zmiany także na …" (domyślnie zaznaczonymi) dla każdej platformy. Szczegóły: Faza 5 (Discord) i Faza 6 (GitHub); Faza 7 przyjmuje ten sam przepływ.
+- UI: wspólny `AccessDiffPanel` z sekcją dla każdej platformy. Odznaczone i nieudane operacje pozostają rozbieżnościami widocznymi na profilu i w ustawieniach.
 
 ### Uprawnienia
 
 - Nowy zasób w `src/lib/permissions/catalog.ts`: `integrations` — `read` (rozbieżności, inwentarz, log) i `write` (reguły, wykonywanie akcji, skan, powiązywanie/ignorowanie kont). Grupa „Zarząd" dostaje oba w seedzie.
-- Liderzy projektu (`canManageProject`) widzą rozbieżności dotyczące własnego projektu. Zmiany ról Discorda wymagają jawnego delegowania roli temu projektowi według Fazy 5.
+- Liderzy projektu (`canManageProject`) widzą rozbieżności dotyczące własnego projektu i zatwierdzają zmiany celów delegowanych temu projektowi. Cel (rola Discorda, zespół GitHuba) jest delegowany projektowi automatycznie, gdy wszystkie jego mapowania wskazują ten projekt lub jego zespoły, a zarząd nie wyłączył delegowania. Szczegóły i wyjątki: Faza 5 (Discord) i Faza 6 (GitHub).
 - Każdy członek widzi własne dostępy. W MVP Discorda powiązania kont obsługuje zarząd.
 
 ### Wspólne UI (`src/components/access/`)
@@ -509,7 +509,11 @@ Faza realizuje [#213](https://github.com/Solvro/web-hrownik/issues/213) w ramach
 - Poza wyjątkami jedynie członkowie o statusie `new`, `active` lub `honorary` są oczekiwani na serwerze. Dostęp dla nieaktywnych i kont spoza HRownika podlega przeglądowi z sugestią usunięcia. Brak dopasowania konta jest osobnym stanem do wyjaśnienia. Reaktywacja osoby nieobecnej na serwerze sugeruje zaproszenie.
 - Boty są wyłączone z usuwania przez synchronizację. Lista wyjątków przechowuje ID konta i powód, np. konto opiekuna koła, dr. Sygi. Wyjątek chroni członkostwo na serwerze. Sam wpis nie daje roli z mapowania.
 - Zarząd otrzymuje odrębne uprawnienie do konfiguracji mapowań, delegowania i listy wyjątków. Powiązanie i zmiana konta oraz usuwanie z serwera wymagają odpowiedniego uprawnienia zarządu.
-- Lider projektu może wykonać zmianę wyłącznie dla roli Discorda jawnie delegowanej temu projektowi, zarówno w akcji HRownika, jak i przy korekcie rozbieżności. Serwer sprawdza projekt, delegowanie roli i uprawnienia wykonującego. Role współdzielone między projektami oraz role organizacyjne rozlicza zarząd. Zmiana mapowania lub delegowania wymaga uprawnienia do konfiguracji.
+- Lider projektu może wykonać zmianę wyłącznie dla roli Discorda delegowanej temu projektowi, zarówno w akcji HRownika, jak i przy korekcie rozbieżności. **Rola jest delegowana projektowi automatycznie**, gdy spełnia wszystkie warunki:
+  - wszystkie mapowania roli wskazują ten projekt lub jego zespoły (np. rola „ToPWR Mobile" z mapowaniem na zespół Mobile projektu ToPWR). Rola z choćby jednym mapowaniem na status, funkcję organizacyjną, sekcję albo inny projekt jest rozliczana przez zarząd,
+  - rola nie ma na Discordzie uprawnień administracyjnych: Administrator, Manage Roles, Manage Channels, Manage Server, Kick Members, Ban Members. Uprawnienia są odczytywane przy skanie, więc nadanie takiego uprawnienia roli na Discordzie wycofuje delegowanie od następnego skanu,
+  - zarząd nie wyłączył delegowania tej roli (przełącznik „Nie deleguj" w macierzy mapowań).
+- Serwer przy każdym zatwierdzeniu sprawdza projekt, aktualne mapowania i uprawnienia roli z ostatniej migawki oraz uprawnienia wykonującego. Macierz mapowań pokazuje przy każdej roli, czy i któremu projektowi jest delegowana, a jeśli nie jest, to dlaczego. Zmiana mapowania lub przełącznika delegowania wymaga uprawnienia do konfiguracji. Ta sama zasada obowiązuje zespoły GitHuba (Faza 6).
 
 ### Sekcja Discord w ustawieniach
 
@@ -528,8 +532,8 @@ Faza realizuje [#213](https://github.com/Solvro/web-hrownik/issues/213) w ramach
 Konfiguracja wykorzystuje `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `DISCORD_INVITE_CHANNEL_ID` i `CRON_SECRET`. Próby zapisu używają odrębnego serwera testowego. Tworzenie ról i synchronizacja nicków pozostają rozszerzeniami.
 
 1. **Inwentarz, tożsamość i konfiguracja.** Skan paginuje członków po `after` i publikuje tylko pełną migawkę. Błąd częściowego skanu zachowuje ostatnią kompletną migawkę z informacją o jej wieku. Lista zawiera wszystkie niepowiązane konta. Boty i wyjątki są oznaczone, a powiązane konto znika z listy. Testy obejmują zmianę nazwy roli, usunięcie roli, kolizję powiązań, import bez dopasowania i odmowę samodzielnej edycji powiązania. Kontrola konfiguracji rozróżnia uprawnienia do skanu, zaproszeń, ról i usuwania osób.
-2. **Diff, wykonanie i #216.** Testy obejmują już istniejącego członka honorowego, wejście i wyjście ze statusu, domyślnie zaznaczoną opcję i jej odznaczenie, kilka powodów jednej roli, ręczną zmianę na Discordzie, nieaktualny podgląd, częściowy błąd i odmowę dla lidera bez delegowania. Obsługa `429` respektuje `retry_after`. Ponowienie dotyczy tylko nadal zasadnych operacji.
-3. **Cykl członkostwa i wymiana konta przez zarząd.** Testy obejmują reaktywację, zaproszenie, usunięcie członka z częściowym błędem, wyjątki, projekty i zespoły, edycję zbiorczą oraz nieudaną i udaną wymianę konta. Członek `active` bez zespołu nadal kwalifikuje się do dostępu na serwerze, a informacja o braku zespołu nie generuje akcji. Wywołania bezpośredniej synchronizacji Discorda w `src/lib/team-sync.ts` przechodzą na potwierdzany przepływ. Ścieżka zespołów GitHuba działa do wdrożenia jej odpowiednika z Fazy 6.
+2. **Diff, wykonanie i #216.** Testy obejmują już istniejącego członka honorowego, wejście i wyjście ze statusu, domyślnie zaznaczoną opcję i jej odznaczenie, kilka powodów jednej roli, ręczną zmianę na Discordzie, nieaktualny podgląd, częściowy błąd, automatyczne delegowanie roli projektu, odmowę dla lidera przy roli z mapowaniem spoza projektu, przy roli z uprawnieniem administracyjnym i przy wyłączonym delegowaniu. Obsługa `429` respektuje `retry_after`. Ponowienie dotyczy tylko nadal zasadnych operacji.
+3. **Cykl członkostwa i wymiana konta przez zarząd.** Testy obejmują reaktywację, zaproszenie, usunięcie członka z częściowym błędem, wyjątki, projekty i zespoły, edycję zbiorczą oraz nieudaną i udaną wymianę konta. Członek `active` bez zespołu nadal kwalifikuje się do dostępu na serwerze, a informacja o braku zespołu nie generuje akcji. Wywołania bezpośredniej synchronizacji Discorda w `src/lib/team-sync.ts` przechodzą na potwierdzany przepływ. Ścieżka zespołów GitHuba działa do wdrożenia jej odpowiednika z Fazy 6 (PR 3), a zaproszenie do organizacji przy onboardingu do Fazy 6 (PR 2).
 
 ### Decyzje otwarte przed wdrożeniem
 
@@ -540,37 +544,118 @@ Konfiguracja wykorzystuje `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `DISCORD_INVI
 - **Odporność i wdrożenie.** Ustalić maksymalny wiek danych dla zapisu, harmonogram skanu, zapobieganie konfliktom skanu z akcją, limity paczek, trwałość potwierdzonej operacji po awarii i zasady ponowienia. Przed włączeniem zapisu przejrzeć pierwszą migawkę, mapowania, listę wyjątków, nierozwiązane konta i hierarchię bota na serwerze testowym.
 - **Prywatność i historia.** Ustalić szczegółową widoczność niepowiązanych kont, danych audytu, powodów spoza projektu i historycznych identyfikatorów oraz dostęp z API po migracji `member.discord_id`. Kody zaproszeń wymagają ograniczonego dostępu i pozostają poza audytem.
 
-## Faza 6 — GitHub: organizacja, zespoły i rozbieżności
+## Faza 6 — GitHub: organizacja, zespoły, repozytoria i rozbieżności
 
-### Konfiguracja
+Faza realizuje część GitHuba z [#11](https://github.com/Solvro/web-hrownik/issues/11) na wspólnym mechanizmie z Fazy 5 i stosuje ten sam przepływ: stan oczekiwany przed i po operacji, diff przed zapisem, domyślnie zaznaczone pole, skan wyłącznie wykrywający rozbieżności i audyt. Interfejs rozbudowuje istniejącą stronę `/settings/github`, a backend dodaje do obecnego klienta GitHub App inwentarz, mapowania i wykonawcę operacji. Zdarzenia aktywności z Fazy 2 zostają osobnym strumieniem danych i nie wpływają na dostępy.
 
-- Istniejąca GitHub App (`GITHUB_APP_*`): uprawnienia organizacji `Members: Read & write` (zaproszenia, usuwanie, zespoły), repozytoriów `Administration: Read & write` (uprawnienia zespołów do repo). Subskrypcja webhooków `organization` i `membership` w istniejącym odbiorniku `/api/v1/webhooks/github` — aktualizują `external_membership` na bieżąco (np. przyjęcie zaproszenia), bez czekania na skan.
-- Env: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` (OAuth aplikacji do „Połącz GitHub").
+### Źródło prawdy i obliczanie zmian
 
-### Konta i inwentarz
+- **HRownik rozstrzyga o członkostwie w organizacji, w zespołach GitHuba i o uprawnieniach zespołów do repozytoriów projektów. GitHub odzwierciedla stan oczekiwany wynikający z HRownika.** Ręczna zmiana na GitHubie, np. dodanie osoby do zespołu przez maintainera, tworzy rozbieżność. Zmienia wyłącznie odczytany stan GitHuba.
+- Stan oczekiwany jest liczony z tych samych danych co w Fazie 5: status, funkcje (zarząd tylko z aktywnej kadencji), sekcje, aktywne `team_member`, role projektowe (`role_assignment` ze scope `project`), status projektu i wyjątki. Jeżeli kilka mapowań daje ten sam zespół, wystarczy jeden nadal obowiązujący powód, żeby członkostwo zostało. Przy różnych poziomach z kilku mapowań wygrywa najwyższy (`maintainer` > `member`).
+- Domyślne reguły z #11:
+  - organizacja: oczekiwani są członkowie o statusie `new`, `active` lub `honorary`; `inactive` i usunięcie członka dają sugestię usunięcia z organizacji,
+  - zespół „KN Solvro": tylko status `active`; każdy inny status daje sugestię usunięcia z zespołu, a członek zostaje w organizacji,
+  - zespoły projektów i sekcji wynikają z mapowań skonfigurowanych w HRowniku (niżej).
+- Zakres zarządzania obejmuje tylko zmapowane cele: organizację, zespoły występujące w mapowaniach i uprawnienia zespołów do repozytoriów przypisanych do projektów (`project_repository`). Zespoły i repozytoria spoza mapowań są widoczne w inwentarzu, ale nie uczestniczą w korekcie. **Rola w organizacji (`owner`/`member`) jest poza zakresem**: HRownik nigdy nie zmienia roli organizacji, nie usuwa ownerów i nie liczy dla nich rozbieżności `extra_access`.
+- Tożsamość to numeryczne ID użytkownika GitHuba, nie login. Login może się zmienić, a ID zostaje. `member.github_username` zostaje polem profilu, kluczem atrybucji aktywności i wskazówką do powiązania (patrz „Powiązania kont").
 
-- „Połącz GitHub" → `external_account` z numerycznym ID (odporne na zmianę loginu); przy różnicy z `member.github_username` propozycja aktualizacji (+ `reattributeActivityForMember`).
-- Skan: `GET /orgs/{org}/members` (z rolą), `GET /orgs/{org}/invitations`, `GET /orgs/{org}/failed_invitations`, `GET /orgs/{org}/teams` + `GET /orgs/{org}/teams/{team}/members` → `external_membership` (`github_org` ze stanem `member`/`invited`/`invite_failed`, każda `github_team` z `member`/`maintainer`).
-- Nieznane konta: członkowie organizacji bez powiązanego członka HRownika; boty i konta serwisowe → `ignored`.
+### Specyfika GitHuba w obliczaniu i wykonaniu
 
-### Organizacja i zespół „KN Solvro" (issue #11)
+- **Zaproszenie zamiast dodania.** Do organizacji nie da się dodać osoby, można ją tylko zaprosić (`POST /orgs/{org}/invitations` z `invitee_id`). Zaproszenie wygasa po 7 dniach. Stany w inwentarzu: `member`, `invited` (z datą wygaśnięcia), `invite_failed` (z powodem z `failed_invitations`, np. wygaśnięcie albo wymóg 2FA). Członkostwo w organizacji jest obserwowane dopiero po akceptacji, więc diff pokazuje je jako krok oczekujący.
+- **Dodanie do zespołu osoby spoza organizacji wysyła zaproszenie do organizacji** (`PUT /orgs/{org}/teams/{team}/memberships/{username}` zwraca `state: pending`). Diff pokazuje to jawnie jako „zaproszenie do organizacji + zespół X po akceptacji". Takie operacje są dopuszczalne tylko wtedy, gdy członek jest oczekiwany w organizacji, a ich wykonanie wymaga uprawnienia do zaproszeń do organizacji (patrz „Organizacja i delegowanie").
+- **Zespoły zagnieżdżone dziedziczą uprawnienia rodzica.** Członek zespołu podrzędnego ma co najmniej uprawnienia zespołu nadrzędnego do repozytoriów, a REST `GET /teams/{team}/members` zwraca również członków zespołów podrzędnych. Skan czyta członkostwo bezpośrednie przez GraphQL (`members(membership: IMMEDIATE)`), a rozbieżności dotyczą tylko członkostwa bezpośredniego. Efektywne uprawnienie do repozytorium liczymy jako maksimum po łańcuchu rodziców.
+- **Konwencja zespołów projektu**, uwzględniająca dziedziczenie:
+  - `<slug-projektu>`: zespół nadrzędny, bez uprawnień do repozytoriów albo z `triage` (do ustalenia), służy do wzmianek `@Solvro/<slug>` i grupowania,
+  - `<slug-projektu>-<zespół>`: zespoły podrzędne zespołów projektu z HRownika, domyślnie `push` do repozytoriów przypisanych w `team_repository`,
+  - `<slug-projektu>-leads`: zespół podrzędny liderów (role z grantem `project_team:lead` i rola projektowa Product Ownera), domyślnie `maintain` do wszystkich repozytoriów projektu.
+    Uprawnienie `admin` do repozytorium nigdy nie jest nadawane przez HRownik. Repozytoria już skonfigurowane inaczej nie są zmieniane bez diffu.
+- **Poziom w zespole.** Domyślnie wszyscy są `member`. Rola `maintainer` w zespole GitHuba pozwala zarządzać jego składem z pominięciem HRownika, więc nadajemy ją tylko z mapowania, które jawnie ustawia poziom `maintainer`. Różnica poziomu to rozbieżność `level_mismatch`.
+- **Współpracownicy repozytoriów.** Bezpośredni dostęp osób do repozytoriów (outside collaborators i członkowie organizacji dodani bezpośrednio do repo) trafia do inwentarza jako cel `github_repo`. W MVP jest to rozbieżność wyłącznie informacyjna („dostęp poza zespołami"), z akcjami „Usuń dostęp" i „Zostaw (wyjątek)". HRownik nie nadaje bezpośrednich dostępów do repozytoriów.
 
-- `missing_access` na `github_org`: „Zaproś do organizacji" (`inviteMemberToOrg`); `pending_invite` / `invite_failed`: „Wyślij ponownie", „Anuluj zaproszenie".
-- `extra_access` na `github_org` (nieaktywny / usuwany): „Usuń z organizacji" (`DELETE /orgs/{org}/memberships/{username}`).
-- `github_team` „KN Solvro": status `active` → dodanie; każdy inny status → usunięcie z zespołu (członek zostaje w organizacji).
+### Potwierdzanie operacji i rozbieżności
 
-### Zespoły projektów i sekcji
+- Te same operacje co w Fazie 5 pokazują diff przed zatwierdzeniem: utworzenie członka, edycja statusu, usunięcie członka, zmiana funkcji, sekcji, projektu lub zespołu, import i edycja zbiorcza. Dla GitHuba dochodzą: przypisanie i odpięcie repozytorium projektu lub zespołu (`updateProject`, `updateTeamRepositories`, `assignRepoToTeam`, `linkRepoToProjectAndTeam`), zmiana poziomu uprawnień zespołu do repozytorium, utworzenie, zmiana nazwy i usunięcie projektu lub zespołu oraz zmiana statusu projektu na `completed`/`suspended`.
+- Diff pokazuje konto (login, avatar, stan powiązania), zaproszenia i ich anulowanie, usunięcie z organizacji, zespoły dodawane i odbierane z poziomem, tworzone zespoły oraz zmiany uprawnień zespołów do repozytoriów (`repo: push → maintain`). Warunki wstępne są widoczne: brak powiązanego konta, oczekujące zaproszenie, zespół jeszcze nieutworzony.
+- Pole **„Zastosuj zmiany także na GitHubie"** jest domyślnie zaznaczone przy dostępnych, autoryzowanych operacjach, na tej samej zasadzie co pole Discorda. Przy operacji dotyczącej obu platform jeden panel diffu (`AccessDiffPanel`, wspólny z Fazą 5) ma osobną sekcję i osobne pole dla każdej platformy. Odznaczenie zapisuje zmianę w HRowniku, a rozbieżność zostaje widoczna.
+- Dzisiejszy checkbox „Wyślij zaproszenie do organizacji GitHub" w `member-form.tsx` zostaje zastąpiony sekcją GitHuba w panelu diffu. Import z Fazy 4 i edycja zbiorcza pokazują wynik dla każdej osoby.
+- Ostrzeżenia na liście i profilu członka rozszerzają istniejący wzorzec błędnego loginu (`/api/members/github-validation`, filtr „GitHub" w `members-table.tsx`): nieistniejący login, login niezgodny z powiązanym kontem, brak w organizacji, oczekujące lub nieudane zaproszenie, różnice w zespołach.
+- Skan cykliczny i ręczny wyłącznie odświeża stan faktyczny. Zastosowanie diffu ponownie sprawdza uprawnienia wykonującego, powiązanie konta, aktualny stan oczekiwany i faktyczny. Gdy zmieni się zakres operacji lub konto docelowe, użytkownik zatwierdza nowy diff.
+- Wynik każdej operacji trafia do audytu (`access_event`). Niepowodzenie na GitHubie pozostawia zmianę w HRowniku i daje widoczny wynik do ponowienia. Przy usuwaniu członka zachowujemy numeryczne ID i login konta, żeby dało się ponowić zatwierdzone usunięcie z organizacji także po usunięciu rekordu.
 
-- Picker z `GET /orgs/{org}/teams` + „Utwórz zespół" (`POST /orgs/{org}/teams`). Konwencja: projekt → zespół nadrzędny (slug projektu), zespoły projektu → zespoły podrzędne (`parent_team_id`); sekcje → zespoły sekcji.
-- Przy tworzeniu projektu (`/projects/new`) checkbox „Utwórz zespół na GitHubie" (domyślnie zaznaczony, gdy GitHub skonfigurowany); przy tworzeniu zespołu projektu — „Utwórz podzespół".
-- Poziom: `maintainer` dla ról z grantem `project_team:lead`, inaczej `member` → rozbieżność `level_mismatch` z akcją „Zmień poziom" (`addOrUpdateMembershipForUserInOrg` z `role`).
-- Uprawnienia zespołów do repozytoriów: `team_repository` → oczekiwany poziom (`push` domyślnie, `maintain` dla zespołu nadrzędnego projektu); rozbieżność `repo_permission_mismatch` z akcją „Ustaw uprawnienie" (`PUT /orgs/{org}/teams/{team}/repos/{owner}/{repo}`). Poziom wybierany tam, gdzie dziś przypisuje się repo do zespołu (`updateTeamRepositories`, `assignRepoToTeam`).
-- `/settings/github`: zakładki wspólnego UI obok istniejących podstron (repozytoria bez projektu, repozytoria bez zespołu, kontrybutorzy spoza listy członków — ta ostatnia przechodzi na `external_account`).
+| Typ rozbieżności (GitHub)          | Przykład                                                                        | Akcje                                                  |
+| ---------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `missing_access` (`github_org`)    | aktywny członek nie jest w organizacji                                          | „Zaproś", „Zostaw tak" (wyjątek `skip`)                |
+| `pending_invite` / `invite_failed` | zaproszenie wygasło albo nie spełniono wymogu 2FA                               | „Wyślij ponownie", „Anuluj zaproszenie"                |
+| `extra_access` (`github_org`)      | nieaktywny członek nadal w organizacji                                          | „Usuń z organizacji", „Zostaw" (wyjątek `keep`)        |
+| `missing_access` (`github_team`)   | członek zespołu „ToPWR Frontend" nie jest w `topwr-frontend`                    | „Dodaj do zespołu"                                     |
+| `extra_access` (`github_team`)     | honorowy członek nadal w „KN Solvro"; osoba dodana ręcznie na GitHubie          | „Usuń z zespołu", „Zostaw" (wyjątek `keep`)            |
+| `level_mismatch`                   | ręcznie nadany `maintainer` w zespole bez mapowania tego poziomu                | „Zmień poziom"                                         |
+| `repo_permission_mismatch`         | `topwr-frontend` ma `admin` albo nie ma dostępu do repo przypisanego w HRowniku | „Ustaw uprawnienie", „Zostaw" (wyjątek)                |
+| `direct_repo_access`               | outside collaborator z `write` do repo projektu                                 | „Usuń dostęp", „Zostaw" (wyjątek)                      |
+| `missing_identity`                 | członek bez loginu albo z loginem, którego nie ma na GitHubie                   | „Powiąż ręcznie", „Poproś o połączenie konta"          |
+| `unknown_account`                  | członek organizacji bez powiązanego członka HRownika                            | „Powiąż z członkiem…", „Ignoruj", „Usuń z organizacji" |
+
+### Organizacja i delegowanie
+
+- Zarząd otrzymuje odrębne uprawnienia: konfiguracja mapowań, delegowania i wyjątków; zaproszenia i usuwanie z organizacji; powiązania kont. Granty w `src/lib/permissions/catalog.ts` są wspólne z Fazą 5 (zasób `integrations`), a wykonanie operacji sprawdza dodatkowo platformę i cel.
+- Zespoły zmapowane na projekt lub jego zespoły (`<slug>`, `<slug>-<zespół>`, `<slug>-leads`) i uprawnienia tych zespołów do repozytoriów projektu są **domyślnie delegowane temu projektowi**. Lider może zatwierdzić ich zmiany w akcjach projektu i przy korekcie rozbieżności. Zasada jest ta sama co dla ról Discorda w Fazie 5: zespół jest delegowany, gdy wszystkie jego mapowania wskazują ten projekt lub jego zespoły, a zarząd nie wyłączył delegowania („Nie deleguj" w macierzy mapowań). Odpowiednikiem warunku o uprawnieniach administracyjnych jest to, że HRownik nigdy nie nadaje zespołom uprawnienia `admin` do repozytoriów ani roli `maintainer` w zespole bez jawnego mapowania.
+- Lider nie zaprasza do organizacji. Gdy dodanie do zespołu wymaga zaproszenia, panel diffu oznacza ten krok jako wymagający zarządu, a zapis zespołu w HRowniku przechodzi bez niego i zostawia rozbieżność widoczną dla zarządu. Zespół „KN Solvro", zespoły sekcji i zespoły współdzielone między projektami rozlicza zarząd.
+- Wyjątki: konta botów i konta serwisowe (wykrywane po `type: "Bot"` i ręcznie), ownerzy organizacji (chronieni zawsze) i lista wyjątków z ID konta, celem, powodem i opcjonalną datą wygaśnięcia, np. opiekun koła albo zewnętrzny mentor projektu.
+
+### Sekcja GitHub w ustawieniach (rozbudowa `/settings/github`)
+
+- **Przegląd** (`/settings/github`): obecne kafelki (kontrybutorzy spoza listy, repozytoria bez projektu, repozytoria bez zespołu) zostają. Dochodzą: `IntegrationHealthCard` (instalacja aplikacji, uprawnienia, wybór repozytoriów), czas ostatniego pełnego skanu z „Skanuj teraz" oraz kafelki rozbieżności: organizacja, zespoły, repozytoria, konta bez przypisania.
+- **Konta bez przypisania** (`/settings/github/accounts`): wszyscy członkowie organizacji, zaproszeni i outside collaborators bez powiązania z członkiem HRownika. Boty, ownerzy i wyjątki są oznaczone. Wiersz pokazuje login, avatar, rolę w organizacji, zespoły, datę dołączenia i propozycję dopasowania (login vs `member.github_username`). Akcje: „Powiąż z członkiem…", „Dodaj do wyjątków", „Usuń z organizacji" (z diffem).
+- **Kontrybutorzy spoza listy** (`/settings/github/contributors`, istniejąca strona) dostają akcje „Powiąż z członkiem…" (ustawia `github_username`, powiązanie i ponowną atrybucję aktywności) oraz „Ignoruj" (zewnętrzny kontrybutor, bot). Spełnia to brakującą część #55. `github_external_contributor` zostaje wchłonięte przez `external_account`.
+- **Zespoły i mapowania** (`/settings/github/teams`): drzewo zespołów organizacji z rodzicami, liczbą osób i repozytoriów, oznaczeniem zespołów usuniętych i niezmapowanych. Macierz mapowań: zespół (po numerycznym ID, slug i nazwa z cache) ↔ status, funkcja organizacyjna, sekcja, projekt, zespół projektu albo rola liderów projektu, z poziomem `member`/`maintainer` i delegowaniem. Akcje: „Utwórz zespół…" (z wyborem rodzica) i „Utwórz brakujące zespoły projektu" według konwencji.
+- **Repozytoria** — rozbudowa istniejących `/settings/github/repositories` i `/settings/github/project-repos` (#148 dotyczy tego miejsca): kolumna oczekiwanych i faktycznych uprawnień zespołów, rozbieżności `repo_permission_mismatch` i `direct_repo_access`, filtr „z rozbieżnościami".
+- **Rozbieżności** (`/settings/github/discrepancies`): `DiscrepancyTable` z filtrami typu, osoby, zespołu i repozytorium, zaznaczaniem wielu wierszy i zbiorczym zatwierdzeniem diffu.
+- **Wyjątki** i **Historia** (`/settings/github/exceptions`, `/settings/github/history`): wspólne komponenty z Fazy 5.
+- **Kontekstowo**: na stronie projektu wiersz zespołu w `team-panel.tsx` pokazuje chip zespołu GitHuba (stan kolorem, klik → popover „Zmień", „Utwórz", „Odłącz"), a przypisanie repozytorium do zespołu ma wybór poziomu (`pull`/`triage`/`push`/`maintain`, domyślnie `push`). `project-form.tsx` przy tworzeniu projektu pokazuje w diffie „Utwórz zespoły `<slug>` i `<slug>-leads`". Profil członka ma sekcję GitHuba w karcie „Dostępy". `role-form.tsx` zamiast pola tekstowego slugu dostaje picker zespołu w sekcji „Dostępy".
+
+### Powiązania kont
+
+- Powiązanie zapisuje numeryczne ID GitHuba w `external_account` (unikalne po stronie konta i członka) i aktualny login jako `handle`. Ręczne powiązanie przez zarząd: z inwentarza albo przez wpisanie loginu, który serwer rozwiązuje przez `GET /users/{login}` i pokazuje (avatar, nazwa, data utworzenia konta) do potwierdzenia.
+- **Migracja**: istniejące `member.github_username` są rozwiązywane do ID w pierwszym skanie. Jednoznaczny wynik daje powiązanie z `link_source: 'matched'`, bez akcji na GitHubie. Login nieistniejący daje `missing_identity`. Dwa rekordy członków z tym samym loginem dają kolizję do rozstrzygnięcia przez zarząd.
+- **Zmiana loginu na GitHubie**: skan albo webhook widzi to samo ID z nowym loginem, aktualizuje `handle` i proponuje aktualizację `member.github_username` z ponowną atrybucją (`reattributeActivityForMember`). Zmiana jest zapisywana w audycie i nie zmienia dostępów.
+- **Zmiana loginu w HRowniku** na login innego konta jest wymianą konta: zarząd widzi diff starego i nowego konta (usunięcie starego konta z organizacji i zespołów, o ile nie jest chronione, oraz zaproszenie i zespoły dla nowego). Właściciel profilu nie może już zmieniać pola GitHub bez powiązania OAuth (blokada także po stronie serwera).
+- **Samodzielne powiązanie przez OAuth** („Połącz GitHub" na profilu i w checkliście pierwszego logowania): przepływ user-to-server istniejącej GitHub App (`GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`), bez osobnej aplikacji OAuth, z minimalnym zakresem (tylko odczyt tożsamości). Alternatywnie dostawca GitHub w better-auth z `linkSocial`. W przeciwieństwie do Discorda OAuth dowodzi własności konta, więc jest częścią fazy (PR 4), a nie rozszerzeniem. Powiązanie innego konta niż obecny login uruchamia przepływ wymiany konta, który wymaga zatwierdzenia przez zarząd.
+
+### Backend: inwentarz, webhooki i wykonanie
+
+- **Health** (`getHealth()`): `GET /orgs/{org}/installation` zwraca uprawnienia i `repository_selection`. Kontrola rozróżnia możliwości: skan organizacji i zespołów (`Members: read`), zaproszenia, usuwanie i zespoły (`Members: write`), uprawnienia zespołów do repo i współpracownicy (`Administration` w repozytoriach), aktywność (`Contents`, `Issues`, `Pull requests`, `Metadata`: read). `repository_selection: selected` daje ostrzeżenie, bo repozytoria spoza instalacji są niewidoczne. UI pokazuje konkretne brakujące uprawnienia, a operacje wymagające braków są wyłączone. Przed włączeniem uprawnień repozytoriów do zapisu sprawdzić w dokumentacji minimalny zestaw i opisać ryzyko (`Administration: write` pozwala m.in. usuwać repozytoria).
+- **Skan pełny** (`providers/github.ts → scan()`): członkowie organizacji z rolą, `invitations`, `failed_invitations`, `outside_collaborators`, zespoły z rodzicami, członkostwo bezpośrednie zespołów (GraphQL, paczkami), repozytoria zespołów z uprawnieniami, a dla repozytoriów projektów bezpośredni współpracownicy (`affiliation: direct`). Skan publikuje tylko kompletną migawkę. Błąd częściowy zachowuje poprzednią z informacją o jej wieku.
+- **Webhooki** w istniejącym `/api/v1/webhooks/github` (subskrypcje do dodania w ustawieniach aplikacji): `organization` (member_added, member_removed, member_invited, renamed), `membership` (added, removed), `team` (created, deleted, edited, added_to_repository, removed_from_repository), `member` (collaborator added, removed, edited), `repository` (renamed, transferred, deleted, archived — wspólne z poprawkami Fazy 2) oraz `installation`/`installation_repositories`. Webhook nakłada zmianę na ostatnią migawkę z oznaczeniem `seen_via: 'webhook'`. Pełny skan okresowo uzgadnia stan, bo dostarczenia bywają gubione. Webhook nigdy nie wykonuje akcji.
+- **Wykonawca** (`execute(action)`): operacje są wykonywane szeregowo z ponownym odczytem stanu przed każdą z nich, z obsługą primary i secondary rate limit (`403`/`429`, `retry-after`, `x-ratelimit-reset`) i idempotencją (zaproszenie już istnieje, osoba już w zespole). Zatwierdzony diff zapisuje się jako trwała paczka operacji, którą worker (`POST /api/v1/cron/access-worker`, `CRON_SECRET`) może dokończyć po awarii. Ten sam mechanizm obsługuje ponowienia Discorda.
+- **Model danych**, dodatki do wspólnego fundamentu: `target_kind` += `github_repo`. `external_membership.state` += `collaborator`. Migawka zespołów `github_team_snapshot` (ID, slug, nazwa, `parent_id`, prywatność, `seen_at`) i uprawnień zespołów do repozytoriów `github_team_repo_permission` (ID zespołu, ID repo, uprawnienie, `seen_at`). `team_repository.permission` (enum `pull`/`triage`/`push`/`maintain`, domyślnie `push`) jako stan oczekiwany. `project_repository` dopasowywane po `github_repo_id`.
+- **Wycofanie starego mechanizmu**: niepuste `team.github_team_slug` i `role_definition.github_team_slug` są rozwiązywane do ID zespołów i proponowane jako mapowania do przeglądu, po czym kolumny są usuwane. Bezpośrednie wywołania GitHuba w `grantTeamAccess`/`revokeTeamAccess` (`src/lib/team-sync.ts`) i `inviteMemberToOrg` w `runOnboardingAutomations` przechodzą na potwierdzany przepływ.
+
+### Wdrożenie i kryteria PR
+
+Konfiguracja wykorzystuje `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG`, `GITHUB_WEBHOOK_SECRET`, `CRON_SECRET`, a w PR 4 `GITHUB_APP_CLIENT_ID`/`GITHUB_APP_CLIENT_SECRET`. Próby zapisu używają odrębnej organizacji testowej z osobną instalacją aplikacji. Testy jednostkowe obliczania diffu nie wymagają API (fixtures migawek). Testy integracyjne wykonawcy używają atrapy Octokit.
+
+0. **Poprawki danych Fazy 2** (warunek wstępny): nazwa autora gita zapisywana jako login ([#242](https://github.com/Solvro/web-hrownik/issues/242)), spójna reguła liczenia commitów w webhooku i backfillu ([#243](https://github.com/Solvro/web-hrownik/issues/243)), dopasowanie loginów bez względu na wielkość liter ([#244](https://github.com/Solvro/web-hrownik/issues/244)), repozytoria po numerycznym ID i obsługa zdarzeń `repository` ([#245](https://github.com/Solvro/web-hrownik/issues/245)), martwa synchronizacja zespołów ([#246](https://github.com/Solvro/web-hrownik/issues/246) — do czasu PR 3 wystarczy ukryć pola slugu albo jawnie oznaczyć je jako nieaktywne), lista zespołów ([#148](https://github.com/Solvro/web-hrownik/issues/148)).
+1. **Inwentarz, tożsamość i konfiguracja.** Health, pełny skan, webhooki aktualizujące migawkę, migracja `github_username` → `external_account`, strony „Konta bez przypisania" i akcje na „Kontrybutorach spoza listy", powiązanie ręczne przez zarząd, obsługa zmiany loginu. Testy obejmują zmianę loginu, kolizję loginów, nieistniejący login, zespoły zagnieżdżone (członkostwo bezpośrednie a odziedziczone), usunięty zespół, owners, boty, częściowy błąd skanu i `repository_selection: selected`.
+2. **Organizacja i „KN Solvro": diff, wykonanie i cykl członkostwa.** Mapowania statusów, panel diffu w utworzeniu, edycji statusu, usunięciu, imporcie i edycji zbiorczej, zastąpienie checkboxa zaproszenia, zaproszenia (ponowienie, anulowanie, wygaśnięcie), usunięcie z organizacji, wyjątki, audyt, trwałe paczki i worker. Testy obejmują przejścia `new → active → honorary → inactive → active`, odznaczenie pola, oczekujące zaproszenie przy reaktywacji, 2FA, nieaktualny podgląd, ownera jako cel usunięcia, częściowy błąd przy usuwaniu członka i `429`/secondary rate limit.
+3. **Zespoły projektów, sekcji i repozytoria.** Macierz mapowań, tworzenie zespołów według konwencji, chipy w `team-panel.tsx`, poziomy uprawnień w `team_repository`, rozbieżności repozytoriów i współpracowników, delegowanie liderom, przejście `team-sync.ts` na potwierdzany przepływ, zakończenie projektu. Testy obejmują kilka powodów jednego zespołu, odejście z zespołu projektu przy zachowaniu `<slug>`, dodanie do zespołu osoby spoza organizacji przez lidera (krok zarządu), dziedziczenie uprawnień rodzica, zmianę nazwy zespołu na GitHubie, odpięcie repozytorium i projekt `completed`.
+4. **Samodzielne powiązanie przez OAuth i wymiana konta.** „Połącz GitHub", checklista pierwszego logowania, wymiana konta z diffem, blokada samodzielnej edycji loginu. Testy obejmują powiązanie tego samego i innego konta, konto już powiązane z kimś innym i cofnięcie autoryzacji aplikacji.
+
+### Decyzje otwarte przed wdrożeniem
+
+- **Członkowie `new` i `honorary` w organizacji.** #11 przewiduje organizację od utworzenia członka. Ustalić, czy `new` dostaje zaproszenie od razu, czy dopiero po pierwszym zespole projektu, oraz czy honorowi zostają w organizacji bezterminowo.
+- **Uprawnienia zespołu nadrzędnego projektu** (`brak` czy `triage`) i domyślne uprawnienie zespołów podrzędnych (`push` czy `triage` dla zespołów nieprogramistycznych, np. UI/UX). Czy istniejące, ręcznie skonfigurowane zespoły zostają zaadoptowane jako mapowania, czy przebudowane według konwencji.
+- **Zespoły sekcji.** Czy sekcje mają mieć zespoły GitHuba i czy mają dostęp do repozytoriów, czy tylko służą do wzmianek.
+- **Zakończenie projektu.** Czy zespoły tracą członków, czy uprawnienia do repozytoriów spadają do `pull`, czy repozytoria są archiwizowane (osobna akcja w diffie zakończenia, Faza 10).
+- **Współpracownicy repozytoriów.** Czy outside collaborators mają być w MVP tylko informacją, czy także celem mapowań (np. zewnętrzny klient projektu).
+- **Odporność.** Harmonogram pełnego skanu (koszt GraphQL i REST przy liczbie repozytoriów organizacji), maksymalny wiek migawki dopuszczający zapis i zapobieganie konfliktom skanu z wykonaniem. Przed włączeniem zapisu przejrzeć pierwszą migawkę, wyniki migracji loginów, proponowane mapowania i listę kont bez przypisania na organizacji testowej, a potem na produkcyjnej w trybie tylko do odczytu.
+- **Prywatność.** Widoczność kont bez przypisania i audytu dla liderów projektów oraz to, czy publiczne API ma zwracać powiązane ID GitHuba (dziś zwraca `githubUsername`).
 
 ### Pliki
 
-- `src/lib/integrations/github.ts` (rozszerzony: `listOrgMembers`, `listOrgInvitations`, `listFailedOrgInvitations`, `cancelOrgInvitation`, `removeOrgMember`, `listOrgTeams`, `listTeamMembers`, `createOrgTeam`, `setTeamRepoPermission`),
-- `src/lib/access/providers/github.ts`, obsługa `organization` / `membership` w `src/app/api/v1/webhooks/github/route.ts`.
+- `src/lib/integrations/github.ts` (rozszerzony: `getInstallationHealth`, `listOrgMembers`, `listOrgInvitations`, `listFailedOrgInvitations`, `cancelOrgInvitation`, `removeOrgMember`, `listOutsideCollaborators`, `listOrgTeams`, `listTeamImmediateMembers` (GraphQL), `listTeamRepos`, `createOrgTeam`, `setTeamMembership`, `removeTeamMembership`, `setTeamRepoPermission`, `removeTeamRepo`, `listRepoDirectCollaborators`),
+- `src/lib/access/providers/github.ts` (`scan`, `getHealth`, `listTargets`, `execute`), `src/lib/access/github-conventions.ts` (nazwy i drzewo zespołów projektu),
+- obsługa zdarzeń `organization`, `membership`, `team`, `member`, `repository`, `installation*` w `src/app/api/v1/webhooks/github/route.ts` (rozbitym na handlery w `src/lib/integrations/github-webhooks/`),
+- `src/app/(app)/settings/github/{accounts,teams,discrepancies,exceptions,history}/page.tsx`, komponenty w `src/components/github/` i wspólne w `src/components/access/`.
 
 ## Faza 7 — Dysk Google: dysk współdzielony i rozbieżności
 
