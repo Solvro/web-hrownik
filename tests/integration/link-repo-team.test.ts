@@ -19,6 +19,7 @@ vi.mock("next/cache", () => ({
 
 vi.mock("@/lib/integrations/github", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/integrations/github")>()),
+  isGithubConfigured: () => true,
   listOrgRepos: vi
     .fn()
     .mockResolvedValue([{ id: 123, fullName: "org/repo-y" }]),

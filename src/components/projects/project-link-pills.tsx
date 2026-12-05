@@ -2,6 +2,8 @@ import { ExternalLink, GitBranch } from "lucide-react";
 import Link from "next/link";
 import type { ComponentType } from "react";
 
+import { RepoStatusBadge } from "@/components/github/repo-status-badge";
+import type { RepoGithubStatus } from "@/components/github/repo-status-badge";
 import { GithubIcon } from "@/components/social-icons";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -52,6 +54,7 @@ interface ExternalLinkPill {
 interface RepoPill {
   id: string;
   label: string;
+  status: RepoGithubStatus;
 }
 
 export function ProjectLinkPills({
@@ -121,19 +124,22 @@ export function ProjectLinkPills({
         </Badge>
       ))}
       {repositories.map((repo) => (
-        <Badge key={repo.id} variant="outline" asChild className="h-7 px-3">
-          <Link
-            href={`/projects/${projectSlug}/repos/${repo.id}`}
-            transitionTypes={["nav-forward"]}
-          >
-            {repo.label.startsWith("Solvro/") ? (
-              <GithubIcon className="size-3.5" data-icon="inline-start" />
-            ) : (
-              <GitBranch className="size-3.5" data-icon="inline-start" />
-            )}
-            {repo.label}
-          </Link>
-        </Badge>
+        <span key={repo.id} className="inline-flex items-center gap-1">
+          <Badge variant="outline" asChild className="h-7 px-3">
+            <Link
+              href={`/projects/${projectSlug}/repos/${repo.id}`}
+              transitionTypes={["nav-forward"]}
+            >
+              {repo.label.startsWith("Solvro/") ? (
+                <GithubIcon className="size-3.5" data-icon="inline-start" />
+              ) : (
+                <GitBranch className="size-3.5" data-icon="inline-start" />
+              )}
+              {repo.label}
+            </Link>
+          </Badge>
+          <RepoStatusBadge status={repo.status} />
+        </span>
       ))}
     </div>
   );

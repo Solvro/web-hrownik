@@ -6,11 +6,14 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { AssignRepoToTeam } from "@/components/github/assign-repo-to-team";
+import { RepoStatusBadge } from "@/components/github/repo-status-badge";
+import type { RepoGithubStatus } from "@/components/github/repo-status-badge";
 import { ListPagination } from "@/components/list-pagination";
 
 export interface ProjectRepoEntry {
   id: string;
   githubRepoFullName: string;
+  githubStatus: RepoGithubStatus;
   projectId: string;
   projectName: string;
   projectSlug: string;
@@ -105,6 +108,7 @@ export function ProjectReposWithoutTeamList({
                   {repo.githubRepoFullName}
                   <ExternalLink className="size-3 shrink-0" />
                 </a>
+                <RepoStatusBadge status={repo.githubStatus} />
               </div>
               <AssignRepoToTeam
                 repoId={repo.id}

@@ -1,7 +1,7 @@
 import { pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
 
 import { id } from "./columns.helpers";
-import { activityTypeEnum } from "./enums";
+import { activityTypeEnum, repositoryGithubStatusEnum } from "./enums";
 import { member } from "./members";
 import { project, team } from "./projects";
 
@@ -27,6 +27,12 @@ export const projectRepository = pgTable(
       .references(() => project.id, { onDelete: "cascade" }),
     githubRepoFullName: text("github_repo_full_name").notNull(),
     githubRepoId: text("github_repo_id").notNull(),
+    // Mirrors the repository's state on GitHub (kept up to date by the
+    // `repository` webhook event and the activity backfill).
+    githubStatus: repositoryGithubStatusEnum("github_status")
+      .notNull()
+      .default("active"),
+    githubStatusChangedAt: timestamp("github_status_changed_at"),
     addedAt: timestamp("added_at").defaultNow().notNull(),
   },
   (table) => [

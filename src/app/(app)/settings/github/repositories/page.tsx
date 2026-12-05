@@ -16,7 +16,7 @@ import type {
 import { db } from "@/db";
 import { project, team } from "@/db/schema/projects";
 import { getCurrentMember } from "@/lib/current-member";
-import { listOrgRepos } from "@/lib/integrations/github";
+import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, getMemberPermissions } from "@/lib/permissions";
 
 export default function RepositoriesPage() {
@@ -54,7 +54,7 @@ async function RepositoriesContent() {
     db.query.projectRepository.findMany({
       columns: { githubRepoFullName: true },
     }),
-    listOrgRepos(),
+    listOrgReposOrEmpty(),
     db.query.project.findMany({
       orderBy: asc(project.name),
       columns: { id: true, name: true },

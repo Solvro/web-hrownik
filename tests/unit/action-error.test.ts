@@ -64,11 +64,28 @@ describe("describeActionError", () => {
     );
   });
 
+  it("explains that the GitHub integration is not configured", () => {
+    expect(
+      describeActionError(
+        new Error("Integracja z GitHubem nie jest skonfigurowana."),
+      ).description,
+    ).toBe("Integracja z GitHubem nie jest skonfigurowana.");
+  });
+
   it.each([
     ["Nie znaleziono roli członka sekcji.", "Nie znaleziono"],
     ["Tylko zarząd może tworzyć projekty.", "Brak uprawnień"],
     ["Brak uprawnień do edycji tego profilu.", "Brak uprawnień"],
     ["Podaj nazwę zespołu.", "Nie udało się wykonać operacji"],
+    ["Nie znaleziono repozytorium na GitHubie.", "Nie znaleziono"],
+    [
+      "Nie znaleziono repozytorium na GitHubie — mogło zostać usunięte albo aplikacja straciła do niego dostęp.",
+      "Nie znaleziono",
+    ],
+    [
+      "Nie udało się pobrać listy repozytoriów z GitHuba. Spróbuj ponownie za chwilę.",
+      "Nie udało się wykonać operacji",
+    ],
   ])("keeps intentional Polish message %s", (message, title) => {
     expect(describeActionError(new Error(message))).toEqual({
       title,

@@ -7,7 +7,7 @@ import { db } from "@/db";
 import { projectRepository, teamRepository } from "@/db/schema/github";
 import { team } from "@/db/schema/projects";
 import { getCurrentMember } from "@/lib/current-member";
-import { listOrgRepos } from "@/lib/integrations/github";
+import { requireOrgRepos } from "@/lib/integrations/github-repositories";
 import { can, getMemberPermissions } from "@/lib/permissions";
 
 export async function linkRepoToProject(
@@ -30,9 +30,8 @@ export async function linkRepoToProject(
     throw new Error("Repozytorium jest już przypisane do projektu.");
   }
 
-  const orgRepos = await listOrgRepos();
-  const orgRepo = orgRepos.find((r) => r.fullName === githubRepoFullName);
-  const githubRepoId = orgRepo === undefined ? "0" : String(orgRepo.id);
+  const [orgRepo] = await requireOrgRepos([githubRepoFullName]);
+  const githubRepoId = String(orgRepo.id);
 
   await db.insert(projectRepository).values({
     projectId,
@@ -75,9 +74,8 @@ export async function linkRepoToProjectAndTeam(
     throw new Error("Wybrany zespół nie należy do tego projektu.");
   }
 
-  const orgRepos = await listOrgRepos();
-  const orgRepo = orgRepos.find((r) => r.fullName === githubRepoFullName);
-  const githubRepoId = orgRepo === undefined ? "0" : String(orgRepo.id);
+  const [orgRepo] = await requireOrgRepos([githubRepoFullName]);
+  const githubRepoId = String(orgRepo.id);
 
   await db.transaction(async (tx) => {
     const [created] = await tx
