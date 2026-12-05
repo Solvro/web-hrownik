@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import type { DatabaseExecutor, Transaction } from "@/db";
 import { member, memberEmail } from "@/db/schema/members";
@@ -6,6 +6,7 @@ import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { reattributeActivityForMember } from "@/lib/integrations/github-activity";
 import { setMemberHrNote } from "@/lib/member-hr-notes";
 import type { EmailKind } from "@/lib/schemas/members";
+import { foldCaseAndDiacritics } from "@/lib/text-matching";
 
 export type NewMemberValues = Omit<
   typeof member.$inferInsert,
@@ -68,14 +69,26 @@ export async function createMemberRecord(
 
 /** The section-scoped „członek" role every section membership is stored as. */
 export async function getSectionMemberRole(executor: DatabaseExecutor) {
-  const role = await executor.query.roleDefinition.findFirst({
-    where: and(
-      eq(roleDefinition.scope, "section"),
-      eq(roleDefinition.name, "członek"),
-    ),
+  const canonicalName = "członek";
+  const sectionRoles = await executor.query.roleDefinition.findMany({
+    where: eq(roleDefinition.scope, "section"),
   });
-  if (role === undefined) {
+  const canonicalRole = sectionRoles.find(
+    (role) => role.name === canonicalName,
+  );
+  if (canonicalRole !== undefined) {
+    return canonicalRole;
+  }
+
+  const key = foldCaseAndDiacritics(canonicalName);
+  const matches = sectionRoles.filter(
+    (role) => foldCaseAndDiacritics(role.name) === key,
+  );
+  if (matches.length === 0) {
     throw new Error("Nie znaleziono roli członka sekcji.");
   }
-  return role;
+  if (matches.length > 1) {
+    throw new Error("Znaleziono kilka ról pasujących do roli członka sekcji.");
+  }
+  return matches[0];
 }

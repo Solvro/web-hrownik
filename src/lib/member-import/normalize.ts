@@ -1,6 +1,7 @@
 import * as z from "zod";
 
 import type { EmailKind, studyYearOptions } from "@/lib/schemas/members";
+import { foldCaseAndDiacritics } from "@/lib/text-matching";
 
 export type StudyYear = (typeof studyYearOptions)[number];
 export type StudiesType = "1DEGREE" | "2DEGREE";
@@ -11,11 +12,7 @@ export type StudiesType = "1DEGREE" | "2DEGREE";
  * single spaces. "Rok i stopień" → "rok i stopien", "AI/ML" → "ai ml".
  */
 export function normalizeForMatching(value: string): string {
-  return value
-    .toLowerCase()
-    .replaceAll("ł", "l")
-    .normalize("NFD")
-    .replaceAll(/\p{M}/gu, "")
+  return foldCaseAndDiacritics(value)
     .replaceAll(/[^a-z\d]+/g, " ")
     .trim();
 }
