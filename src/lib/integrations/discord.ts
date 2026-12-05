@@ -1,4 +1,5 @@
 import { env } from "@/env";
+import type { DiscordPermissionOverwrite } from "@/lib/integrations/discord-permissions";
 
 const DISCORD_API_BASE = "https://discord.com/api/v10";
 
@@ -45,12 +46,14 @@ export interface DiscordRole {
   permissions: string;
   managed: boolean;
   color: number;
+  tags?: { bot_id?: string; integration_id?: string };
 }
 
 export interface DiscordUser {
   id: string;
   username: string;
   global_name: string | null;
+  avatar: string | null;
   bot?: boolean;
 }
 
@@ -59,11 +62,23 @@ export interface DiscordGuildMember {
   nick: string | null;
   roles: string[];
   joined_at: string;
+  pending?: boolean;
 }
 
 export interface DiscordBotMember {
   user: DiscordUser;
   roles: string[];
+}
+
+export interface DiscordApplication {
+  id: string;
+  flags: number;
+}
+
+export interface DiscordChannel {
+  id: string;
+  guild_id?: string;
+  permission_overwrites: DiscordPermissionOverwrite[];
 }
 
 export interface DiscordInvite {
@@ -72,9 +87,28 @@ export interface DiscordInvite {
   expiresAt: Date | null;
 }
 
+export const DiscordErrorCode = {
+  UNKNOWN_GUILD: 10_004,
+  UNKNOWN_MEMBER: 10_007,
+  UNKNOWN_ROLE: 10_011,
+  UNKNOWN_USER: 10_013,
+  MISSING_ACCESS: 50_001,
+  MISSING_PERMISSIONS: 50_013,
+} as const;
+
+const GATEWAY_GUILD_MEMBERS = 1 << 14;
+const GATEWAY_GUILD_MEMBERS_LIMITED = 1 << 15;
+
+/** Whether the application may list guild members (privileged intent). */
+export function hasGuildMembersIntent(flags: number): boolean {
+  return (
+    (flags & (GATEWAY_GUILD_MEMBERS | GATEWAY_GUILD_MEMBERS_LIMITED)) !== 0
+  );
+}
+
 export class DiscordApiError extends Error {
   readonly status: number;
-  /** Discord's JSON error code (e.g. 10007 unknown member), if any. */
+  /** Discord's JSON error code (see `DiscordErrorCode`), if any. */
   readonly code: number | null;
   readonly path: string;
 
@@ -92,27 +126,54 @@ export class DiscordApiError extends Error {
     this.code = code;
     this.path = path;
   }
+
+  /** Worth trying again later: rate limited or a Discord-side failure. */
+  get retryable(): boolean {
+    return this.status === 429 || this.status >= 500;
+  }
 }
 
 export class DiscordRateLimitError extends DiscordApiError {
   readonly retryAfterMs: number;
+  readonly global: boolean;
+  readonly scope: string | null;
 
-  constructor(path: string, retryAfterMs: number) {
+  constructor(
+    path: string,
+    retryAfterMs: number,
+    details: { global: boolean; scope: string | null },
+  ) {
     super(429, null, path, `rate limited, retry after ${retryAfterMs} ms`);
     this.name = "DiscordRateLimitError";
     this.retryAfterMs = retryAfterMs;
+    this.global = details.global;
+    this.scope = details.scope;
   }
 }
 
-/** Overridable in tests so retries do not really wait. */
-export const discordRuntime = {
-  sleep: async (ms: number): Promise<void> =>
-    new Promise((resolve) => setTimeout(resolve, ms)),
-};
+export class DiscordInvalidIdError extends Error {
+  constructor(label: string) {
+    super(`Invalid Discord ${label}: expected a numeric snowflake id`);
+    this.name = "DiscordInvalidIdError";
+  }
+}
 
+const SNOWFLAKE = /^\d{17,20}$/;
+
+// Ids end up in URL paths and member.discord_id is user-editable free text,
+// so anything but digits could redirect the request (e.g. "../roles/1").
+function assertSnowflake(id: string, label: string): void {
+  if (!SNOWFLAKE.test(id)) {
+    throw new DiscordInvalidIdError(label);
+  }
+}
+
+const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_ATTEMPTS = 3;
 const MAX_INLINE_WAIT_MS = 10_000;
 const MEMBERS_PAGE_SIZE = 1000;
+const MAX_AUDIT_REASON_LENGTH = 512;
+const RETRYABLE_SERVER_STATUSES = new Set([500, 502, 503, 504]);
 
 interface RequestOptions {
   method?: string;
@@ -126,6 +187,10 @@ function requireDiscordConfig(): DiscordConfig {
     throw new Error("Discord integration is not configured");
   }
   return config;
+}
+
+async function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function readJsonBody(response: Response): Promise<unknown> {
@@ -166,42 +231,104 @@ function retryAfterMsOf(response: Response, body: unknown): number {
     : 1000;
 }
 
-async function discordRequest<T>(
+function encodeAuditReason(reason: string): string {
+  // toWellFormed: truncation may split a surrogate pair, which would make
+  // encodeURIComponent throw.
+  return encodeURIComponent(
+    reason.slice(0, MAX_AUDIT_REASON_LENGTH).toWellFormed(),
+  );
+}
+
+// When a route reports an exhausted bucket, hold the next request on it
+// until the bucket resets (only if that is short enough to wait inline).
+const routeResetAt = new Map<string, number>();
+
+async function waitForRouteReset(routeKey: string): Promise<void> {
+  const resetAt = routeResetAt.get(routeKey);
+  if (resetAt === undefined) {
+    return;
+  }
+  routeResetAt.delete(routeKey);
+  const waitMs = resetAt - Date.now();
+  if (waitMs > 0) {
+    await sleep(waitMs);
+  }
+}
+
+function recordRouteLimit(routeKey: string, response: Response): void {
+  if (response.headers.get("X-RateLimit-Remaining") !== "0") {
+    return;
+  }
+  const resetAfterMs =
+    Number(response.headers.get("X-RateLimit-Reset-After")) * 1000;
+  if (
+    !Number.isFinite(resetAfterMs) ||
+    resetAfterMs <= 0 ||
+    resetAfterMs > MAX_INLINE_WAIT_MS
+  ) {
+    return;
+  }
+  const now = Date.now();
+  for (const [key, resetAt] of routeResetAt) {
+    if (resetAt <= now) {
+      routeResetAt.delete(key);
+    }
+  }
+  routeResetAt.set(routeKey, now + resetAfterMs);
+}
+
+async function send(
   botToken: string,
   path: string,
-  options: RequestOptions = {},
-): Promise<T> {
+  options: RequestOptions,
+): Promise<unknown> {
   const headers: Record<string, string> = {
     Authorization: `Bot ${botToken}`,
-    "Content-Type": "application/json",
   };
-  if (options.auditReason !== undefined) {
-    headers["X-Audit-Log-Reason"] = encodeURIComponent(options.auditReason);
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
   }
+  if (options.auditReason !== undefined) {
+    headers["X-Audit-Log-Reason"] = encodeAuditReason(options.auditReason);
+  }
+  const routeKey = `${options.method ?? "GET"} ${path.split("?")[0]}`;
 
   for (let attempt = 1; ; attempt++) {
+    await waitForRouteReset(routeKey);
     const response = await fetch(`${DISCORD_API_BASE}${path}`, {
       method: options.method,
       headers,
       body:
         options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
-    if (response.status === 204) {
-      return undefined as T;
+    if (response.status !== 429) {
+      recordRouteLimit(routeKey, response);
     }
-    const body = await readJsonBody(response);
+    const body = response.status === 204 ? null : await readJsonBody(response);
 
     if (response.ok) {
-      return body as T;
+      return body;
     }
 
     if (response.status === 429) {
       const retryAfterMs = retryAfterMsOf(response, body);
       if (retryAfterMs > MAX_INLINE_WAIT_MS || attempt >= MAX_ATTEMPTS) {
-        throw new DiscordRateLimitError(path, retryAfterMs);
+        throw new DiscordRateLimitError(path, retryAfterMs, {
+          global: isRecord(body) && body.global === true,
+          scope: response.headers.get("X-RateLimit-Scope"),
+        });
       }
-      await discordRuntime.sleep(retryAfterMs);
+      await sleep(retryAfterMs);
+      continue;
+    }
+
+    if (
+      RETRYABLE_SERVER_STATUSES.has(response.status) &&
+      attempt < MAX_ATTEMPTS
+    ) {
+      await sleep(1000 * attempt);
       continue;
     }
 
@@ -212,6 +339,22 @@ async function discordRequest<T>(
       errorDetailOf(body),
     );
   }
+}
+
+async function discordRequest<T>(
+  botToken: string,
+  path: string,
+  options: RequestOptions = {},
+): Promise<T> {
+  return (await send(botToken, path, options)) as T;
+}
+
+async function discordRequestVoid(
+  botToken: string,
+  path: string,
+  options: RequestOptions = {},
+): Promise<void> {
+  await send(botToken, path, options);
 }
 
 function guildPath(config: DiscordConfig, suffix = ""): string {
@@ -228,6 +371,23 @@ export async function listGuildRoles(): Promise<DiscordRole[]> {
   return discordRequest<DiscordRole[]>(
     config.botToken,
     guildPath(config, "/roles"),
+  );
+}
+
+export async function getCurrentApplication(): Promise<DiscordApplication> {
+  const config = requireDiscordConfig();
+  return discordRequest<DiscordApplication>(
+    config.botToken,
+    "/applications/@me",
+  );
+}
+
+export async function getChannel(channelId: string): Promise<DiscordChannel> {
+  assertSnowflake(channelId, "channel id");
+  const config = requireDiscordConfig();
+  return discordRequest<DiscordChannel>(
+    config.botToken,
+    `/channels/${channelId}`,
   );
 }
 
@@ -250,10 +410,11 @@ export async function listGuildMembers(): Promise<DiscordGuildMember[]> {
   }
 }
 
-/** Returns `null` when the user is not (or no longer) in the guild. */
+/** Returns `null` only for "Unknown Member"; other 404s are real failures. */
 export async function getGuildMember(
   userId: string,
 ): Promise<DiscordGuildMember | null> {
+  assertSnowflake(userId, "user id");
   const config = requireDiscordConfig();
   try {
     return await discordRequest<DiscordGuildMember>(
@@ -261,21 +422,23 @@ export async function getGuildMember(
       guildPath(config, `/members/${userId}`),
     );
   } catch (error) {
-    if (error instanceof DiscordApiError && error.status === 404) {
+    if (
+      error instanceof DiscordApiError &&
+      error.status === 404 &&
+      error.code === DiscordErrorCode.UNKNOWN_MEMBER
+    ) {
       return null;
     }
     throw error;
   }
 }
 
-export async function getBotMember(): Promise<DiscordBotMember> {
+/** Returns `null` when the bot is not a member of the configured guild. */
+export async function getBotMember(): Promise<DiscordBotMember | null> {
   const config = requireDiscordConfig();
   const user = await discordRequest<DiscordUser>(config.botToken, "/users/@me");
   const member = await getGuildMember(user.id);
-  if (member === null) {
-    throw new Error("Discord bot is not a member of the configured guild");
-  }
-  return { user, roles: member.roles };
+  return member === null ? null : { user, roles: member.roles };
 }
 
 export async function searchGuildMembers(
@@ -299,6 +462,7 @@ export async function createGuildInvite(options: {
   if (config.inviteChannelId === undefined) {
     throw new Error("DISCORD_INVITE_CHANNEL_ID is not configured");
   }
+  assertSnowflake(config.inviteChannelId, "invite channel id");
 
   const invite = await discordRequest<{
     code: string;
@@ -321,10 +485,12 @@ export async function createGuildInvite(options: {
   };
 }
 
+// The warn-and-skip behaviour below is what existing callers (team-sync,
+// onboarding) rely on; it goes away with the access-sync migration.
+
 /** Creates a single-use onboarding invite link to hand to a new member. */
 export async function createOnboardingInvite(): Promise<string | null> {
-  const config = getDiscordConfig();
-  if (config?.inviteChannelId === undefined) {
+  if (getDiscordConfig()?.inviteChannelId === undefined) {
     console.warn(
       "Discord integration not configured, skipping onboarding invite creation",
     );
@@ -342,7 +508,10 @@ export async function createOnboardingInvite(): Promise<string | null> {
 export async function addGuildMemberRole(
   discordUserId: string,
   roleId: string,
+  reason?: string,
 ): Promise<void> {
+  assertSnowflake(discordUserId, "user id");
+  assertSnowflake(roleId, "role id");
   const config = getDiscordConfig();
   if (config === null) {
     console.warn(
@@ -351,17 +520,20 @@ export async function addGuildMemberRole(
     return;
   }
 
-  await discordRequest<undefined>(
+  await discordRequestVoid(
     config.botToken,
     guildPath(config, `/members/${discordUserId}/roles/${roleId}`),
-    { method: "PUT" },
+    { method: "PUT", auditReason: reason },
   );
 }
 
 export async function removeGuildMemberRole(
   discordUserId: string,
   roleId: string,
+  reason?: string,
 ): Promise<void> {
+  assertSnowflake(discordUserId, "user id");
+  assertSnowflake(roleId, "role id");
   const config = getDiscordConfig();
   if (config === null) {
     console.warn(
@@ -370,10 +542,10 @@ export async function removeGuildMemberRole(
     return;
   }
 
-  await discordRequest<undefined>(
+  await discordRequestVoid(
     config.botToken,
     guildPath(config, `/members/${discordUserId}/roles/${roleId}`),
-    { method: "DELETE" },
+    { method: "DELETE", auditReason: reason },
   );
 }
 
@@ -382,8 +554,9 @@ export async function removeGuildMember(
   discordUserId: string,
   reason?: string,
 ): Promise<void> {
+  assertSnowflake(discordUserId, "user id");
   const config = requireDiscordConfig();
-  await discordRequest<undefined>(
+  await discordRequestVoid(
     config.botToken,
     guildPath(config, `/members/${discordUserId}`),
     { method: "DELETE", auditReason: reason },
