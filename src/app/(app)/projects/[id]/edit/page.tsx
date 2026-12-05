@@ -183,6 +183,11 @@ export default async function EditProjectPage({
           <CardTitle>Zespoły projektu</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
+          {projectRow.teams.length === 0 ? (
+            <p className="text-muted-foreground text-sm">
+              Ten projekt nie ma jeszcze zespołów.
+            </p>
+          ) : null}
           {projectRow.teams.map((teamRow) => {
             const availableMembersTyped: AvailableMember[] = allMembers
               .filter(
