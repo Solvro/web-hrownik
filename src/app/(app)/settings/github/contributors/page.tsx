@@ -68,17 +68,17 @@ async function ContributorsContent() {
 
   const loginMap = new Map<string, ContributorEntry>();
   for (const event of events) {
-    if (memberGithubLogins.has(event.githubLogin.toLowerCase())) {
+    const login = event.githubLogin;
+    if (login === null || memberGithubLogins.has(login.toLowerCase())) {
       continue;
     }
-    const existing = loginMap.get(event.githubLogin);
-    if (existing !== undefined) {
+    if (loginMap.has(login)) {
       continue;
     }
-    const type = event.githubLogin.toLowerCase().includes("bot")
+    const type = login.toLowerCase().includes("bot")
       ? ("bot" as const)
       : ("external contributor" as const);
-    loginMap.set(event.githubLogin, { login: event.githubLogin, type });
+    loginMap.set(login, { login, type });
   }
 
   const contributors = [...loginMap.values()].toSorted((a, b) =>

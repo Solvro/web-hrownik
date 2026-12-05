@@ -120,7 +120,9 @@ async function ContributorCount() {
 
   return new Set(
     events
-      .map((event) => event.githubLogin)
+      .flatMap((event) =>
+        event.githubLogin === null ? [] : [event.githubLogin],
+      )
       .filter((login) => !memberGithubLogins.has(login.toLowerCase())),
   ).size;
 }
