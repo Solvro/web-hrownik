@@ -34,19 +34,35 @@ export function UnsavedChangesGuard({ when }: { when: boolean }) {
   const router = useRouter();
   const [pending, setPending] = useState<PendingNavigation | null>(null);
   const bypass = useRef(false);
+  const armed = useRef(when);
+  const hasSentinel = useRef(false);
 
   useEffect(() => {
-    if (!when) {
-      return;
+    armed.current = when;
+    // Syncs browser history with the dirty state; there is no event to hook.
+    // eslint-disable-next-line react-you-might-not-need-an-effect/no-event-handler
+    if (when && !hasSentinel.current) {
+      // Sentinel entry so the first back press stays on this page. Pushed only
+      // once: Next treats a pushState as navigation, so re-pushing when the
+      // guard re-arms after a submit would cancel the action's redirect.
+      history.pushState(null, "", window.location.href);
+      hasSentinel.current = true;
     }
-    bypass.current = false;
+  }, [when]);
 
+  useEffect(() => {
     function handleBeforeUnload(event: BeforeUnloadEvent) {
-      event.preventDefault();
+      if (armed.current) {
+        event.preventDefault();
+      }
     }
 
     function handleClick(event: MouseEvent) {
-      if (event.defaultPrevented || !isPlainLeftClick(event)) {
+      if (
+        !armed.current ||
+        event.defaultPrevented ||
+        !isPlainLeftClick(event)
+      ) {
         return;
       }
       const link = (event.target as Element | null)?.closest("a[href]");
@@ -74,13 +90,16 @@ export function UnsavedChangesGuard({ when }: { when: boolean }) {
       if (bypass.current) {
         return;
       }
+      if (!armed.current) {
+        // The back press consumed the sentinel entry.
+        hasSentinel.current = false;
+        return;
+      }
       // Undo the back step until the user decides.
       history.pushState(null, "", window.location.href);
       setPending({ kind: "back" });
     }
 
-    // Sentinel entry so the first back press stays on this page.
-    history.pushState(null, "", window.location.href);
     window.addEventListener("beforeunload", handleBeforeUnload);
     document.addEventListener("click", handleClick, true);
     window.addEventListener("popstate", handlePopState);
@@ -89,7 +108,7 @@ export function UnsavedChangesGuard({ when }: { when: boolean }) {
       document.removeEventListener("click", handleClick, true);
       window.removeEventListener("popstate", handlePopState);
     };
-  }, [when]);
+  }, []);
 
   function leave() {
     if (pending === null) {
