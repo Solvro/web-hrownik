@@ -3,10 +3,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { db } from "@/db";
 import { githubActivityEvent, projectRepository } from "@/db/schema/github";
-import { member } from "@/db/schema/members";
+import { member, memberEmail } from "@/db/schema/members";
 import { project } from "@/db/schema/projects";
 import { reattributeActivityForMember } from "@/lib/integrations/github-activity";
-import { findMemberIdByGithubLogin } from "@/lib/integrations/github-members";
+import {
+  findMemberIdByEmail,
+  findMemberIdByGithubLogin,
+} from "@/lib/integrations/github-members";
 
 describe("findMemberIdByGithubLogin", () => {
   let memberId: string;
@@ -149,5 +152,36 @@ describe("reattributeActivityForMember", () => {
     expect(byId.get(eventIds[0])).toBe(janId);
     expect(byId.get(eventIds[1])).toBe(otherId);
     expect(byId.get(eventIds[2])).toBeNull();
+  });
+});
+
+describe("findMemberIdByEmail", () => {
+  let memberId: string;
+
+  beforeEach(async () => {
+    const [created] = await db
+      .insert(member)
+      .values({ fullName: "Anna Nowak", status: "active" })
+      .returning();
+    memberId = created.id;
+    await db
+      .insert(memberEmail)
+      .values({ memberId, email: "Anna.Nowak@Example.com" });
+  });
+
+  afterEach(async () => {
+    await db.delete(member).where(eq(member.id, memberId));
+  });
+
+  it("matches case-insensitively and ignores whitespace", async () => {
+    expect(await findMemberIdByEmail("anna.nowak@example.com")).toBe(memberId);
+    expect(await findMemberIdByEmail("  ANNA.NOWAK@EXAMPLE.COM ")).toBe(
+      memberId,
+    );
+  });
+
+  it("returns null for unknown or empty emails", async () => {
+    expect(await findMemberIdByEmail("other@example.com")).toBeNull();
+    expect(await findMemberIdByEmail("   ")).toBeNull();
   });
 });

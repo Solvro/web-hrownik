@@ -49,7 +49,11 @@ export const githubActivityEvent = pgTable(
     memberId: text("member_id").references(() => member.id, {
       onDelete: "set null",
     }),
-    githubLogin: text("github_login").notNull(),
+    // Real GitHub login only. Null for commits whose author isn't linked to a
+    // GitHub account — the git author name/email below identify them instead.
+    githubLogin: text("github_login"),
+    authorName: text("author_name"),
+    authorEmail: text("author_email"),
     type: activityTypeEnum("type").notNull(),
     // Commit SHA, or PR/issue number — used to dedupe on re-sync.
     externalId: text("external_id").notNull(),
