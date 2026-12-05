@@ -1,72 +1,52 @@
-import { Octokit } from "@octokit/rest";
 import { describe, expect, it, vi } from "vitest";
 
-import { getGithubOrgClient } from "@/lib/integrations/github";
 import {
+  getGithubAppClient,
+  getGithubOrgClient,
+} from "@/lib/integrations/github";
+import {
+  GithubTargetMissingError,
   cancelOrgInvitation,
+  createOrgTeam,
+  getGithubUserById,
+  getGithubUserByLogin,
+  getInstallationHealth,
+  getOrgMembership,
+  getRepoById,
   inviteToOrg,
+  listFailedOrgInvitations,
   listOrgInvitations,
   listOrgMembers,
+  listRepoDirectCollaborators,
   listTeamImmediateMembers,
   listTeamRepos,
   removeOrgMember,
+  removeTeamMembership,
+  removeTeamRepo,
   setTeamMembership,
+  setTeamRepoPermission,
 } from "@/lib/integrations/github-org";
-import {
-  GithubRateLimitError,
-  applyGithubRateLimit,
-} from "@/lib/integrations/github-rate-limit";
+import { GithubRateLimitError } from "@/lib/integrations/github-rate-limit";
+
+import { createFakeGithub } from "../fixtures/fake-github";
+import type { FakeGithub, FakeHandler } from "../fixtures/fake-github";
 
 vi.mock("@/lib/integrations/github", () => ({
   getGithubOrgClient: vi.fn(),
   getGithubAppClient: vi.fn(),
 }));
 
-interface FakeResponse {
-  status?: number;
-  body?: unknown;
-  headers?: Record<string, string>;
-}
-
-type Handler = (url: URL, init: RequestInit) => FakeResponse;
-
-interface Fake {
-  octokit: Octokit;
-  calls: { method: string; url: URL; body: unknown }[];
-  sleeps: number[];
-}
-
-function createFake(handler: Handler, now = () => 1_000_000): Fake {
-  const calls: Fake["calls"] = [];
-  const sleeps: number[] = [];
-  const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    await Promise.resolve();
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    const requestInit = init ?? {};
-    calls.push({
-      method: requestInit.method ?? "GET",
-      url,
-      body:
-        typeof requestInit.body === "string"
-          ? (JSON.parse(requestInit.body) as unknown)
-          : undefined,
-    });
-    const { status = 200, body, headers = {} } = handler(url, requestInit);
-    return new Response(status === 204 ? null : JSON.stringify(body ?? {}), {
-      status,
-      headers: { "content-type": "application/json", ...headers },
-    });
-  };
-  const octokit = new Octokit({ request: { fetch: fakeFetch } });
-  applyGithubRateLimit(octokit, {
-    sleep: async (ms) => {
-      await Promise.resolve();
-      sleeps.push(ms);
-    },
-    now,
+function createFake(handler: FakeHandler): FakeGithub {
+  const fake = createFakeGithub(handler);
+  vi.mocked(getGithubOrgClient).mockResolvedValue({
+    octokit: fake.octokit,
+    org: "acme",
   });
-  vi.mocked(getGithubOrgClient).mockResolvedValue({ octokit, org: "acme" });
-  return { octokit, calls, sleeps };
+  vi.mocked(getGithubAppClient).mockReturnValue({
+    octokit: fake.octokit,
+    org: "acme",
+  });
+  return fake;
 }
 
 function nextLink(url: URL, page: number): string {
@@ -83,12 +63,45 @@ function edge(id: number, login: string, role: "MEMBER" | "MAINTAINER") {
   return { role, node: { databaseId: id, login } };
 }
 
-function limited(headers: Record<string, string>) {
-  return { status: 403, body: { message: "rate limited" }, headers };
-}
+const notFound = { status: 404, body: { message: "Not Found" } };
+
+describe("getInstallationHealth", () => {
+  it("maps permissions, selection, events and suspension", async () => {
+    createFake(() => ({
+      body: {
+        id: 77,
+        permissions: { members: "write", metadata: "read" },
+        repository_selection: "selected",
+        events: ["push", "repository"],
+        suspended_at: "2026-02-03T04:05:06Z",
+      },
+    }));
+    expect(await getInstallationHealth()).toEqual({
+      installationId: 77,
+      permissions: { members: "write", metadata: "read" },
+      repositorySelection: "selected",
+      events: ["push", "repository"],
+      suspendedAt: new Date("2026-02-03T04:05:06Z"),
+    });
+  });
+
+  it("reports an active installation as not suspended", async () => {
+    createFake(() => ({
+      body: {
+        id: 1,
+        permissions: {},
+        repository_selection: "all",
+        events: [],
+        suspended_at: null,
+      },
+    }));
+    const health = await getInstallationHealth();
+    expect(health.suspendedAt).toBeNull();
+  });
+});
 
 describe("listOrgMembers", () => {
-  it("paginates, maps roles and prefers admin on duplicates", async () => {
+  it("paginates, maps roles and keeps the first sighting on duplicates", async () => {
     createFake((url) => {
       const role = url.searchParams.get("role");
       const page = Number(url.searchParams.get("page") ?? "1");
@@ -130,7 +143,18 @@ describe("listOrgMembers", () => {
   });
 });
 
-describe("listOrgInvitations", () => {
+describe("getOrgMembership", () => {
+  it("returns the state, or null on 404", async () => {
+    createFake(() => ({ body: { state: "pending" } }));
+    expect(await getOrgMembership("bob")).toBe("pending");
+    createFake(() => ({ body: { state: "active" } }));
+    expect(await getOrgMembership("bob")).toBe("active");
+    createFake(() => notFound);
+    expect(await getOrgMembership("bob")).toBeNull();
+  });
+});
+
+describe("invitations", () => {
   it("computes expiry as created + 7 days", async () => {
     createFake(() => ({
       body: [
@@ -147,12 +171,50 @@ describe("listOrgInvitations", () => {
     expect(invitation.expiresAt.toISOString()).toBe("2026-01-08T00:00:00.000Z");
     expect(invitation.inviteeLogin).toBe("bob");
   });
+
+  it("maps failed invitations", async () => {
+    createFake(() => ({
+      body: [
+        {
+          id: 3,
+          login: "eve",
+          email: null,
+          failed_at: "2026-03-01T10:00:00Z",
+          failed_reason: "Invitation expired",
+        },
+        { id: 4, login: null, email: "x@y.z" },
+      ],
+    }));
+    expect(await listFailedOrgInvitations()).toEqual([
+      {
+        id: 3,
+        inviteeLogin: "eve",
+        email: null,
+        failedAt: new Date("2026-03-01T10:00:00Z"),
+        failedReason: "Invitation expired",
+      },
+      {
+        id: 4,
+        inviteeLogin: null,
+        email: "x@y.z",
+        failedAt: null,
+        failedReason: null,
+      },
+    ]);
+  });
 });
 
 describe("inviteToOrg", () => {
-  it("sends invitee_id", async () => {
-    const fake = createFake(() => ({ status: 201, body: { id: 1 } }));
-    expect(await inviteToOrg(42)).toEqual({ alreadyDone: false });
+  it("sends invitee_id and returns the created invitation", async () => {
+    const fake = createFake(() => ({
+      status: 201,
+      body: { id: 55, created_at: "2026-01-01T00:00:00Z" },
+    }));
+    expect(await inviteToOrg(42)).toEqual({
+      alreadyDone: false,
+      invitationId: 55,
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    });
     expect(fake.calls[0]?.body).toEqual({ invitee_id: 42 });
   });
 
@@ -174,24 +236,81 @@ describe("inviteToOrg", () => {
     }));
     await expect(inviteToOrg(42)).rejects.toMatchObject({ status: 422 });
   });
+
+  it("defers when GitHub reports the invitation rate limit", async () => {
+    createFake(() => ({
+      status: 403,
+      body: { message: "You are over invitation rate limit" },
+    }));
+    const error: unknown = await inviteToOrg(42).catch(
+      (error_: unknown) => error_,
+    );
+    expect(error).toBeInstanceOf(GithubRateLimitError);
+    expect((error as GithubRateLimitError).retryAfterMs).toBe(3_600_000);
+  });
 });
 
-describe("idempotent removals", () => {
-  it("treats 404 on member removal and invitation cancel as already done", async () => {
-    createFake(() => ({ status: 404, body: { message: "Not Found" } }));
-    expect(await removeOrgMember("ghost")).toEqual({ alreadyDone: true });
-    expect(await cancelOrgInvitation(5)).toEqual({ alreadyDone: true });
+describe("removals", () => {
+  it("removes via the memberships endpoint", async () => {
+    const fake = createFake(() => ({ status: 204 }));
+    expect(await removeOrgMember("alice")).toEqual({ alreadyDone: false });
+    expect(fake.calls[0]).toMatchObject({ method: "DELETE" });
+    expect(fake.calls[0]?.url.pathname).toBe("/orgs/acme/memberships/alice");
   });
 
-  it("reports a real removal", async () => {
-    createFake(() => ({ status: 204 }));
-    expect(await removeOrgMember("alice")).toEqual({ alreadyDone: false });
+  it("treats 404 on member removal and invitation cancel as already done", async () => {
+    createFake(() => notFound);
+    expect(await removeOrgMember("ghost")).toEqual({ alreadyDone: true });
+    expect(await cancelOrgInvitation(5)).toEqual({ alreadyDone: true });
   });
 
   it("rethrows non-404 errors", async () => {
     createFake(() => ({ status: 500, body: { message: "boom" } }));
     await expect(removeOrgMember("alice")).rejects.toMatchObject({
       status: 500,
+    });
+  });
+
+  it("is already done when the team exists but the membership does not", async () => {
+    createFake((url) =>
+      url.pathname.includes("/memberships/") ? notFound : { body: { id: 1 } },
+    );
+    expect(await removeTeamMembership("core", "alice")).toEqual({
+      alreadyDone: true,
+    });
+  });
+
+  it("throws a typed error when the team itself is missing", async () => {
+    createFake(() => notFound);
+    const error: unknown = await removeTeamMembership("gone", "alice").catch(
+      (error_: unknown) => error_,
+    );
+    expect(error).toBeInstanceOf(GithubTargetMissingError);
+    expect(error).toMatchObject({ kind: "team", target: "gone" });
+  });
+
+  it("distinguishes a missing repo on team repo removal", async () => {
+    createFake((url) =>
+      url.pathname === "/repos/acme/old" || url.pathname.endsWith("/acme/old")
+        ? notFound
+        : url.pathname.startsWith("/orgs/acme/teams/core/repos")
+          ? notFound
+          : { body: { id: 1 } },
+    );
+    await expect(removeTeamRepo("core", "acme", "old")).rejects.toMatchObject({
+      kind: "repo",
+      target: "acme/old",
+    });
+  });
+
+  it("is already done when both team and repo exist", async () => {
+    createFake((url) =>
+      url.pathname.startsWith("/orgs/acme/teams/core/repos")
+        ? notFound
+        : { body: { id: 1 } },
+    );
+    expect(await removeTeamRepo("core", "acme", "app")).toEqual({
+      alreadyDone: true,
     });
   });
 });
@@ -207,13 +326,32 @@ describe("teams", () => {
     expect(fake.calls[0]?.body).toEqual({ role: "maintainer" });
   });
 
-  it("picks the highest repo permission", async () => {
+  it("reports a missing team instead of a false success", async () => {
+    createFake(() => notFound);
+    await expect(
+      setTeamMembership("gone", "a", "member"),
+    ).rejects.toMatchObject({ kind: "team" });
+    await expect(
+      setTeamRepoPermission("gone", "acme", "app", "push"),
+    ).rejects.toBeInstanceOf(GithubTargetMissingError);
+  });
+
+  it("reports a missing user when the team exists", async () => {
+    createFake((url) =>
+      url.pathname.includes("/memberships/") ? notFound : { body: { id: 1 } },
+    );
+    await expect(
+      setTeamMembership("core", "nobody", "member"),
+    ).rejects.toMatchObject({ kind: "user", target: "nobody" });
+  });
+
+  it("maps legacy role names and picks the highest permission", async () => {
     createFake(() => ({
       body: [
         {
           id: 1,
           full_name: "acme/a",
-          role_name: "write",
+          role_name: "maintain",
           permissions: {
             admin: false,
             maintain: true,
@@ -225,141 +363,178 @@ describe("teams", () => {
         {
           id: 2,
           full_name: "acme/b",
-          role_name: "triage",
-          permissions: {
-            admin: false,
-            maintain: false,
-            push: false,
-            triage: true,
-            pull: true,
-          },
+          role_name: "write",
+          permissions: {},
         },
+        { id: 3, full_name: "acme/c", role_name: "read", permissions: {} },
       ],
     }));
     expect(await listTeamRepos("core")).toEqual([
       { id: 1, fullName: "acme/a", permission: "maintain" },
-      { id: 2, fullName: "acme/b", permission: "triage" },
+      { id: 2, fullName: "acme/b", permission: "push" },
+      { id: 3, fullName: "acme/c", permission: "pull" },
     ]);
+  });
+
+  it("creates a team", async () => {
+    createFake(() => ({
+      status: 201,
+      body: {
+        id: 5,
+        node_id: "T_5",
+        slug: "core",
+        name: "Core",
+        privacy: "closed",
+        parent: { id: 2 },
+      },
+    }));
+    expect(
+      await createOrgTeam({ name: "Core", parentTeamId: 2, privacy: "closed" }),
+    ).toEqual({
+      id: 5,
+      nodeId: "T_5",
+      slug: "core",
+      name: "Core",
+      privacy: "closed",
+      parentId: 2,
+      alreadyDone: false,
+    });
+  });
+
+  it("returns the existing team when the name is taken", async () => {
+    const fake = createFake((url, init) =>
+      init.method === "POST"
+        ? {
+            status: 422,
+            body: {
+              message: "Validation Failed",
+              errors: [
+                { resource: "Team", code: "already_exists", field: "name" },
+              ],
+            },
+          }
+        : {
+            body: {
+              id: 5,
+              node_id: "T_5",
+              slug: url.pathname.split("/").pop(),
+              name: "Zespół Łączności",
+              privacy: "closed",
+              parent: null,
+            },
+          },
+    );
+    const team = await createOrgTeam({
+      name: "Zespół Łączności",
+      privacy: "closed",
+    });
+    expect(team).toMatchObject({ id: 5, alreadyDone: true, parentId: null });
+    expect(fake.calls[1]?.url.pathname).toBe(
+      "/orgs/acme/teams/zespol-lacznosci",
+    );
+  });
+});
+
+describe("listRepoDirectCollaborators", () => {
+  it("asks only for direct affiliation", async () => {
+    const fake = createFake(() => ({
+      body: [
+        {
+          ...user(1, "alice"),
+          role_name: "write",
+          permissions: { pull: true, push: true },
+        },
+      ],
+    }));
+    expect(await listRepoDirectCollaborators("acme", "app")).toEqual([
+      { id: 1, login: "alice", permission: "push" },
+    ]);
+    expect(fake.calls[0]?.url.searchParams.get("affiliation")).toBe("direct");
+  });
+});
+
+describe("lookups", () => {
+  it("returns null for missing users and repos", async () => {
+    createFake(() => notFound);
+    expect(await getGithubUserById(1)).toBeNull();
+    expect(await getGithubUserByLogin("ghost")).toBeNull();
+    expect(await getRepoById(1)).toBeNull();
+  });
+
+  it("maps found users and repos", async () => {
+    createFake((url) =>
+      url.pathname.startsWith("/repositories/")
+        ? { body: { id: 8, full_name: "acme/renamed", archived: true } }
+        : { body: user(7, "alice") },
+    );
+    const expected = { id: 7, login: "alice", avatarUrl: "https://a/alice" };
+    expect(await getGithubUserById(7)).toEqual(expected);
+    expect(await getGithubUserByLogin("alice")).toEqual(expected);
+    expect(await getRepoById(8)).toEqual({
+      id: 8,
+      fullName: "acme/renamed",
+      archived: true,
+    });
   });
 });
 
 describe("listTeamImmediateMembers", () => {
-  it("batches teams per query and paginates per team", async () => {
-    const fake = createFake((_url, init) => {
-      const { variables } = JSON.parse(init.body as string) as {
+  it("batches teams by node id, paginates and flags missing teams", async () => {
+    const fake = createFake((_url, _init, body) => {
+      const { variables } = body as {
         variables: Record<string, string | null>;
       };
       const data: Record<string, unknown> = {};
       for (const key of Object.keys(variables)) {
-        if (!key.startsWith("s")) {
+        if (!key.startsWith("n")) {
           continue;
         }
         const index = key.slice(1);
-        const slug = variables[key];
+        const nodeId = variables[key];
         const cursor = variables[`c${index}`];
-        if (slug === "big" && cursor === null) {
+        if (nodeId === "T_big" && cursor === null) {
           data[`t${index}`] = {
             members: {
               edges: [edge(1, "a", "MAINTAINER")],
               pageInfo: { hasNextPage: true, endCursor: "CUR1" },
             },
           };
-        } else if (slug === "big") {
+        } else if (nodeId === "T_big") {
           data[`t${index}`] = {
             members: {
               edges: [edge(2, "b", "MEMBER")],
               pageInfo: { hasNextPage: false, endCursor: null },
             },
           };
-        } else if (slug === "missing") {
+        } else if (nodeId === "T_gone") {
           data[`t${index}`] = null;
         } else {
           data[`t${index}`] = {
             members: {
-              edges: [edge(3, "c", "MEMBER")],
+              edges: [],
               pageInfo: { hasNextPage: false, endCursor: null },
             },
           };
         }
       }
-      return { body: { data: { organization: data } } };
+      return { body: { data } };
     });
 
-    const result = await listTeamImmediateMembers(["big", "small", "missing"]);
+    const result = await listTeamImmediateMembers([
+      { id: 1, nodeId: "T_big" },
+      { id: 2, nodeId: "T_empty" },
+      { id: 3, nodeId: "T_gone" },
+    ]);
 
-    expect(result.get("big")).toEqual([
+    expect(result.get(1)).toEqual([
       { userId: 1, login: "a", role: "maintainer" },
       { userId: 2, login: "b", role: "member" },
     ]);
-    expect(result.get("small")).toEqual([
-      { userId: 3, login: "c", role: "member" },
-    ]);
-    expect(result.get("missing")).toEqual([]);
-    // First query carries all three teams, the second only the unfinished one.
+    // An existing empty team is distinguishable from a missing one.
+    expect(result.get(2)).toEqual([]);
+    expect(result.get(3)).toBeNull();
     expect(fake.calls).toHaveLength(2);
     const second = fake.calls[1]?.body as { variables: Record<string, string> };
-    expect(second.variables).toMatchObject({ s0: "big", c0: "CUR1" });
-  });
-});
-
-describe("rate limiting", () => {
-  it("waits and retries a short retry-after", async () => {
-    let attempt = 0;
-    const fake = createFake(() => {
-      attempt++;
-      return attempt === 1 ? limited({ "retry-after": "2" }) : { status: 204 };
-    });
-    expect(await removeOrgMember("alice")).toEqual({ alreadyDone: false });
-    expect(fake.sleeps).toEqual([2000]);
-    expect(fake.calls).toHaveLength(2);
-  });
-
-  it("uses x-ratelimit-reset when the quota is exhausted", async () => {
-    let attempt = 0;
-    const fake = createFake(
-      () => {
-        attempt++;
-        return attempt === 1
-          ? limited({
-              "x-ratelimit-remaining": "0",
-              "x-ratelimit-reset": "1005",
-            })
-          : { status: 204 };
-      },
-      () => 1_003_000,
-    );
-    await removeOrgMember("alice");
-    expect(fake.sleeps).toEqual([2000]);
-  });
-
-  it("throws GithubRateLimitError when the wait is too long", async () => {
-    const fake = createFake(() => limited({ "retry-after": "60" }));
-    const error = await removeOrgMember("alice").catch(
-      (error_: unknown) => error_,
-    );
-    expect(error).toBeInstanceOf(GithubRateLimitError);
-    expect((error as GithubRateLimitError).retryAfterMs).toBe(60_000);
-    expect(fake.sleeps).toEqual([]);
-    expect(fake.calls).toHaveLength(1);
-  });
-
-  it("gives up after three attempts", async () => {
-    const fake = createFake(() => limited({ "retry-after": "1" }));
-    await expect(removeOrgMember("alice")).rejects.toBeInstanceOf(
-      GithubRateLimitError,
-    );
-    expect(fake.calls).toHaveLength(3);
-    expect(fake.sleeps).toEqual([1000, 1000]);
-  });
-
-  it("does not treat a plain 403 as a rate limit", async () => {
-    const fake = createFake(() => ({
-      status: 403,
-      body: { message: "forbidden" },
-    }));
-    await expect(removeOrgMember("alice")).rejects.toMatchObject({
-      status: 403,
-    });
-    expect(fake.calls).toHaveLength(1);
+    expect(second.variables).toMatchObject({ n0: "T_big", c0: "CUR1" });
   });
 });
