@@ -14,6 +14,7 @@ import { roleDefinition } from "@/db/schema/roles";
 import { getCurrentMember } from "@/lib/current-member";
 import { listOrgRepos } from "@/lib/integrations/github";
 import { canManageProject, getMemberPermissions } from "@/lib/permissions";
+import { toProjectStartDate } from "@/lib/project-dates";
 
 export default async function EditProjectPage({
   params,
@@ -121,6 +122,7 @@ export default async function EditProjectPage({
       .map((row) => row.memberId)
       .filter((id): id is string => id !== null),
   );
+  const projectStartDate = toProjectStartDate(projectRow.startedAt);
 
   return (
     <div className="space-y-6">
@@ -148,10 +150,7 @@ export default async function EditProjectPage({
           name: projectRow.name,
           slug: projectRow.slug,
           status: projectRow.status,
-          startedAt:
-            projectRow.startedAt === null
-              ? ""
-              : toDateInput(projectRow.startedAt),
+          startedAt: projectStartDate ?? "",
           visibility: projectRow.visibility,
           productionUrl: projectRow.productionUrl ?? "",
           driveFolderUrl: projectRow.driveFolderUrl ?? "",
@@ -235,11 +234,7 @@ export default async function EditProjectPage({
                     (repo) => repo.projectRepositoryId,
                   )}
                   availableMembers={availableMembersTyped}
-                  projectStartedAt={
-                    projectRow.startedAt === null
-                      ? undefined
-                      : toDateInput2(projectRow.startedAt)
-                  }
+                  projectStartedAt={projectStartDate ?? undefined}
                   projectEndedAt={
                     projectRow.endedAt === null
                       ? undefined

@@ -53,7 +53,7 @@ export async function createProject(input: ProjectFormValues) {
         values.status === "completed"
           ? emptyToNull(values.reportDriveUrl)
           : null,
-      startedAt: new Date(),
+      startedAt: parseDate(values.startedAt) ?? new Date(),
       leaderboardLimit: values.leaderboardLimit,
       leaderboardIncludeExternal: values.leaderboardIncludeExternal,
       leaderboardIncludeBots: values.leaderboardIncludeBots,
@@ -106,6 +106,10 @@ export async function updateProject(
   const existing = await db.query.project.findFirst({
     where: eq(project.id, projectId),
   });
+  const startsWithStatusChange =
+    existing?.startedAt === null &&
+    existing.status !== "active" &&
+    values.status === "active";
 
   await db
     .update(project)
@@ -122,9 +126,8 @@ export async function updateProject(
           ? emptyToNull(values.reportDriveUrl)
           : null,
       startedAt:
-        values.startedAt === undefined || values.startedAt === ""
-          ? undefined
-          : parseDate(values.startedAt),
+        parseDate(values.startedAt) ??
+        (startsWithStatusChange ? new Date() : undefined),
       leaderboardLimit: values.leaderboardLimit,
       leaderboardIncludeExternal: values.leaderboardIncludeExternal,
       leaderboardIncludeBots: values.leaderboardIncludeBots,
@@ -137,13 +140,6 @@ export async function updateProject(
       projectId,
       status: values.status,
     });
-
-    if (existing.startedAt === null && values.status === "active") {
-      await db
-        .update(project)
-        .set({ startedAt: new Date() })
-        .where(eq(project.id, projectId));
-    }
   }
 
   await db

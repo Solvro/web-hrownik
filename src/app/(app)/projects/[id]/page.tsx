@@ -26,6 +26,7 @@ import {
   getProjectDailyActivity,
 } from "@/lib/integrations/github-activity";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
+import { toProjectStartDate } from "@/lib/project-dates";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RECENT_ACTIVITY_PREVIEW_LIMIT = 5;
@@ -57,6 +58,7 @@ export default async function ProjectPage({
     notFound();
   }
   const projectId = projectRow.id;
+  const projectStartDate = toProjectStartDate(projectRow.startedAt);
 
   const currentMember = await getCurrentMember();
   const permissions =
@@ -413,11 +415,7 @@ export default async function ProjectPage({
                   (repo) => repo.projectRepositoryId,
                 )}
                 availableMembers={[]}
-                projectStartedAt={
-                  projectRow.startedAt === null
-                    ? undefined
-                    : projectRow.startedAt.toISOString().slice(0, 10)
-                }
+                projectStartedAt={projectStartDate ?? undefined}
                 projectEndedAt={
                   projectRow.endedAt === null
                     ? undefined

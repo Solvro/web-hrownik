@@ -38,7 +38,7 @@ export interface ProjectListItem {
   name: string;
   status: ProjectStatus;
   visibility: ProjectVisibility;
-  startedAt: Date | null;
+  startedAt: string | null;
   endedAt: Date | null;
   projectCardDriveUrl: string | null;
   reportDriveUrl: string | null;
@@ -137,7 +137,10 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
         if (startFilter === null && endFilter === null) {
           return true;
         }
-        const date = project.startedAt ?? project.endedAt;
+        const date =
+          project.startedAt === null
+            ? project.endedAt
+            : new Date(`${project.startedAt}T00:00:00`);
         if (date === null) {
           return startFilter === null;
         }
@@ -346,7 +349,12 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
                   <p className="text-muted-foreground mt-0.5 text-xs">
                     {project.startedAt === null
                       ? ""
-                      : new Date(project.startedAt).toLocaleDateString("pl-PL")}
+                      : new Date(project.startedAt).toLocaleDateString(
+                          "pl-PL",
+                          {
+                            timeZone: "UTC",
+                          },
+                        )}
                     {project.startedAt !== null && project.endedAt !== null
                       ? " – "
                       : ""}
