@@ -39,15 +39,26 @@ export function UnsavedChangesGuard({ when }: { when: boolean }) {
 
   useEffect(() => {
     armed.current = when;
-    // Syncs browser history with the dirty state; there is no event to hook.
-    // eslint-disable-next-line react-you-might-not-need-an-effect/no-event-handler
-    if (when && !hasSentinel.current) {
+    if (!when) {
+      return;
+    }
+    // A guarded back press traverses to this page's own history entry. With
+    // "auto", the browser would jump to the scroll position saved when the
+    // sentinel was pushed (usually the top of the form) before the dialog
+    // opens. The mode is stored per entry and copied by pushState, so it must
+    // be set before pushing the sentinel.
+    const previousScrollRestoration = history.scrollRestoration;
+    history.scrollRestoration = "manual";
+    if (!hasSentinel.current) {
       // Sentinel entry so the first back press stays on this page. Pushed only
       // once: Next treats a pushState as navigation, so re-pushing when the
       // guard re-arms after a submit would cancel the action's redirect.
       history.pushState(null, "", window.location.href);
       hasSentinel.current = true;
     }
+    return () => {
+      history.scrollRestoration = previousScrollRestoration;
+    };
   }, [when]);
 
   useEffect(() => {
@@ -116,6 +127,8 @@ export function UnsavedChangesGuard({ when }: { when: boolean }) {
     }
     bypass.current = true;
     setPending(null);
+    // Entries created from here on should restore scroll normally again.
+    history.scrollRestoration = "auto";
     if (pending.kind === "link") {
       router.push(pending.href);
     } else {
