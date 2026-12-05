@@ -162,6 +162,13 @@
       "when": 1796489565940,
       "tag": "0022_github_activity_author_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796490290217,
+      "tag": "0023_project_repository_github_status",
+      "breakpoints": true
     }
   ]
 }

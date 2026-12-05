@@ -2,6 +2,7 @@ import { asc, eq, isNotNull } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { RepoStatusBadge } from "@/components/github/repo-status-badge";
 import { AssignIssuePicker } from "@/components/projects/assign-issue-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -67,7 +68,8 @@ export default async function ProjectRepositoryPage({
     <div className="max-w-2xl space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-2xl font-semibold break-all">
-          {repo.githubRepoFullName}
+          {repo.githubRepoFullName}{" "}
+          <RepoStatusBadge status={repo.githubStatus} />
         </h1>
         <Button asChild variant="outline" className="w-full sm:w-auto">
           <a

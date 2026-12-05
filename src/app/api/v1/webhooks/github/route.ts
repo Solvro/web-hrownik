@@ -2,13 +2,13 @@ import type {
   IssuesEvent,
   PullRequestEvent,
   PushEvent,
+  RepositoryEvent,
 } from "@octokit/webhooks-types";
-import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import crypto from "node:crypto";
 
 import { db } from "@/db";
-import { githubActivityEvent, projectRepository } from "@/db/schema/github";
+import { githubActivityEvent } from "@/db/schema/github";
 import { env } from "@/env";
 import { isBotLogin } from "@/lib/integrations/github-activity";
 import {
@@ -17,6 +17,10 @@ import {
   resolveCommitAuthor,
 } from "@/lib/integrations/github-members";
 import { isDefaultBranchPush } from "@/lib/integrations/github-push";
+import {
+  handleRepositoryEvent,
+  resolveRepo,
+} from "@/lib/integrations/github-repositories";
 
 function verifySignature(
   rawBody: string,
@@ -35,18 +39,12 @@ function verifySignature(
   );
 }
 
-async function resolveRepo(fullName: string) {
-  return db.query.projectRepository.findFirst({
-    where: eq(projectRepository.githubRepoFullName, fullName),
-  });
-}
-
 async function handlePush(payload: PushEvent) {
   if (!isDefaultBranchPush(payload)) {
     return;
   }
-  const repo = await resolveRepo(payload.repository.full_name);
-  if (repo === undefined) {
+  const repo = await resolveRepo(payload.repository);
+  if (repo === null) {
     return;
   }
 
@@ -91,8 +89,8 @@ async function handlePullRequest(payload: PullRequestEvent) {
   if (payload.action !== "opened") {
     return;
   }
-  const repo = await resolveRepo(payload.repository.full_name);
-  if (repo === undefined) {
+  const repo = await resolveRepo(payload.repository);
+  if (repo === null) {
     return;
   }
 
@@ -123,8 +121,8 @@ async function handleIssue(payload: IssuesEvent) {
   if (payload.action !== "opened") {
     return;
   }
-  const repo = await resolveRepo(payload.repository.full_name);
-  if (repo === undefined) {
+  const repo = await resolveRepo(payload.repository);
+  if (repo === null) {
     return;
   }
 
@@ -179,6 +177,10 @@ export async function POST(request: Request) {
     }
     case "issues": {
       await handleIssue(payload as IssuesEvent);
+      break;
+    }
+    case "repository": {
+      await handleRepositoryEvent(payload as RepositoryEvent);
       break;
     }
     default: {

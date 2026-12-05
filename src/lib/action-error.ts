@@ -59,6 +59,11 @@ const relatedDataError: ActionErrorMessage = {
     "Ten element jest powiązany z innymi danymi. Usuń najpierw powiązania lub odśwież stronę.",
 };
 
+const repoNotFoundError: ActionErrorMessage = {
+  title: "Nie znaleziono",
+  description: "Nie znaleziono repozytorium na GitHubie.",
+};
+
 const forbiddenTitle = "Brak uprawnień";
 const notFoundTitle = "Nie znaleziono";
 const failedTitle = "Nie udało się wykonać operacji";
@@ -89,6 +94,18 @@ const technicalRules: Rule[] = [
   {
     test: /^unauthori[sz]ed$|unauthenticated|not authenticated|session expired/iu,
     result: sessionError,
+  },
+  {
+    test: /^integracja z githubem nie jest skonfigurowana\.$/iu,
+    result: {
+      title: "Integracja wyłączona",
+      description: "Integracja z GitHubem nie jest skonfigurowana.",
+    },
+  },
+  // Has no Polish diacritics, so it would otherwise fall back to the generic message.
+  {
+    test: /^nie znaleziono repozytorium na githubie\.$/iu,
+    result: repoNotFoundError,
   },
   { test: /duplicate key|unique constraint/iu, result: duplicateError },
   { test: /foreign key constraint/iu, result: relatedDataError },

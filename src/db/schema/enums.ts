@@ -36,3 +36,10 @@ export const activityTypeEnum = pgEnum("activity_type", [
 export const recruitmentSourceEnum = pgEnum("recruitment_source", [
   "eventownik",
 ]);
+
+export const repositoryGithubStatusEnum = pgEnum("repository_github_status", [
+  "active",
+  "archived",
+  "deleted",
+  "transferred",
+]);

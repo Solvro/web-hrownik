@@ -241,6 +241,7 @@ export default async function ProjectPage({
         repositories={projectRow.repositories.map((repo) => ({
           id: repo.id,
           label: repo.githubRepoFullName,
+          status: repo.githubStatus,
         }))}
         projectSlug={projectRow.slug}
       />

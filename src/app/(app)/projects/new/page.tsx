@@ -1,7 +1,7 @@
 import { ProjectForm } from "@/components/projects/project-form";
 import { db } from "@/db";
 import { getCurrentMember } from "@/lib/current-member";
-import { listOrgRepos } from "@/lib/integrations/github";
+import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, getMemberPermissions } from "@/lib/permissions";
 
 export default async function NewProjectPage({
@@ -25,7 +25,7 @@ export default async function NewProjectPage({
   }
 
   const [orgRepos, linkedRepos] = await Promise.all([
-    listOrgRepos(),
+    listOrgReposOrEmpty(),
     db.query.projectRepository.findMany(),
   ]);
   const linkedFullNames = new Set(

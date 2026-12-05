@@ -88,6 +88,7 @@ async function ProjectReposContent() {
   const repos: ProjectRepoEntry[] = reposWithoutTeam.map((repo) => ({
     id: repo.id,
     githubRepoFullName: repo.githubRepoFullName,
+    githubStatus: repo.githubStatus,
     projectId: repo.projectId,
     projectName: repo.project.name,
     projectSlug: repo.project.slug,

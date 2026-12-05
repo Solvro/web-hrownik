@@ -198,7 +198,17 @@ export async function listOrgRepos(): Promise<OrgRepo[]> {
     repoCache = { repos: mapped, timestamp: Date.now() };
     return mapped;
   } catch (error) {
+    // Callers decide how to degrade: write paths must not guess ids.
     console.warn("Failed to list GitHub org repos:", error);
+    throw error;
+  }
+}
+
+/** Display-only variant: an unreachable GitHub yields an empty list. */
+export async function listOrgReposOrEmpty(): Promise<OrgRepo[]> {
+  try {
+    return await listOrgRepos();
+  } catch {
     return [];
   }
 }

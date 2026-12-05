@@ -13,8 +13,9 @@ import {
 
 import type { DatabaseExecutor } from "@/db";
 import { db } from "@/db";
-import { githubActivityEvent } from "@/db/schema/github";
+import { githubActivityEvent, projectRepository } from "@/db/schema/github";
 import { member, memberEmail } from "@/db/schema/members";
+import { env } from "@/env";
 
 import { getGithubOctokit } from "./github";
 import {
@@ -23,6 +24,8 @@ import {
   normalizeGithubLogin,
   resolveCommitAuthor,
 } from "./github-members";
+import { isOutsideOrg, updateFullName } from "./github-repositories";
+import type { RepositoryGithubStatus } from "./github-repositories";
 
 export function isBotLogin(login: string): boolean {
   return login.toLowerCase().endsWith("[bot]");
@@ -53,6 +56,8 @@ interface RepoRef {
   id: string;
   projectId: string;
   githubRepoFullName: string;
+  githubRepoId?: string;
+  githubStatus?: RepositoryGithubStatus;
 }
 
 interface NewActivityEvent {
@@ -138,6 +143,81 @@ async function getSinceDate(repoId: string): Promise<Date | undefined> {
     return lastEvent.occurredAt;
   }
   return undefined;
+}
+
+function isNotFoundError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    error.status === 404
+  );
+}
+
+/**
+ * Makes sure the stored name/id/status of a repository match GitHub before
+ * syncing: looks the repo up by its id (survives renames and transfers), or
+ * by name when the id was never recorded, and repairs the row. Returns the
+ * current full name to use for API calls.
+ */
+async function reconcileRepository(
+  repo: RepoRef,
+  octokit: Octokit,
+): Promise<string> {
+  const knownId =
+    repo.githubRepoId === undefined || repo.githubRepoId === "0"
+      ? null
+      : repo.githubRepoId;
+
+  let data: { id: number; full_name: string; archived: boolean };
+  try {
+    if (knownId === null) {
+      const [owner, name] = repo.githubRepoFullName.split("/");
+      const response = await octokit.rest.repos.get({ owner, repo: name });
+      data = response.data;
+    } else {
+      const response = await octokit.request("GET /repositories/{id}", {
+        id: Number(knownId),
+      });
+      data = response.data as typeof data;
+    }
+  } catch (error) {
+    if (knownId !== null && isNotFoundError(error)) {
+      await db
+        .update(projectRepository)
+        .set({ githubStatus: "deleted", githubStatusChangedAt: new Date() })
+        .where(eq(projectRepository.id, repo.id));
+      throw new Error(
+        "Nie znaleziono repozytorium na GitHubie — mogło zostać usunięte albo aplikacja straciła do niego dostęp.",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+
+  const updates: Partial<typeof projectRepository.$inferInsert> = {};
+  if (knownId === null) {
+    updates.githubRepoId = String(data.id);
+  }
+  const desiredStatus: RepositoryGithubStatus = data.archived
+    ? "archived"
+    : isOutsideOrg(data.full_name, env.GITHUB_ORG)
+      ? "transferred"
+      : "active";
+  if (desiredStatus !== repo.githubStatus) {
+    updates.githubStatus = desiredStatus;
+    updates.githubStatusChangedAt = new Date();
+  }
+  if (Object.keys(updates).length > 0) {
+    await db
+      .update(projectRepository)
+      .set(updates)
+      .where(eq(projectRepository.id, repo.id));
+  }
+  if (data.full_name !== repo.githubRepoFullName) {
+    await updateFullName(repo.id, data.full_name);
+  }
+  return data.full_name;
 }
 
 export async function syncProjectRepositoryActivity(
@@ -341,22 +421,21 @@ export async function syncRepositories(
 
   const results: SyncResult[] = [];
   for (const repo of repos) {
+    let reportedName = repo.githubRepoFullName;
     try {
+      reportedName = await reconcileRepository(repo, octokit);
       const eventsFetched = await syncProjectRepositoryActivity(
-        repo,
+        { ...repo, githubRepoFullName: reportedName },
         octokit,
         memberIdByLogin,
         fullHistory,
         memberIdByEmail,
       );
-      results.push({ repo: repo.githubRepoFullName, eventsFetched });
+      results.push({ repo: reportedName, eventsFetched });
     } catch (error) {
-      console.warn(
-        `Failed to sync activity for ${repo.githubRepoFullName}:`,
-        error,
-      );
+      console.warn(`Failed to sync activity for ${reportedName}:`, error);
       results.push({
-        repo: repo.githubRepoFullName,
+        repo: reportedName,
         error: formatGithubSyncError(error),
       });
     }

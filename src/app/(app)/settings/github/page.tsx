@@ -8,7 +8,7 @@ import { db } from "@/db";
 import { githubActivityEvent } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
 import { getCurrentMember } from "@/lib/current-member";
-import { listOrgRepos } from "@/lib/integrations/github";
+import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, getMemberPermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
@@ -141,7 +141,7 @@ async function UnlinkedCount() {
     db.query.projectRepository.findMany({
       columns: { githubRepoFullName: true },
     }),
-    listOrgRepos(),
+    listOrgReposOrEmpty(),
   ]);
 
   const linkedFullNames = new Set(

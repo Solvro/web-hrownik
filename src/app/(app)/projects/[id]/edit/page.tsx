@@ -12,7 +12,7 @@ import { member } from "@/db/schema/members";
 import { project, projectStatus } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
 import { getCurrentMember } from "@/lib/current-member";
-import { listOrgRepos } from "@/lib/integrations/github";
+import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { canManageProject, getMemberPermissions } from "@/lib/permissions";
 import { toProjectStartDate } from "@/lib/project-dates";
 
@@ -89,7 +89,7 @@ export default async function EditProjectPage({
           sql`${githubActivityEvent.memberId} IS NOT NULL`,
         ),
       ),
-    listOrgRepos(),
+    listOrgReposOrEmpty(),
     db.query.projectRepository.findMany({
       columns: { projectId: true, githubRepoFullName: true },
     }),

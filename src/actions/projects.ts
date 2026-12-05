@@ -11,9 +11,9 @@ import { member } from "@/db/schema/members";
 import { project, projectStatus, team, teamMember } from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { getCurrentMember } from "@/lib/current-member";
-import { listOrgRepos } from "@/lib/integrations/github";
 import { syncRepositories } from "@/lib/integrations/github-activity";
 import type { SyncResult } from "@/lib/integrations/github-activity";
+import { requireOrgRepos } from "@/lib/integrations/github-repositories";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import { projectFormSchema, teamFormSchema } from "@/lib/schemas/projects";
 import type { ProjectFormValues, TeamFormInput } from "@/lib/schemas/projects";
@@ -38,6 +38,10 @@ export async function createProject(input: ProjectFormValues) {
   }
 
   const values = projectFormSchema.parse(input);
+
+  // Resolve GitHub ids before creating anything, so a GitHub outage doesn't
+  // leave a half-created project behind.
+  const matchedRepos = await requireOrgRepos(values.repositoryFullNames);
 
   const [created] = await db
     .insert(project)
@@ -67,27 +71,17 @@ export async function createProject(input: ProjectFormValues) {
 
   let linkedRepositoryCount = 0;
   if (values.repositoryFullNames.length > 0) {
-    const orgRepos = await listOrgRepos();
-    const reposByFullName = new Map(
-      orgRepos.map((repo) => [repo.fullName, repo]),
-    );
-    const matched = values.repositoryFullNames
-      .map((fullName) => reposByFullName.get(fullName))
-      .filter((repo) => repo !== undefined);
-
-    if (matched.length > 0) {
-      const linkedRepos = await db
-        .insert(projectRepository)
-        .values(
-          matched.map((repo) => ({
-            projectId: created.id,
-            githubRepoFullName: repo.fullName,
-            githubRepoId: String(repo.id),
-          })),
-        )
-        .returning();
-      linkedRepositoryCount = linkedRepos.length;
-    }
+    const linkedRepos = await db
+      .insert(projectRepository)
+      .values(
+        matchedRepos.map((repo) => ({
+          projectId: created.id,
+          githubRepoFullName: repo.fullName,
+          githubRepoId: String(repo.id),
+        })),
+      )
+      .returning();
+    linkedRepositoryCount = linkedRepos.length;
   }
 
   redirect(
@@ -200,6 +194,24 @@ async function syncProjectRepositories(
     current.map((repo) => repo.githubRepoFullName),
   );
 
+  const toAdd = [...wanted].filter(
+    (fullName) => !currentFullNames.has(fullName),
+  );
+
+  // Validate and resolve everything before touching the database, so a
+  // failure doesn't leave the project half-updated.
+  if (toAdd.length > 0) {
+    const takenElsewhere = await db.query.projectRepository.findMany({
+      where: inArray(projectRepository.githubRepoFullName, toAdd),
+    });
+    if (takenElsewhere.length > 0) {
+      throw new Error(
+        `Repozytorium ${takenElsewhere[0].githubRepoFullName} jest już przypisane do innego projektu.`,
+      );
+    }
+  }
+  const matched = await requireOrgRepos(toAdd);
+
   const removedIds = current
     .filter((repo) => !wanted.has(repo.githubRepoFullName))
     .map((repo) => repo.id);
@@ -214,33 +226,9 @@ async function syncProjectRepositories(
       );
   }
 
-  const toAdd = [...wanted].filter(
-    (fullName) => !currentFullNames.has(fullName),
-  );
-  if (toAdd.length === 0) {
-    return 0;
-  }
-
-  const takenElsewhere = await db.query.projectRepository.findMany({
-    where: inArray(projectRepository.githubRepoFullName, toAdd),
-  });
-  if (takenElsewhere.length > 0) {
-    throw new Error(
-      `Repozytorium ${takenElsewhere[0].githubRepoFullName} jest już przypisane do innego projektu.`,
-    );
-  }
-
-  const orgRepos = await listOrgRepos();
-  const reposByFullName = new Map(
-    orgRepos.map((repo) => [repo.fullName, repo]),
-  );
-  const matched = toAdd
-    .map((fullName) => reposByFullName.get(fullName))
-    .filter((repo) => repo !== undefined);
   if (matched.length === 0) {
     return 0;
   }
-
   const inserted = await db
     .insert(projectRepository)
     .values(
