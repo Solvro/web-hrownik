@@ -6,8 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { AssignRepoToTeam } from "@/components/github/assign-repo-to-team";
-import { Button } from "@/components/ui/button";
-import { declineNumeric } from "@/lib/polish";
+import { ListPagination } from "@/components/list-pagination";
 
 export interface ProjectRepoEntry {
   id: string;
@@ -122,44 +121,17 @@ export function ProjectReposWithoutTeamList({
         </ul>
       </div>
 
-      <div className="text-muted-foreground flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-        <span>
-          Wyniki {filtered.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–
-          {Math.min(currentPage * pageSize, filtered.length)} z{" "}
-          {declineNumeric(filtered.length, "repozytorium", true)}
-        </span>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={currentPage === 1}
-            onClick={() => {
-              const nextPage = Math.max(1, currentPage - 1);
-              setPage(nextPage);
-              updateUrl({ page: nextPage });
-            }}
-          >
-            Poprzednia
-          </Button>
-          <span>
-            Strona {currentPage} z {pageCount}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={currentPage === pageCount}
-            onClick={() => {
-              const nextPage = Math.min(pageCount, currentPage + 1);
-              setPage(nextPage);
-              updateUrl({ page: nextPage });
-            }}
-          >
-            Następna
-          </Button>
-        </div>
-      </div>
+      <ListPagination
+        currentPage={currentPage}
+        pageCount={pageCount}
+        pageSize={pageSize}
+        total={filtered.length}
+        noun="repozytorium"
+        onPageChange={(nextPage) => {
+          setPage(nextPage);
+          updateUrl({ page: nextPage });
+        }}
+      />
     </div>
   );
 }
