@@ -6,9 +6,9 @@
  * with p-1, so the surface uses `rounded-menu` (18px + 4px = 22px).
  */
 
-/** Enter/exit motion keyed off Radix `data-state` + `data-side`. */
+/** Keep the surface at full opacity so sharp backdrop details do not show through the motion. */
 export const floatingMotion =
-  "origin-(--radix-popper-transform-origin) will-change-[opacity,transform] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-open:duration-200 data-open:ease-out-soft data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-closed:duration-150 data-closed:ease-in-soft data-[side=bottom]:slide-in-from-top-1 data-[side=left]:slide-in-from-right-1 data-[side=right]:slide-in-from-left-1 data-[side=top]:slide-in-from-bottom-1";
+  "origin-(--radix-popper-transform-origin) data-open:animate-in data-open:zoom-in-95 data-open:duration-200 data-open:ease-out-soft data-closed:animate-out data-closed:zoom-out-95 data-closed:duration-150 data-closed:ease-in-soft data-[side=bottom]:slide-in-from-top-1 data-[side=left]:slide-in-from-right-1 data-[side=right]:slide-in-from-left-1 data-[side=top]:slide-in-from-bottom-1";
 
 /** Glass surface shared by menus, selects and popovers. */
 export const floatingSurface =
