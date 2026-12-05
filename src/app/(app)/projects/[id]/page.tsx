@@ -380,6 +380,11 @@ export default async function ProjectPage({
           <CardTitle>Zespoły</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
+          {projectRow.teams.length === 0 ? (
+            <p className="text-muted-foreground text-sm">
+              Ten projekt nie ma jeszcze zespołów.
+            </p>
+          ) : null}
           {projectRow.teams.map((teamRow) => (
             <div key={teamRow.id} className="space-y-2 rounded-md border p-3">
               <h3 className="text-sm font-medium">{teamRow.name}</h3>
