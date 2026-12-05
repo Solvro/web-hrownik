@@ -42,6 +42,21 @@ const form = useForm<z.infer<typeof formSchema>>({
 
 Install before writing form code: `pnpm dlx shadcn@latest add field` and `pnpm add zod @hookform/resolvers react-hook-form`.
 
+# UI consistency
+
+Every piece of UI must look like it belongs to the existing design system. Never ship browser-default or ad-hoc UI.
+
+- **Never use native browser dialogs** — no `window.alert`, `window.confirm` or `window.prompt`. Use `Dialog` for confirmations and the Sonner toaster for feedback.
+- **Reuse `src/components/ui/` primitives** (shadcn, `radix-maia` style). If a primitive is missing, add it with `pnpm dlx shadcn@latest add <name>` and adapt it to the existing tokens, instead of hand-rolling markup.
+- **Floating surfaces** (menus, popovers, toasts) use the shared classes in `src/components/ui/menu-styles.ts` / the `surface-glass` utility and `rounded-menu` radius. Don't invent new shadows, radii, borders or colors — use the theme tokens in `src/app/globals.css` (`bg-popover`, `text-muted-foreground`, `text-destructive`, …).
+- Copy is in Polish and written for non-technical users.
+
+## Error feedback
+
+- Report caught server-action errors with `showActionError(error)` from `@/lib/show-action-error` — it shows a destructive toast. Don't render raw `error.message` inline, and don't call `toast` with raw error text.
+- `describeActionError` in `@/lib/action-error` maps errors to user-facing messages: technical/minified/redacted errors become a generic message, known failure classes (network, outdated deployment, session, invalid data, duplicates, …) get a category message, and only intentional Polish messages thrown by our actions are shown verbatim. Add a rule there instead of special-casing errors in components.
+- Validation errors that belong to a specific field stay inline via `FieldError`.
+
 # Project structure
 
 Route folders under `src/app/` (including route groups like `(app)`) hold only `page.tsx`/`layout.tsx` (and `page.client.tsx` for a segment that's practically 100% client-side) — no forms, dialogs, panels, schemas, or server actions living next to them.
