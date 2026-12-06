@@ -4,10 +4,12 @@ import { targetKey } from "@/lib/access/catalog";
 import { computeExpectedAccessForMembers } from "@/lib/access/expected";
 import type { PlanContext } from "@/lib/access/plan";
 import {
+  computeFindings,
   fingerprintPlan,
   isExecutable,
   planOperations,
   planUnknownAccountRemoval,
+  requirementFor,
 } from "@/lib/access/plan";
 import type {
   AccessRuleInput,
@@ -775,5 +777,223 @@ describe("fingerprintPlan", () => {
       "m2",
       "m2",
     ]);
+  });
+});
+
+describe("planOperations — root gating, protection and unscanned targets", () => {
+  const topwrRules: AccessRuleInput[] = [
+    statusRule(ORG, ["new", "active", "honorary"]),
+    accessRule(githubTeam("topwr-mobile"), {
+      subjectType: "team",
+      subjectId: "mobile",
+    }),
+  ];
+  const mobile = { teams: [topwrTeam("mobile")] };
+
+  it("reactivating a ToPWR member shows the team grant too, waiting for the org", () => {
+    const operations = planOperations({
+      ...planContext("github", topwrRules, {
+        accounts: [githubAccount],
+      }),
+      scope: "delta",
+      memberIds: ["m1"],
+      before: computeExpectedAccessForMembers(
+        [memberFacts("m1", { ...mobile, status: "inactive" })],
+        topwrRules,
+      ),
+      after: computeExpectedAccessForMembers(
+        [memberFacts("m1", { ...mobile, status: "active" })],
+        topwrRules,
+      ),
+    });
+    expect(describeOperations(operations)).toEqual([
+      "invite Solvro",
+      "add topwr-mobile [sends_invite]",
+    ]);
+  });
+
+  it.each<{ name: string; account: AccountState; expected: string[] }>([
+    {
+      name: "an owner keeps a higher level",
+      account: account("g1", {
+        provider: "github",
+        memberId: "m1",
+        isOwner: true,
+      }),
+      expected: [],
+    },
+    {
+      name: "a regular account is lowered",
+      account: githubAccount,
+      expected: ["set_level kn-solvro"],
+    },
+  ])("demotion: $name", ({ account: candidate, expected }) => {
+    expect(
+      describeOperations(
+        planFull("github", [memberFacts("m1")], {
+          accounts: [candidate],
+          memberships: [
+            membership("g1", ORG),
+            membership("g1", KN_SOLVRO, { level: "maintainer" }),
+          ],
+        }),
+      ),
+    ).toEqual(expected);
+  });
+
+  it("a keep exception blocks demotion but not promotion", () => {
+    const leadRules = [
+      ...rules.filter((rule) => rule.target.id !== "topwr-leads"),
+      accessRule(KN_SOLVRO, {
+        subjectType: "project",
+        subjectId: "topwr",
+        level: "maintainer",
+      }),
+    ];
+    const keep = exception({ kind: "keep", target: KN_SOLVRO, memberId: "m1" });
+    const plan = (facts: MemberFacts, level: string) =>
+      describeOperations(
+        planOperations(
+          fullPlanInput(
+            planContext("github", leadRules, {
+              accounts: [githubAccount],
+              memberships: [
+                membership("g1", ORG),
+                membership("g1", KN_SOLVRO, { level }),
+              ],
+              exceptions: [keep],
+            }),
+            computeExpectedAccessForMembers([facts], leadRules),
+            ["m1"],
+          ),
+        ),
+      );
+    expect(plan(memberFacts("m1"), "maintainer")).toEqual([]);
+    expect(
+      plan(
+        memberFacts("m1", { projects: [{ id: "topwr", name: "ToPWR" }] }),
+        "member",
+      ),
+    ).toEqual(["set_level kn-solvro@maintainer"]);
+  });
+
+  it.each([
+    ["never scanned", targetState(KN_SOLVRO, { seenAt: null })],
+    ["missing from the catalogue", null],
+  ])("a target %s can't be granted", (_name, state) => {
+    expect(
+      describeOperations(
+        planFull("github", [memberFacts("m1")], {
+          accounts: [githubAccount],
+          memberships: [membership("g1", ORG)],
+          targets: state === null ? [] : [state],
+        }),
+      ),
+    ).toEqual(["add kn-solvro [not_manageable]"]);
+  });
+
+  it("an old account leaves the org even when no rule targets the org", () => {
+    const teamOnly = rules.filter((rule) => rule.target.kind === "github_team");
+    expect(
+      describeOperations(
+        planOperations({
+          ...planContext("github", teamOnly, {
+            accounts: [account("g1", { provider: "github" })],
+            memberships: [membership("g1", ORG), membership("g1", KN_SOLVRO)],
+          }),
+          scope: "delta",
+          memberIds: ["m1"],
+          accountsBefore: [githubAccount],
+          before: computeExpectedAccessForMembers(
+            [memberFacts("m1")],
+            teamOnly,
+          ),
+          after: [],
+        }),
+      ),
+    ).toEqual(["remove_from_platform Solvro"]);
+  });
+});
+
+describe("computeFindings — alternatives", () => {
+  it("a pending invitation can be sent again or cancelled, but isn't planned", () => {
+    const input = fullPlanInput(
+      planContext("github", rules, {
+        accounts: [githubAccount],
+        memberships: [
+          membership("g1", ORG, {
+            state: "invited",
+            expiresAt: new Date(NOW.getTime() + 1000),
+          }),
+        ],
+      }),
+      computeExpectedAccessForMembers(
+        [memberFacts("m1", { status: "new" })],
+        rules,
+      ),
+      ["m1"],
+    );
+    const [finding] = computeFindings(input);
+    expect(finding.operation).toBeNull();
+    expect(describeOperations(finding.alternatives)).toEqual([
+      "invite Solvro",
+      "cancel_invite Solvro",
+    ]);
+    expect(planOperations(input)).toEqual([]);
+  });
+
+  it("an expired invitation is resent, or can be withdrawn", () => {
+    const [finding] = computeFindings(
+      fullPlanInput(
+        planContext("github", rules, {
+          accounts: [githubAccount],
+          memberships: [
+            membership("g1", ORG, {
+              state: "invited",
+              expiresAt: new Date(NOW.getTime() - 1000),
+            }),
+          ],
+        }),
+        computeExpectedAccessForMembers(
+          [memberFacts("m1", { status: "new" })],
+          rules,
+        ),
+        ["m1"],
+      ),
+    );
+    expect(finding.operation?.kind).toBe("invite");
+    expect(describeOperations(finding.alternatives)).toEqual([
+      "cancel_invite Solvro",
+    ]);
+  });
+});
+
+describe("requirementFor", () => {
+  const repo = {
+    provider: "github" as const,
+    kind: "github_repo" as const,
+    id: "topwr-app",
+  };
+  const team = githubTeam("topwr-mobile");
+  const draft = {
+    provider: "github" as const,
+    kind: "set_target_permission" as const,
+    target: repo,
+    account: null,
+    memberId: null,
+    level: "push",
+    previousLevel: null,
+    precondition: null,
+    reasons: [],
+  };
+
+  it("target-to-target grants follow the grantee's delegation", () => {
+    const delegations = new Map([[targetKey(team), "topwr"]]);
+    expect(requirementFor({ delegations }, { ...draft, grantee: team })).toBe(
+      "project:topwr",
+    );
+    expect(requirementFor({ delegations }, { ...draft, grantee: null })).toBe(
+      "board",
+    );
   });
 });

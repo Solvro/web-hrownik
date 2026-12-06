@@ -276,6 +276,7 @@ describe("executeBatch and the worker", () => {
     expect(await executeBatch("missing")).toEqual({
       batchId: "missing",
       provider: null,
+      queued: false,
       operations: [],
     });
   });

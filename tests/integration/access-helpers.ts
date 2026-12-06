@@ -77,6 +77,8 @@ export async function insertRule(
       kind: target.kind,
       externalId: target.id,
       label: target.id,
+      // As if a scan had seen it, so it can be granted and delegated.
+      seenAt: new Date(),
     })
     .onConflictDoNothing();
   return created.id;

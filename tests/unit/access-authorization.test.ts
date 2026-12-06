@@ -103,6 +103,13 @@ describe("explainDelegation", () => {
       expected: { delegated: false, reason: "elevated" },
     },
     {
+      name: "a target no scan has seen yet",
+      input: input([teamRule("topwr-mobile-team")], {
+        targets: [targetState(ROLE, { seenAt: null })],
+      }),
+      expected: { delegated: false, reason: "unknown_target" },
+    },
+    {
       name: "a target missing from the catalogue",
       input: input([teamRule("topwr-mobile-team")], { targets: [] }),
       expected: { delegated: false, reason: "unknown_target" },

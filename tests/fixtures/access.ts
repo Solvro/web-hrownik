@@ -13,6 +13,8 @@ import type {
   TargetState,
 } from "@/lib/access/types";
 
+export const NOW = new Date("2026-06-01T12:00:00Z");
+
 export const GUILD: TargetRef = {
   provider: "discord",
   kind: "discord_guild",
@@ -35,11 +37,15 @@ export function githubTeam(id: string): TargetRef {
 export const DISCORD_CAPABILITIES: ProviderCapabilities = {
   inviteWithoutAccount: true,
   addRequiresMembership: true,
+  scanObservesInvites: false,
+  inviteProducesLink: true,
 };
 
 export const GITHUB_CAPABILITIES: ProviderCapabilities = {
   inviteWithoutAccount: false,
   addRequiresMembership: false,
+  scanObservesInvites: true,
+  inviteProducesLink: false,
 };
 
 export function memberFacts(
@@ -114,6 +120,7 @@ export function membership(
     target,
     state: "member",
     level: null,
+    externalRef: null,
     expiresAt: null,
     detail: null,
     ...overrides,
@@ -148,18 +155,18 @@ export function targetState(
     manageable: true,
     delegationDisabled: false,
     deletedAt: null,
+    seenAt: NOW,
     ...overrides,
   };
 }
 
-export const NOW = new Date("2026-06-01T12:00:00Z");
-
-/** A plan context whose managed targets are those of `rules`. */
+/** A plan context whose managed (and scanned) targets are those of `rules`. */
 export function planContext(
   provider: AccessProviderKey,
   rules: readonly AccessRuleInput[],
   overrides: Partial<PlanContext> = {},
 ): PlanContext {
+  const providerRules = rules.filter((rule) => rule.provider === provider);
   return {
     provider: {
       key: provider,
@@ -170,11 +177,16 @@ export function planContext(
     accounts: [],
     memberships: [],
     exceptions: [],
-    targets: [],
+    targets: [
+      ...new Map(
+        providerRules.map((rule) => [
+          targetKey(rule.target),
+          targetState(rule.target),
+        ]),
+      ).values(),
+    ],
     managedTargetKeys: new Set(
-      rules
-        .filter((rule) => rule.provider === provider)
-        .map((rule) => targetKey(rule.target)),
+      providerRules.map((rule) => targetKey(rule.target)),
     ),
     delegations: new Map(),
     now: NOW,

@@ -196,7 +196,7 @@ describe("runAccessScan", () => {
 
   it("skips while another scan or batch holds the provider lock", async () => {
     const blocker = Promise.withResolvers<boolean>();
-    const held = withProviderLock(provider.key, { kind: "try" }, async () => {
+    const held = withProviderLock(provider.key, 0, async () => {
       await blocker.promise;
     });
     // Give the lock holder a moment to acquire it.
@@ -208,6 +208,10 @@ describe("runAccessScan", () => {
 
     expect(outcome.status).toBe("skipped");
     expect(provider.scans).toBe(0);
+    const scan = await db.query.accessScan.findFirst({
+      where: eq(accessScan.id, outcome.scanId),
+    });
+    expect(scan?.status).toBe("skipped");
   });
 
   it("refuses to scan an unconfigured provider", async () => {
