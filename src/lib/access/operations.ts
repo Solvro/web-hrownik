@@ -14,6 +14,7 @@ import { loadMemberFacts } from "./facts";
 import { fingerprintPlan, isExecutable, planOperations } from "./plan";
 import { getAccessProvider, listAccessProviders } from "./providers/registry";
 import type { AccessProvider } from "./providers/types";
+import { retryOnSerializationFailure } from "./retry";
 import {
   buildPlanContext,
   loadAccessRules,
@@ -221,9 +222,11 @@ export async function previewAccessChanges<T>(
   mutate: AccessMutation<T>,
   options: AccessChangeScope<T> & { permissions: MemberPermissions },
 ): Promise<AccessPreview> {
-  const planned = await withRollback(
-    async (tx) => planChange(tx, mutate, options, new Date()),
-    SNAPSHOT_ISOLATION,
+  const planned = await retryOnSerializationFailure(() =>
+    withRollback(
+      async (tx) => planChange(tx, mutate, options, new Date()),
+      SNAPSHOT_ISOLATION,
+    ),
   );
   return {
     providers: planned.plans.map(({ provider, operations }) => {
@@ -265,48 +268,50 @@ export async function commitWithAccessChanges<T>(
     origin: string;
   },
 ): Promise<CommitResult<T>> {
-  const { result, batchIds } = await db.transaction(async (tx) => {
-    const planned = await planChange(tx, mutate, options, new Date());
-    const existingMemberIds = new Set(
-      planned.factsAfter.map(({ memberId }) => memberId),
-    );
-    const memberNames = new Map(
-      [...planned.factsBefore, ...planned.factsAfter].map((facts) => [
-        facts.memberId,
-        facts.fullName,
-      ]),
-    );
-
-    const createdBatchIds: string[] = [];
-    for (const { provider, operations } of planned.plans) {
-      const approval = options.approved[provider.key];
-      if (approval?.apply !== true) {
-        continue;
-      }
-      if (
-        fingerprintPlan(operations, planned.aliases) !== approval.fingerprint
-      ) {
-        throw new Error(STALE_PREVIEW_MESSAGE);
-      }
-      const { applicable } = splitOperations(options.permissions, operations);
-      if (applicable.length === 0) {
-        continue;
-      }
-      createdBatchIds.push(
-        await createOperationBatch(tx, {
-          provider: provider.key,
-          origin: options.origin,
-          createdByMemberId: options.permissions.memberId,
-          operations: applicable,
-          memberNames,
-          accounts: planned.accountsBefore,
-          existingMemberIds,
-        }),
+  const { result, batchIds } = await retryOnSerializationFailure(() =>
+    db.transaction(async (tx) => {
+      const planned = await planChange(tx, mutate, options, new Date());
+      const existingMemberIds = new Set(
+        planned.factsAfter.map(({ memberId }) => memberId),
       );
-    }
+      const memberNames = new Map(
+        [...planned.factsBefore, ...planned.factsAfter].map((facts) => [
+          facts.memberId,
+          facts.fullName,
+        ]),
+      );
 
-    return { result: planned.result, batchIds: createdBatchIds };
-  }, SNAPSHOT_ISOLATION);
+      const createdBatchIds: string[] = [];
+      for (const { provider, operations } of planned.plans) {
+        const approval = options.approved[provider.key];
+        if (approval?.apply !== true) {
+          continue;
+        }
+        if (
+          fingerprintPlan(operations, planned.aliases) !== approval.fingerprint
+        ) {
+          throw new Error(STALE_PREVIEW_MESSAGE);
+        }
+        const { applicable } = splitOperations(options.permissions, operations);
+        if (applicable.length === 0) {
+          continue;
+        }
+        createdBatchIds.push(
+          await createOperationBatch(tx, {
+            provider: provider.key,
+            origin: options.origin,
+            createdByMemberId: options.permissions.memberId,
+            operations: applicable,
+            memberNames,
+            accounts: planned.accountsBefore,
+            existingMemberIds,
+          }),
+        );
+      }
+
+      return { result: planned.result, batchIds: createdBatchIds };
+    }, SNAPSHOT_ISOLATION),
+  );
 
   const executions: BatchExecutionResult[] = [];
   for (const batchId of batchIds) {

@@ -115,6 +115,13 @@ const technicalRules: Rule[] = [
     test: /^nie znaleziono repozytorium na githubie\.$/iu,
     result: repoNotFoundError,
   },
+  {
+    test: /could not serialize access|serialization failure/iu,
+    result: {
+      title: failedTitle,
+      description: "Dane zmieniły się w międzyczasie. Spróbuj ponownie.",
+    },
+  },
   { test: /duplicate key|unique constraint/iu, result: duplicateError },
   { test: /foreign key constraint/iu, result: relatedDataError },
 ];

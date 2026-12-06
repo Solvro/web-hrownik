@@ -51,6 +51,10 @@ describe("describeActionError", () => {
       ),
       "Operacja narusza powiązane dane",
     ],
+    [
+      new Error("could not serialize access due to concurrent update"),
+      "Nie udało się wykonać operacji",
+    ],
     [zodError(), "Nieprawidłowe dane"],
   ])("maps %s to a category", (error, title) => {
     expect(describeActionError(error).title).toBe(title);
