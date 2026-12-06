@@ -308,6 +308,25 @@ async function runOperation(
       .where(eq(accessOperation.id, row.id));
   };
 
+  const recordEvent = async (ok: boolean, detail: string | null) => {
+    await db.insert(accessEvent).values({
+      provider: row.provider,
+      action: row.kind,
+      targetKind: row.targetKind,
+      targetId: row.targetId,
+      externalAccountId: row.externalAccountId,
+      memberId: row.memberId,
+      operationId: row.id,
+      subjectSnapshot: {
+        memberName: row.payload.memberName,
+        account: row.accountSnapshot,
+      },
+      result: ok ? "ok" : "error",
+      detail,
+      triggeredByMemberId: options.triggeredByMemberId,
+    });
+  };
+
   // Nobody would see a link created in the background.
   if (row.payload.interactive && !options.interactive) {
     await settle({
@@ -315,6 +334,7 @@ async function runOperation(
       lastError: INVITE_LINK_EXPIRED_MESSAGE,
       nextAttemptAt: null,
     });
+    await recordEvent(false, INVITE_LINK_EXPIRED_MESSAGE);
     return result("failed", INVITE_LINK_EXPIRED_MESSAGE);
   }
 
@@ -405,23 +425,11 @@ async function runOperation(
     });
   }
 
-  await db.insert(accessEvent).values({
-    provider: row.provider,
-    action: row.kind,
-    targetKind: row.targetKind,
-    targetId: row.targetId,
-    externalAccountId: row.externalAccountId,
-    memberId: row.memberId,
-    operationId: row.id,
-    subjectSnapshot: {
-      memberName: row.payload.memberName,
-      account: row.accountSnapshot,
-    },
-    result: outcome.status === "succeeded" ? "ok" : "error",
-    // The invite link is deliberately not logged.
-    detail: outcome.status === "succeeded" ? (outcome.detail ?? null) : error,
-    triggeredByMemberId: options.triggeredByMemberId,
-  });
+  // The invite link is deliberately not logged.
+  await recordEvent(
+    outcome.status === "succeeded",
+    outcome.status === "succeeded" ? (outcome.detail ?? null) : error,
+  );
 
   return result(
     status,

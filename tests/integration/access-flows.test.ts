@@ -10,6 +10,7 @@ import {
 import type { Transaction } from "@/db";
 import { db } from "@/db";
 import {
+  accessEvent,
   accessScan,
   accessTarget,
   externalMembership,
@@ -124,6 +125,13 @@ describe("access flows", () => {
       lastError: INVITE_LINK_EXPIRED_MESSAGE,
     });
     expect(provider.executed).toEqual([]);
+    const events = await db.select().from(accessEvent);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      operationId: operation.id,
+      result: "error",
+      detail: INVITE_LINK_EXPIRED_MESSAGE,
+    });
   });
 
   it("retries the old account's cleanup after an account swap", async () => {
