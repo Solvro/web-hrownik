@@ -5,6 +5,7 @@ import {
   eq,
   gt,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -44,6 +45,10 @@ export interface ScanOutcome {
 
 const BUSY_MESSAGE =
   "Trwa inny skan albo wykonywanie operacji. Spróbuj ponownie za chwilę.";
+
+const NOTHING_TO_SCAN_MESSAGE = "Brak kont do odświeżenia.";
+/** Marker returned from the locked section: there was nothing to read. */
+const NOTHING_TO_SCAN = Symbol("nothing-to-scan");
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -89,7 +94,11 @@ async function upsertTargets(
     return;
   }
   // Targets of the scanned kinds that weren't seen are gone from the platform.
-  const kinds = [...new Set(result.targets.map(({ kind }) => kind))];
+  const kinds = [
+    ...new Set(
+      result.scannedTargetKinds ?? result.targets.map(({ kind }) => kind),
+    ),
+  ];
   for (const kind of kinds) {
     const seen = result.targets
       .filter((target) => target.kind === kind)
@@ -101,7 +110,9 @@ async function upsertTargets(
         and(
           eq(accessTarget.provider, provider.key),
           eq(accessTarget.kind, kind),
-          notInArray(accessTarget.externalId, seen),
+          seen.length > 0
+            ? notInArray(accessTarget.externalId, seen)
+            : undefined,
           isNull(accessTarget.deletedAt),
         ),
       );
@@ -251,6 +262,12 @@ async function linkAuthoritativeMatches(
  * the scan started reading, and — on platforms whose scans can't see
  * invitations — unexpired invitations recorded by operations.
  */
+/**
+ * An invitation recorded by an operation on a platform whose scans can't
+ * see invitations, and that never expires, is forgotten after this long.
+ */
+const UNOBSERVED_INVITE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+
 function keptBeyondScan(
   provider: AccessProvider,
   scanStartedAt: Date,
@@ -260,8 +277,17 @@ function keptBeyondScan(
   const invisibleInvite = and(
     eq(externalMembership.state, "invited"),
     or(
-      isNull(externalMembership.expiresAt),
-      gt(externalMembership.expiresAt, now),
+      and(
+        isNull(externalMembership.expiresAt),
+        gt(
+          externalMembership.seenAt,
+          new Date(now.getTime() - UNOBSERVED_INVITE_MAX_AGE_MS),
+        ),
+      ),
+      and(
+        isNotNull(externalMembership.expiresAt),
+        gt(externalMembership.expiresAt, now),
+      ),
     ),
   );
   const kept = provider.capabilities.scanObservesInvites
@@ -436,7 +462,7 @@ export async function runAccessScan(
     const locked = await withProviderLock(provider.key, 0, async () => {
       const scope = await resolveScope(provider, options);
       if (scope.kind === "accounts" && scope.externalIds.length === 0) {
-        return { accounts: 0, memberships: 0, targets: 0, linked: 0 };
+        return NOTHING_TO_SCAN;
       }
       const scanStartedAt = new Date();
       const result = await provider.scan(scope);
@@ -475,6 +501,13 @@ export async function runAccessScan(
       return await finish({
         status: "skipped",
         error: BUSY_MESSAGE,
+        stats: {},
+      });
+    }
+    if (locked.value === NOTHING_TO_SCAN) {
+      return await finish({
+        status: "skipped",
+        error: NOTHING_TO_SCAN_MESSAGE,
         stats: {},
       });
     }

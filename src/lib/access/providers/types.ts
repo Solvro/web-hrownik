@@ -99,6 +99,12 @@ export interface ScanResult {
   memberships: ScannedMembership[];
   /** Every target of the kinds the provider scans; others are left alone. */
   targets: ScannedTarget[];
+  /**
+   * Kinds the scan covered completely; unseen targets of these kinds are
+   * soft-deleted by a full scan. Defaults to the kinds present in
+   * `targets`, which can't express "this kind is now empty".
+   */
+  scannedTargetKinds?: AccessTargetKind[];
   stats: Record<string, number>;
   /** Provider-specific data, stored by `AccessProvider.persistScan`. */
   extra?: unknown;

@@ -9,7 +9,11 @@ import type {
   ScannedMembership,
   ScannedTarget,
 } from "@/lib/access/providers/types";
-import type { AccessProviderKey, TargetRef } from "@/lib/access/types";
+import type {
+  AccessProviderKey,
+  AccessTargetKind,
+  TargetRef,
+} from "@/lib/access/types";
 
 import { DISCORD_CAPABILITIES, GITHUB_CAPABILITIES } from "./access";
 
@@ -17,6 +21,8 @@ export interface FakePlatform {
   accounts: ScannedAccount[];
   memberships: ScannedMembership[];
   targets: ScannedTarget[];
+  /** Passed to the scan result; omit to derive from `targets`. */
+  scannedTargetKinds?: AccessTargetKind[];
 }
 
 export interface FakeProvider extends AccessProvider {
@@ -173,6 +179,7 @@ export function createFakeProvider(
           included(accountExternalId),
         ),
         targets: fake.platform.targets,
+        scannedTargetKinds: fake.platform.scannedTargetKinds,
         stats: { fake: 1 },
       });
     },

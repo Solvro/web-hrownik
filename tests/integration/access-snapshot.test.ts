@@ -96,6 +96,19 @@ describe("snapshot merging", () => {
     expect(row.seenVia).toBe("scan");
   });
 
+  it("drops a never-expiring invitation after 14 days", async () => {
+    await recordInvite(provider, accountId, null);
+    await runAccessScan(provider);
+    expect(await membershipsOf(accountId)).toEqual([
+      "discord_guild:guild:invited",
+    ]);
+    await db
+      .update(externalMembership)
+      .set({ seenAt: new Date(Date.now() - 15 * DAY) });
+    await runAccessScan(provider);
+    expect(await membershipsOf(accountId)).toEqual([]);
+  });
+
   it("drops an expired invitation", async () => {
     await recordInvite(provider, accountId, new Date(Date.now() - 1000));
     await runAccessScan(provider);

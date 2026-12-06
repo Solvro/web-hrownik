@@ -170,6 +170,24 @@ describe("runAccessScan", () => {
     expect(scan).toMatchObject({ status: "failed", error: "Discord API 500" });
   });
 
+  it("marks targets deleted when a scanned kind comes back empty", async () => {
+    await runAccessScan(provider);
+    provider.platform.targets = [];
+    provider.platform.scannedTargetKinds = ["discord_role"];
+    await runAccessScan(provider);
+    const roles = await db.query.accessTarget.findMany({
+      where: eq(accessTarget.kind, "discord_role"),
+    });
+    expect(roles.length).toBeGreaterThan(0);
+    expect(roles.every(({ deletedAt }) => deletedAt !== null)).toBe(true);
+  });
+
+  it("skips an account scan without any accounts", async () => {
+    const outcome = await runAccessScan(provider, { accountExternalIds: [] });
+    expect(outcome.status).toBe("skipped");
+    expect(provider.scans).toBe(0);
+  });
+
   it("refreshes only the member's accounts in a member scan", async () => {
     const memberId = await createTestMember("Jan Kowalski", "active");
     await runAccessScan(provider);
