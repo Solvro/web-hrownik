@@ -113,7 +113,7 @@ function DashboardCard({
           <CardContent className="relative mt-auto space-y-2">
             <p
               className={cn(
-                "text-4xl font-semibold tracking-tight wrap-anywhere tabular-nums",
+                "text-[2.5rem]/[1.1] font-semibold tracking-tight wrap-anywhere tabular-nums",
                 styles.metric,
               )}
             >
