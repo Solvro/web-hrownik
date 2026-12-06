@@ -90,7 +90,12 @@ function DashboardCard({
           )}
         />
         <CardHeader className="relative flex items-center">
-          <span className="bg-muted text-muted-foreground group-hover:bg-primary-foreground/15 group-focus-visible:bg-primary-foreground/15 group-hover:text-primary-foreground group-focus-visible:text-primary-foreground flex size-9 shrink-0 items-center justify-center rounded-lg motion-safe:transition-opacity motion-safe:group-hover:opacity-0 motion-safe:group-focus-visible:opacity-0">
+          <span
+            className={cn(
+              "bg-muted text-muted-foreground group-hover:bg-primary-foreground/15 group-focus-visible:bg-primary-foreground/15 group-hover:text-primary-foreground group-focus-visible:text-primary-foreground flex size-9 shrink-0 items-center justify-center rounded-lg motion-safe:group-hover:opacity-0 motion-safe:group-focus-visible:opacity-0",
+              styles.badge,
+            )}
+          >
             <Icon aria-hidden="true" className="size-4" />
           </span>
           <CardTitle className={cn("min-w-0 wrap-anywhere", styles.title)}>
@@ -116,7 +121,12 @@ function DashboardCard({
                 ? numberFormat.format(summary.value)
                 : summary.value}
             </p>
-            <CardDescription className="group-hover:text-primary-foreground group-focus-visible:text-primary-foreground">
+            <CardDescription
+              className={cn(
+                "group-hover:text-primary-foreground group-focus-visible:text-primary-foreground",
+                styles.description,
+              )}
+            >
               {summary.description}
             </CardDescription>
           </CardContent>
