@@ -60,7 +60,7 @@ interface FakeGuildState {
   inviteCounter: number;
 }
 
-const DEFAULT_BOT_PERMISSIONS =
+export const DEFAULT_BOT_PERMISSIONS =
   DiscordPermission.CREATE_INSTANT_INVITE |
   DiscordPermission.VIEW_CHANNEL |
   DiscordPermission.KICK_MEMBERS |
@@ -120,6 +120,33 @@ export function addRole(
   return role;
 }
 
+export function updateRole(
+  id: string,
+  changes: Partial<Omit<FakeRole, "id">>,
+): void {
+  const found = fakeGuild.roles.find((role) => role.id === id);
+  if (found === undefined) {
+    throw new Error(`Unknown fake role ${id}`);
+  }
+  Object.assign(found, changes);
+}
+
+/** Deletes a role from the guild and from everyone holding it. */
+export function deleteRole(id: string): void {
+  fakeGuild.roles = fakeGuild.roles.filter((role) => role.id !== id);
+  for (const holder of fakeGuild.members.values()) {
+    holder.roleIds = holder.roleIds.filter((roleId) => roleId !== id);
+  }
+}
+
+export function setRoles(userId: string, roleIds: string[]): void {
+  const found = fakeGuild.members.get(userId);
+  if (found === undefined) {
+    throw new Error(`Unknown fake member ${userId}`);
+  }
+  found.roleIds = roleIds;
+}
+
 export function addMember(
   id: string,
   username: string,
@@ -138,9 +165,9 @@ export function addMember(
   return created;
 }
 
-export function failNext(fn: ClientFunction, ...errors: Error[]): void {
-  fakeGuild.failures.set(fn, [
-    ...(fakeGuild.failures.get(fn) ?? []),
+export function failNext(name: ClientFunction, ...errors: Error[]): void {
+  fakeGuild.failures.set(name, [
+    ...(fakeGuild.failures.get(name) ?? []),
     ...errors,
   ]);
 }
@@ -149,10 +176,9 @@ export function rolesOf(userId: string): string[] {
   return fakeGuild.members.get(userId)?.roleIds ?? [];
 }
 
-function maybeFail(fn: ClientFunction): void {
-  const [next, ...rest] = fakeGuild.failures.get(fn) ?? [];
+function maybeFail(name: ClientFunction): void {
+  const next = fakeGuild.failures.get(name)?.shift();
   if (next !== undefined) {
-    fakeGuild.failures.set(fn, rest);
     throw next;
   }
 }
@@ -226,7 +252,9 @@ export function createDiscordMock(original: Client): Client {
     },
     listGuildMembers: async () => {
       maybeFail("listGuildMembers");
-      return [...fakeGuild.members.values()].map(toGuildMember);
+      return [...fakeGuild.members.values()].map((member) =>
+        toGuildMember(member),
+      );
     },
     getGuildMember: async (userId) => {
       maybeFail("getGuildMember");

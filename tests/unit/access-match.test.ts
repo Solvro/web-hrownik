@@ -12,6 +12,7 @@ const members: MatchableMember[] = [
     id: "jan",
     fullName: "Jan Kowalski",
     githubUsername: "JanKowalski",
+    discordHandle: "@Jan.Kowalski",
     emails: ["jan@student.pwr.edu.pl"],
   },
   {
@@ -38,6 +39,12 @@ describe("findMatchCandidates", () => {
   it.each<[string, MatchHint[], string[]]>([
     ["login, any casing", [hint("githubUsername", "jankowalski")], ["jan"]],
     ["e-mail", [hint("email", "JAN@student.pwr.edu.pl")], ["jan"]],
+    [
+      "Discord name, ignoring the @ and casing",
+      [hint("discordHandle", "jan.kowalski")],
+      ["jan"],
+    ],
+    ["Discord name of no one", [hint("discordHandle", "ktos")], []],
     ["name without diacritics", [hint("fullName", "lukasz zolc")], ["lukasz"]],
     [
       "name shared by two members",
@@ -62,6 +69,7 @@ describe("findAuthoritativeMatch", () => {
   it.each<[string, MatchHint[], string | null]>([
     ["unique login", [hint("githubUsername", "JANKOWALSKI", true)], "jan"],
     ["non-authoritative hint", [hint("githubUsername", "JanKowalski")], null],
+    ["stored Discord id", [hint("discordHandle", "JAN.kowalski", true)], "jan"],
     ["ambiguous", [hint("fullName", "Jan Kowalski", true)], null],
     ["no member", [hint("email", "nobody@example.com", true)], null],
   ])("%s", (_name, hints, expected) => {
