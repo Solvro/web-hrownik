@@ -1,5 +1,5 @@
 {
-  "id": "10c5bd01-f82d-4b67-a9f2-e46187f40239",
+  "id": "d35e9182-b376-47a4-b470-5930d73c2cad",
   "prevId": "a4b3da27-183a-46ac-a9bb-5e3783f58d9b",
   "version": "7",
   "dialect": "postgresql",
@@ -2016,7 +2016,59 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "access_event_provider_created_idx": {
+          "name": "access_event_provider_created_idx",
+          "columns": [
+            {
+              "expression": "provider",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "access_event_member_idx": {
+          "name": "access_event_member_idx",
+          "columns": [
+            {
+              "expression": "member_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "access_event_operation_idx": {
+          "name": "access_event_operation_idx",
+          "columns": [
+            {
+              "expression": "operation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "access_event_external_account_id_external_account_id_fk": {
           "name": "access_event_external_account_id_external_account_id_fk",
@@ -2633,7 +2685,35 @@
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "access_scan_provider_kind_finished_idx": {
+          "name": "access_scan_provider_kind_finished_idx",
+          "columns": [
+            {
+              "expression": "provider",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "finished_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "access_scan_member_id_member_id_fk": {
           "name": "access_scan_member_id_member_id_fk",
@@ -2860,7 +2940,29 @@
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "external_account_provider_disposition_idx": {
+          "name": "external_account_provider_disposition_idx",
+          "columns": [
+            {
+              "expression": "provider",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "disposition",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "external_account_member_id_member_id_fk": {
           "name": "external_account_member_id_member_id_fk",
@@ -2886,7 +2988,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "external_account_link_check": {
+          "name": "external_account_link_check",
+          "value": "(\"external_account\".\"member_id\" IS NOT NULL) = (\"external_account\".\"disposition\" = 'linked')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.external_membership": {
@@ -3078,7 +3185,7 @@
     "public.access_scan_status": {
       "name": "access_scan_status",
       "schema": "public",
-      "values": ["running", "succeeded", "failed"]
+      "values": ["running", "succeeded", "failed", "skipped"]
     },
     "public.access_subject_type": {
       "name": "access_subject_type",

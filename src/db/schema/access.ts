@@ -160,6 +160,16 @@ export const externalAccount = pgTable(
       table.memberId,
       table.provider,
     ),
+    // Unlinking (including the FK's set null when a member is deleted) is
+    // turned into `unmatched` by a trigger defined in the migration.
+    check(
+      "external_account_link_check",
+      sql`(${table.memberId} IS NOT NULL) = (${table.disposition} = 'linked')`,
+    ),
+    index("external_account_provider_disposition_idx").on(
+      table.provider,
+      table.disposition,
+    ),
   ],
 );
 
@@ -237,23 +247,33 @@ export const accessException = pgTable(
   ],
 );
 
-export const accessScan = pgTable("access_scan", {
-  id: id(),
-  provider: accessProviderEnum("provider").notNull(),
-  kind: accessScanKindEnum("kind").notNull(),
-  memberId: text("member_id").references(() => member.id, {
-    onDelete: "set null",
-  }),
-  status: accessScanStatusEnum("status").notNull().default("running"),
-  startedAt: timestamp("started_at").defaultNow().notNull(),
-  finishedAt: timestamp("finished_at"),
-  error: text("error"),
-  stats: jsonb("stats").$type<Record<string, number>>(),
-  triggeredByMemberId: text("triggered_by_member_id").references(
-    () => member.id,
-    { onDelete: "set null" },
-  ),
-});
+export const accessScan = pgTable(
+  "access_scan",
+  {
+    id: id(),
+    provider: accessProviderEnum("provider").notNull(),
+    kind: accessScanKindEnum("kind").notNull(),
+    memberId: text("member_id").references(() => member.id, {
+      onDelete: "set null",
+    }),
+    status: accessScanStatusEnum("status").notNull().default("running"),
+    startedAt: timestamp("started_at").defaultNow().notNull(),
+    finishedAt: timestamp("finished_at"),
+    error: text("error"),
+    stats: jsonb("stats").$type<Record<string, number>>(),
+    triggeredByMemberId: text("triggered_by_member_id").references(
+      () => member.id,
+      { onDelete: "set null" },
+    ),
+  },
+  (table) => [
+    index("access_scan_provider_kind_finished_idx").on(
+      table.provider,
+      table.kind,
+      table.finishedAt.desc(),
+    ),
+  ],
+);
 
 /** An approved set of operations for one platform, executed by the executor/worker. */
 export const accessOperationBatch = pgTable("access_operation_batch", {
@@ -319,31 +339,42 @@ export const accessOperation = pgTable(
 );
 
 /** Audit log of everything done to platform access. */
-export const accessEvent = pgTable("access_event", {
-  id: id(),
-  provider: accessProviderEnum("provider").notNull(),
-  // Operation kind ('invite', 'add', …) or account action ('link', 'ignore', …).
-  action: text("action").notNull(),
-  targetKind: accessTargetKindEnum("target_kind"),
-  targetId: text("target_id"),
-  externalAccountId: text("external_account_id").references(
-    () => externalAccount.id,
-    { onDelete: "set null" },
-  ),
-  memberId: text("member_id").references(() => member.id, {
-    onDelete: "set null",
-  }),
-  operationId: text("operation_id").references(() => accessOperation.id, {
-    onDelete: "set null",
-  }),
-  subjectSnapshot: jsonb("subject_snapshot")
-    .$type<AccessEventSubject>()
-    .notNull(),
-  result: accessEventResultEnum("result").notNull(),
-  detail: text("detail"),
-  triggeredByMemberId: text("triggered_by_member_id").references(
-    () => member.id,
-    { onDelete: "set null" },
-  ),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const accessEvent = pgTable(
+  "access_event",
+  {
+    id: id(),
+    provider: accessProviderEnum("provider").notNull(),
+    // Operation kind ('invite', 'add', …) or account action ('link', 'ignore', …).
+    action: text("action").notNull(),
+    targetKind: accessTargetKindEnum("target_kind"),
+    targetId: text("target_id"),
+    externalAccountId: text("external_account_id").references(
+      () => externalAccount.id,
+      { onDelete: "set null" },
+    ),
+    memberId: text("member_id").references(() => member.id, {
+      onDelete: "set null",
+    }),
+    operationId: text("operation_id").references(() => accessOperation.id, {
+      onDelete: "set null",
+    }),
+    subjectSnapshot: jsonb("subject_snapshot")
+      .$type<AccessEventSubject>()
+      .notNull(),
+    result: accessEventResultEnum("result").notNull(),
+    detail: text("detail"),
+    triggeredByMemberId: text("triggered_by_member_id").references(
+      () => member.id,
+      { onDelete: "set null" },
+    ),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("access_event_provider_created_idx").on(
+      table.provider,
+      table.createdAt.desc(),
+    ),
+    index("access_event_member_idx").on(table.memberId),
+    index("access_event_operation_idx").on(table.operationId),
+  ],
+);

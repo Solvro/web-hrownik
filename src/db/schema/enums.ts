@@ -105,6 +105,8 @@ export const accessScanStatusEnum = pgEnum("access_scan_status", [
   "running",
   "succeeded",
   "failed",
+  // Another scan or batch held the provider lock.
+  "skipped",
 ]);
 
 export const accessOperationKindEnum = pgEnum("access_operation_kind", [
