@@ -215,23 +215,39 @@ export async function listOrgMembers(): Promise<OrgMember[]> {
   return [...result.values()];
 }
 
+export interface OrgMembership {
+  state: "active" | "pending";
+  role: "admin" | "member";
+}
+
 /** Null when the user has neither joined nor been invited. */
-export async function getOrgMembership(
+export async function getOrgMembershipDetails(
   login: string,
-): Promise<"active" | "pending" | null> {
+): Promise<OrgMembership | null> {
   const { octokit, org } = await requireOrgClient();
   try {
     const { data } = await octokit.request(
       "GET /orgs/{org}/memberships/{username}",
       { org, username: login },
     );
-    return data.state === "pending" ? "pending" : "active";
+    return {
+      state: data.state === "pending" ? "pending" : "active",
+      role: data.role === "admin" ? "admin" : "member",
+    };
   } catch (error) {
     if (isStatus(error, 404)) {
       return null;
     }
     throw error;
   }
+}
+
+/** Null when the user has neither joined nor been invited. */
+export async function getOrgMembership(
+  login: string,
+): Promise<"active" | "pending" | null> {
+  const membership = await getOrgMembershipDetails(login);
+  return membership?.state ?? null;
 }
 
 /**
@@ -600,6 +616,30 @@ export async function setTeamMembership(
   }
 }
 
+/** Null when the user is not in the team (and has no pending team invitation). */
+export async function getTeamMembership(
+  teamSlug: string,
+  login: string,
+): Promise<{ state: "active" | "pending"; role: TeamRole } | null> {
+  const client = await requireOrgClient();
+  try {
+    const { data } = await client.octokit.request(
+      "GET /orgs/{org}/teams/{team_slug}/memberships/{username}",
+      { org: client.org, team_slug: teamSlug, username: login },
+    );
+    return {
+      state: data.state === "pending" ? "pending" : "active",
+      role: data.role === "maintainer" ? "maintainer" : "member",
+    };
+  } catch (error) {
+    if (isStatus(error, 404)) {
+      await assertTeamExists(client, teamSlug, error);
+      return null;
+    }
+    throw error;
+  }
+}
+
 export async function removeTeamMembership(
   teamSlug: string,
   login: string,
@@ -834,6 +874,37 @@ export async function getGithubUserByLogin(
       id: Number(data.id),
       login: data.login,
       avatarUrl: data.avatar_url,
+    };
+  } catch (error) {
+    if (isStatus(error, 404)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export interface GithubUserDetails extends GithubUserById {
+  type: string;
+  name: string | null;
+  createdAt: Date;
+}
+
+/** For confirming a manually typed login (avatar, name, account age). Null when it does not exist. */
+export async function getGithubUserDetails(
+  login: string,
+): Promise<GithubUserDetails | null> {
+  const { octokit } = await requireOrgClient();
+  try {
+    const { data } = await octokit.request("GET /users/{username}", {
+      username: login,
+    });
+    return {
+      id: Number(data.id),
+      login: data.login,
+      avatarUrl: data.avatar_url,
+      type: data.type,
+      name: data.name,
+      createdAt: new Date(data.created_at),
     };
   } catch (error) {
     if (isStatus(error, 404)) {

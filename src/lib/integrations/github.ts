@@ -3,7 +3,6 @@ import { RequestError } from "@octokit/request-error";
 import type { Octokit } from "@octokit/rest";
 
 import { env } from "@/env";
-import { getGithubUserByLogin } from "@/lib/integrations/github-org";
 import { createGithubOctokit } from "@/lib/integrations/github-rate-limit";
 
 interface GithubConfig {
@@ -34,7 +33,19 @@ export function isGithubConfigured(): boolean {
   return getGithubConfig() !== null;
 }
 
+/** The organization login from configuration, or null when GitHub is not configured. */
+export function getGithubOrgName(): string | null {
+  return getGithubConfig()?.org ?? null;
+}
+
 let cachedOctokit: Promise<Octokit> | null = null;
+let cachedAppClient: GithubOrgClient | null = null;
+
+/** The installation changed (reinstalled, suspended, permissions edited): mint a fresh client next time. */
+export function invalidateGithubClient(): void {
+  cachedOctokit = null;
+  cachedAppClient = null;
+}
 
 /**
  * Returns an Octokit instance authenticated as the GitHub App's installation
@@ -97,15 +108,25 @@ export async function inviteMemberToOrg(githubUsername: string): Promise<void> {
     return;
   }
 
-  const user = await getGithubUserByLogin(githubUsername);
-  if (user === null) {
-    throw new Error(`GitHub user ${githubUsername} does not exist`);
-  }
-
+  // Looked up here rather than via github-org.ts, which imports this module.
   const octokit = await getOrgOctokit(config);
+  let inviteeId: number;
+  try {
+    const { data } = await octokit.rest.users.getByUsername({
+      username: githubUsername,
+    });
+    inviteeId = data.id;
+  } catch (error) {
+    if (isNotFound(error)) {
+      throw new Error(`GitHub user ${githubUsername} does not exist`, {
+        cause: error,
+      });
+    }
+    throw error;
+  }
   await octokit.rest.orgs.createInvitation({
     org: config.org,
-    invitee_id: user.id,
+    invitee_id: inviteeId,
   });
 }
 
@@ -292,8 +313,6 @@ export async function getGithubOrgClient(): Promise<GithubOrgClient | null> {
   }
   return { octokit: await getOrgOctokit(config), org: config.org };
 }
-
-let cachedAppClient: GithubOrgClient | null = null;
 
 function getAppClient(config: GithubConfig): GithubOrgClient {
   cachedAppClient ??= {
