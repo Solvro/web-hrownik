@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import * as React from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -26,31 +27,40 @@ function useLastUsedLoginMethod() {
 
 export function LoginMethodButton({
   method,
-  type = "button",
-  className,
+  href,
   children,
   ...props
-}: React.ComponentProps<typeof Button> & { method: LoginMethod }) {
+}: Pick<
+  React.ComponentProps<typeof Button>,
+  "children" | "onClick" | "variant"
+> & {
+  method: LoginMethod;
+  href?: string;
+}) {
   const isLastUsed = useLastUsedLoginMethod() === method;
-
-  return (
-    <div className="relative flex flex-col">
-      <Button
-        type={type}
-        data-last-used={isLastUsed || undefined}
-        className={cn(
-          isLastUsed && "ring-primary ring-offset-card ring-2 ring-offset-2",
-          className,
-        )}
-        {...props}
-      >
-        {children}
-      </Button>
+  const content = (
+    <>
+      <span className="min-w-0 whitespace-normal">{children}</span>
       {isLastUsed ? (
         <Badge className="pointer-events-none absolute -top-2.5 right-3">
-          Ostatnio użyta
+          Ostatnio użyte
         </Badge>
       ) : null}
-    </div>
+    </>
+  );
+
+  return (
+    <Button
+      asChild={href !== undefined}
+      type={href === undefined ? "button" : undefined}
+      data-last-used={isLastUsed || undefined}
+      className={cn(
+        "relative h-auto min-h-11 w-full px-4 py-3 text-center",
+        isLastUsed && "ring-foreground/35 ring-1",
+      )}
+      {...props}
+    >
+      {href === undefined ? content : <Link href={href}>{content}</Link>}
+    </Button>
   );
 }

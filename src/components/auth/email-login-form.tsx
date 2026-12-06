@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 
-import { LoginMethodButton } from "@/components/auth/login-method-button";
+import { Button } from "@/components/ui/button";
 import {
   Field,
   FieldError,
@@ -15,6 +15,9 @@ import { authClient } from "@/lib/auth-client";
 import type { EmailLoginValues } from "@/lib/schemas/auth";
 import { emailLoginSchema } from "@/lib/schemas/auth";
 import { showActionError } from "@/lib/show-action-error";
+
+const loginInputClassName =
+  "border-foreground/45 focus-visible:border-foreground focus-visible:ring-foreground/25";
 
 export function EmailLoginForm() {
   const form = useForm<EmailLoginValues>({
@@ -50,6 +53,8 @@ export function EmailLoginForm() {
                 {...field}
                 id="login-email"
                 type="email"
+                placeholder="hr@solvro.pl"
+                className={loginInputClassName}
                 autoComplete="username"
                 aria-invalid={fieldState.invalid}
                 aria-describedby={
@@ -75,6 +80,7 @@ export function EmailLoginForm() {
                 {...field}
                 id="login-password"
                 type="password"
+                className={loginInputClassName}
                 autoComplete="current-password"
                 aria-invalid={fieldState.invalid}
                 aria-describedby={
@@ -90,14 +96,9 @@ export function EmailLoginForm() {
             </Field>
           )}
         />
-        <LoginMethodButton
-          method="email"
-          type="submit"
-          variant="outline"
-          disabled={isSubmitting}
-        >
-          {isSubmitting ? "Logowanie…" : "Zaloguj się hasłem"}
-        </LoginMethodButton>
+        <Button type="submit" size="lg" disabled={isSubmitting}>
+          {isSubmitting ? "Logowanie…" : "Zaloguj się"}
+        </Button>
       </FieldGroup>
     </form>
   );
