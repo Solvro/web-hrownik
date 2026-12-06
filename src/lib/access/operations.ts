@@ -222,7 +222,7 @@ export async function previewAccessChanges<T>(
   mutate: AccessMutation<T>,
   options: AccessChangeScope<T> & { permissions: MemberPermissions },
 ): Promise<AccessPreview> {
-  const planned = await retryOnSerializationFailure(() =>
+  const planned = await retryOnSerializationFailure(async () =>
     withRollback(
       async (tx) => planChange(tx, mutate, options, new Date()),
       SNAPSHOT_ISOLATION,
@@ -268,7 +268,7 @@ export async function commitWithAccessChanges<T>(
     origin: string;
   },
 ): Promise<CommitResult<T>> {
-  const { result, batchIds } = await retryOnSerializationFailure(() =>
+  const { result, batchIds } = await retryOnSerializationFailure(async () =>
     db.transaction(async (tx) => {
       const planned = await planChange(tx, mutate, options, new Date());
       const existingMemberIds = new Set(

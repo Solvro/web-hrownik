@@ -249,7 +249,7 @@ describe("webhook account upserts", () => {
     const full = scannedAccount("9", {
       isBot: true,
       isOwner: true,
-      matchHints: [{ kind: "discord_id", value: "9", authoritative: true }],
+      matchHints: [{ field: "email", value: "9@x.pl", authoritative: true }],
       metadata: { joinedAt: "x" },
     });
     await applyMembershipChanges("discord", [
