@@ -41,6 +41,9 @@ pnpm db:seed                    # roles, permission groups and the admin account
 pnpm dev
 ```
 
+In development, sign in at `/login/email` with the seeded `ADMIN_EMAIL` and
+`ADMIN_PASSWORD` from `.env`. Run `pnpm db:seed` again if you change the password.
+
 Tests:
 
 ```bash

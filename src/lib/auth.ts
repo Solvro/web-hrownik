@@ -80,7 +80,8 @@ export const auth = betterAuth({
     provider: "pg",
   }),
   emailAndPassword: {
-    enabled: true,
+    enabled: process.env.NODE_ENV === "development",
+    disableSignUp: true,
   },
   user: {
     additionalFields: {
