@@ -1,5 +1,5 @@
 import { hashPassword } from "better-auth/crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, notExists } from "drizzle-orm";
 
 import { db } from "@/db";
 import { account, user } from "@/db/auth-schema";
@@ -69,6 +69,8 @@ const ZARZAD_GRANTS = [
   { resource: "roles", action: "write" },
 ];
 
+const SEED_BOARD_NAME = "XVIII Zarząd";
+
 const PROJECT_LEAD_GRANTS = [{ resource: "project_team", action: "lead" }];
 
 async function seed() {
@@ -78,9 +80,34 @@ async function seed() {
     .onConflictDoNothing({
       target: [roleDefinition.scope, roleDefinition.name],
     });
+  // Rename the active placeholder from migrations or older seeds in place.
+  await db
+    .update(boardTerm)
+    .set({ name: SEED_BOARD_NAME, updatedAt: new Date() })
+    .where(
+      and(
+        inArray(boardTerm.name, [
+          "Aktualna kadencja",
+          "Zaimportowana kadencja",
+        ]),
+        eq(
+          boardTerm.id,
+          db
+            .select({ id: boardSettings.activeBoardTermId })
+            .from(boardSettings),
+        ),
+        notExists(
+          db
+            .select({ id: boardTerm.id })
+            .from(boardTerm)
+            .where(eq(boardTerm.name, SEED_BOARD_NAME)),
+        ),
+      ),
+    );
+
   const [currentBoardTerm] = await db
     .insert(boardTerm)
-    .values({ name: "Aktualna kadencja" })
+    .values({ name: SEED_BOARD_NAME })
     .onConflictDoUpdate({
       target: boardTerm.name,
       set: { updatedAt: new Date() },

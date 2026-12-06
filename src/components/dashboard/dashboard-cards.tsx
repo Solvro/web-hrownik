@@ -79,7 +79,7 @@ function DashboardCard({
         size={hasSummary ? "default" : "sm"}
         className={cn(
           "group-hover:bg-primary group-focus-visible:bg-primary group-hover:text-primary-foreground group-focus-visible:text-primary-foreground outline-muted-foreground group-hover:ring-primary group-focus-visible:ring-primary h-full group-focus-visible:outline-2 group-focus-visible:outline-offset-2",
-          "relative isolate motion-safe:transition-[translate,scale,background-color,color,box-shadow] motion-safe:duration-[var(--card-lift-duration,280ms),120ms,240ms,240ms,240ms] motion-safe:ease-[var(--ease-out-soft),var(--ease-out-soft),ease-in-out,ease-in-out,ease-in-out]",
+          "relative isolate motion-safe:transition-[translate,scale,background-color,color,box-shadow] motion-safe:duration-[var(--card-lift-duration,360ms),120ms,320ms,320ms,320ms] motion-safe:ease-[var(--ease-out-soft),var(--ease-out-soft),ease-in-out,ease-in-out,ease-in-out]",
           "motion-safe:group-hover:-translate-y-(--card-lift) motion-safe:group-active:translate-y-0 motion-safe:group-active:scale-98 motion-safe:group-active:[--card-lift-duration:120ms]",
         )}
       >
@@ -89,7 +89,7 @@ function DashboardCard({
           className={cn(
             "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
             "pointer-events-none absolute -bottom-3 -z-10 h-auto text-[color:color-mix(in_oklab,var(--primary)_60%,black)]",
-            "motion-safe:translate-x-[65%] motion-safe:scale-65 motion-safe:transition-[translate,scale,opacity] motion-safe:duration-[360ms,360ms,200ms] motion-safe:ease-[var(--ease-out-soft),var(--ease-out-soft),ease-out]",
+            "motion-safe:translate-x-[65%] motion-safe:scale-65 motion-safe:transition-[translate,scale,opacity] motion-safe:duration-[440ms,440ms,280ms] motion-safe:ease-[var(--ease-out-soft),var(--ease-out-soft),ease-out]",
             "motion-safe:group-hover:translate-x-0 motion-safe:group-hover:scale-100 motion-safe:group-focus-visible:translate-x-0 motion-safe:group-focus-visible:scale-100",
             hasSummary
               ? "end-[6%] w-[min(52%,9.5rem)]"
@@ -100,19 +100,19 @@ function DashboardCard({
           <span
             className={cn(
               "bg-muted text-muted-foreground group-hover:bg-primary-foreground/15 group-focus-visible:bg-primary-foreground/15 group-hover:text-primary-foreground group-focus-visible:text-primary-foreground flex size-9 shrink-0 items-center justify-center rounded-lg motion-safe:group-hover:opacity-0 motion-safe:group-focus-visible:opacity-0",
-              "motion-safe:transition-[opacity,background-color,color] motion-safe:duration-[200ms,240ms,240ms] motion-safe:ease-[ease-out,ease-in-out,ease-in-out]",
+              "motion-safe:transition-[opacity,background-color,color] motion-safe:duration-[280ms,320ms,320ms] motion-safe:ease-[ease-out,ease-in-out,ease-in-out]",
             )}
           >
             <Icon aria-hidden="true" className="size-4" />
           </span>
-          <CardTitle className="motion-safe:ease-out-soft min-w-0 wrap-anywhere motion-safe:transition-[translate] motion-safe:duration-280 motion-safe:group-hover:-translate-x-11 motion-safe:group-focus-visible:-translate-x-11">
+          <CardTitle className="motion-safe:ease-out-soft min-w-0 wrap-anywhere motion-safe:transition-[translate] motion-safe:duration-360 motion-safe:group-hover:-translate-x-11 motion-safe:group-focus-visible:-translate-x-11">
             {label}
           </CardTitle>
           <ArrowRight
             aria-hidden="true"
             className={cn(
               "text-muted-foreground group-hover:text-primary-foreground group-focus-visible:text-primary-foreground ml-auto size-4 shrink-0",
-              "motion-safe:transition-[translate,color] motion-safe:duration-[280ms,240ms] motion-safe:ease-[var(--ease-out-soft),ease-in-out]",
+              "motion-safe:transition-[translate,color] motion-safe:duration-[360ms,320ms] motion-safe:ease-[var(--ease-out-soft),ease-in-out]",
               "motion-safe:group-hover:translate-x-(--arrow-travel) motion-safe:group-focus-visible:translate-x-(--arrow-travel)",
             )}
           />
@@ -122,7 +122,7 @@ function DashboardCard({
             <p
               className={cn(
                 "text-[2.5rem]/[1.1] font-semibold tracking-tight wrap-anywhere tabular-nums",
-                "motion-safe:ease-out-soft origin-left motion-safe:transition-[scale] motion-safe:duration-280 motion-safe:group-hover:scale-85 motion-safe:group-focus-visible:scale-85",
+                "motion-safe:ease-out-soft origin-left motion-safe:transition-[scale] motion-safe:duration-360 motion-safe:group-hover:scale-85 motion-safe:group-focus-visible:scale-85",
               )}
             >
               {typeof summary.value === "number"
@@ -132,7 +132,7 @@ function DashboardCard({
             <CardDescription
               className={cn(
                 "group-hover:text-primary-foreground group-focus-visible:text-primary-foreground",
-                "motion-safe:transition-colors motion-safe:duration-240 motion-safe:ease-in-out",
+                "motion-safe:transition-colors motion-safe:duration-320 motion-safe:ease-in-out",
               )}
             >
               {summary.description}
