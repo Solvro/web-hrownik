@@ -226,6 +226,38 @@ describe("applyMembershipChanges", () => {
   });
 });
 
+describe("webhook account upserts", () => {
+  beforeEach(async () => {
+    await resetMembersAndSections();
+    await resetAccessTables();
+  });
+
+  it("only refreshes display fields of existing accounts", async () => {
+    const full = scannedAccount("9", {
+      isBot: true,
+      isOwner: true,
+      matchHints: [{ kind: "discord_id", value: "9", authoritative: true }],
+      metadata: { joinedAt: "x" },
+    });
+    await applyMembershipChanges("discord", [
+      { kind: "account", account: full },
+    ]);
+    await applyMembershipChanges("discord", [
+      { kind: "account", account: scannedAccount("9", { handle: "renamed" }) },
+    ]);
+    const account = await db.query.externalAccount.findFirst({
+      where: eq(externalAccount.externalId, "9"),
+    });
+    expect(account).toMatchObject({
+      handle: "renamed",
+      isBot: true,
+      isOwner: true,
+      matchHints: full.matchHints,
+      metadata: { joinedAt: "x" },
+    });
+  });
+});
+
 describe("external account invariant", () => {
   beforeEach(async () => {
     await resetMembersAndSections();

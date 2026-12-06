@@ -114,6 +114,12 @@ export async function upsertAccounts(
   provider: AccessProviderKey,
   accounts: readonly ScannedAccount[],
   now: Date,
+  /**
+   * `"touch"` (webhooks, which carry partial data) only refreshes handle,
+   * display name, avatar and last-seen of existing accounts; full values
+   * are written on insert only.
+   */
+  onExisting: "replace" | "touch" = "replace",
 ): Promise<Map<string, string>> {
   if (accounts.length === 0) {
     return new Map();
@@ -137,16 +143,24 @@ export async function upsertAccounts(
     )
     .onConflictDoUpdate({
       target: [externalAccount.provider, externalAccount.externalId],
-      set: {
-        handle: sql`excluded.handle`,
-        displayName: sql`excluded.display_name`,
-        avatarUrl: sql`excluded.avatar_url`,
-        isBot: sql`excluded.is_bot`,
-        isOwner: sql`excluded.is_owner`,
-        matchHints: sql`excluded.match_hints`,
-        metadata: sql`excluded.metadata`,
-        lastSeenAt: now,
-      },
+      set:
+        onExisting === "touch"
+          ? {
+              handle: sql`excluded.handle`,
+              displayName: sql`excluded.display_name`,
+              avatarUrl: sql`excluded.avatar_url`,
+              lastSeenAt: now,
+            }
+          : {
+              handle: sql`excluded.handle`,
+              displayName: sql`excluded.display_name`,
+              avatarUrl: sql`excluded.avatar_url`,
+              isBot: sql`excluded.is_bot`,
+              isOwner: sql`excluded.is_owner`,
+              matchHints: sql`excluded.match_hints`,
+              metadata: sql`excluded.metadata`,
+              lastSeenAt: now,
+            },
     })
     .returning({
       id: externalAccount.id,
@@ -271,6 +285,10 @@ async function replaceMemberships(
   now: Date,
 ) {
   const kept = keptBeyondScan(provider, scanStartedAt, now);
+  // Known limitation: a webhook removal ("removed"/"left") that lands while
+  // this scan is running is not protected (only additions are kept, via
+  // `kept`), so the scan's older read can bring the membership back. The
+  // next scan corrects it.
   if (scope.kind === "full") {
     await tx
       .delete(externalMembership)

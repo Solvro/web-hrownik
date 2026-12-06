@@ -33,6 +33,10 @@ export type MembershipChange =
  * 'webhook'`), in one transaction. Needs no provider lock: a scan running
  * meanwhile keeps rows written after it started reading. Never changes
  * anything on the platform.
+ *
+ * Known limitation: removals are not tombstoned, so one arriving during a
+ * running scan can be undone by that scan's older read (see
+ * `replaceMemberships`); the next scan corrects it.
  */
 export async function applyMembershipChanges(
   provider: AccessProviderKey,
@@ -55,7 +59,13 @@ export async function applyMembershipChanges(
 
     for (const change of changes) {
       if (change.kind === "account" || change.kind === "membership") {
-        const ids = await upsertAccounts(tx, provider, [change.account], now);
+        const ids = await upsertAccounts(
+          tx,
+          provider,
+          [change.account],
+          now,
+          "touch",
+        );
         const id = ids.get(change.account.externalId);
         if (change.kind === "membership" && id !== undefined) {
           const { membership } = change;
