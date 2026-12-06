@@ -3,6 +3,7 @@
 import Image from "next/image";
 
 import logoMono from "@/assets/logo-mono.svg";
+import { EmailLoginForm } from "@/components/auth/email-login-form";
 import { LoginMethodButton } from "@/components/auth/login-method-button";
 import {
   Card,
@@ -11,7 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { FieldGroup } from "@/components/ui/field";
+import { FieldGroup, FieldSeparator } from "@/components/ui/field";
 import { authClient } from "@/lib/auth-client";
 
 const logoMonoSource = logoMono as unknown as string;
@@ -32,7 +33,7 @@ export default function LoginPage() {
           <CardTitle className="text-xl">Zaloguj się do HRownika</CardTitle>
           <CardDescription>Wybierz metodę logowania</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-5">
           <FieldGroup className="gap-3">
             <LoginMethodButton
               method="keycloak"
@@ -56,6 +57,12 @@ export default function LoginPage() {
               Zaloguj przez USOS
             </LoginMethodButton>
           </FieldGroup>
+          {process.env.NODE_ENV === "development" && (
+            <>
+              <FieldSeparator>Tryb deweloperski</FieldSeparator>
+              <EmailLoginForm />
+            </>
+          )}
         </CardContent>
       </Card>
     </div>

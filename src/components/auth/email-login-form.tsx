@@ -1,0 +1,104 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Controller, useForm } from "react-hook-form";
+
+import { LoginMethodButton } from "@/components/auth/login-method-button";
+import {
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { authClient } from "@/lib/auth-client";
+import type { EmailLoginValues } from "@/lib/schemas/auth";
+import { emailLoginSchema } from "@/lib/schemas/auth";
+import { showActionError } from "@/lib/show-action-error";
+
+export function EmailLoginForm() {
+  const form = useForm<EmailLoginValues>({
+    resolver: zodResolver(emailLoginSchema),
+    defaultValues: { email: "", password: "" },
+  });
+  const { isSubmitting } = form.formState;
+
+  async function onSubmit(values: EmailLoginValues) {
+    try {
+      const { error } = await authClient.signIn.email({
+        ...values,
+        callbackURL: "/",
+      });
+      if (error !== null) {
+        showActionError(error.code ?? error);
+      }
+    } catch (error) {
+      showActionError(error);
+    }
+  }
+
+  return (
+    <form method="post" noValidate onSubmit={form.handleSubmit(onSubmit)}>
+      <FieldGroup className="gap-4">
+        <Controller
+          name="email"
+          control={form.control}
+          render={({ field, fieldState }) => (
+            <Field data-invalid={fieldState.invalid}>
+              <FieldLabel htmlFor="login-email">Adres e-mail</FieldLabel>
+              <Input
+                {...field}
+                id="login-email"
+                type="email"
+                autoComplete="username"
+                aria-invalid={fieldState.invalid}
+                aria-describedby={
+                  fieldState.invalid ? "login-email-error" : undefined
+                }
+              />
+              {fieldState.invalid ? (
+                <FieldError
+                  id="login-email-error"
+                  errors={[fieldState.error]}
+                />
+              ) : null}
+            </Field>
+          )}
+        />
+        <Controller
+          name="password"
+          control={form.control}
+          render={({ field, fieldState }) => (
+            <Field data-invalid={fieldState.invalid}>
+              <FieldLabel htmlFor="login-password">Hasło</FieldLabel>
+              <Input
+                {...field}
+                id="login-password"
+                type="password"
+                autoComplete="current-password"
+                aria-invalid={fieldState.invalid}
+                aria-describedby={
+                  fieldState.invalid ? "login-password-error" : undefined
+                }
+              />
+              {fieldState.invalid ? (
+                <FieldError
+                  id="login-password-error"
+                  errors={[fieldState.error]}
+                />
+              ) : null}
+            </Field>
+          )}
+        />
+        <LoginMethodButton
+          method="email"
+          type="submit"
+          variant="outline"
+          disabled={isSubmitting}
+        >
+          {isSubmitting ? "Logowanie…" : "Zaloguj się hasłem"}
+        </LoginMethodButton>
+      </FieldGroup>
+    </form>
+  );
+}

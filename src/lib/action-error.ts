@@ -76,6 +76,14 @@ interface Rule {
 /** Order matters: the first matching rule wins. */
 const technicalRules: Rule[] = [
   {
+    test: /^INVALID_EMAIL_OR_PASSWORD$/u,
+    result: {
+      title: "Nie udało się zalogować",
+      description:
+        "Sprawdź adres e-mail i hasło, a następnie spróbuj ponownie.",
+    },
+  },
+  {
     test: /failed to fetch|networkerror|network request failed|load failed|fetch failed|err_network|err_internet_disconnected|econnrefused|econnreset|etimedout/iu,
     result: networkError,
   },

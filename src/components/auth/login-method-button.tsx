@@ -8,10 +8,9 @@ import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 
 /** Method ids written to the cookie by better-auth's `lastLoginMethod` plugin. */
-export type LoginMethod = "keycloak" | "usos";
+export type LoginMethod = "keycloak" | "usos" | "email";
 
-// The cookie is only written by a full-page auth redirect, so there is nothing
-// to subscribe to while the page is open.
+// Every successful login navigates away, so there is nothing to subscribe to.
 function unsubscribe() {
   // nothing to clean up
 }
@@ -27,6 +26,7 @@ function useLastUsedLoginMethod() {
 
 export function LoginMethodButton({
   method,
+  type = "button",
   className,
   children,
   ...props
@@ -36,7 +36,7 @@ export function LoginMethodButton({
   return (
     <div className="relative flex flex-col">
       <Button
-        type="button"
+        type={type}
         data-last-used={isLastUsed || undefined}
         className={cn(
           isLastUsed && "ring-primary ring-offset-card ring-2 ring-offset-2",
