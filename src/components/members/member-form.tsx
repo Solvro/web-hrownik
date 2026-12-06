@@ -326,16 +326,22 @@ export function MemberForm({
         ) : null}
 
         <Controller
-          name="discordId"
+          name="discordHandleHint"
           control={form.control}
           render={({ field, fieldState }) => (
             <Field data-invalid={fieldState.invalid}>
-              <FieldLabel htmlFor={field.name}>Discord ID</FieldLabel>
+              <FieldLabel htmlFor={field.name}>
+                Nazwa użytkownika na Discordzie
+              </FieldLabel>
               <Input
                 {...field}
                 id={field.name}
+                disabled={!fullAccess}
                 aria-invalid={fieldState.invalid}
               />
+              <FieldDescription>
+                Wskazówka do znalezienia konta na serwerze. Konto łączy zarząd.
+              </FieldDescription>
               {fieldState.invalid ? (
                 <FieldError errors={[fieldState.error]} />
               ) : null}

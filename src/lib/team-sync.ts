@@ -14,7 +14,7 @@ interface SyncTarget {
 
 interface SyncMember {
   githubUsername: string | null;
-  discordId: string | null;
+  discordHandleHint: string | null;
 }
 
 /**
@@ -37,12 +37,12 @@ export async function grantTeamAccess(
       );
     }
   }
-  if (target.discordRoleId !== null && member.discordId !== null) {
+  if (target.discordRoleId !== null && member.discordHandleHint !== null) {
     try {
-      await addGuildMemberRole(member.discordId, target.discordRoleId);
+      await addGuildMemberRole(member.discordHandleHint, target.discordRoleId);
     } catch (error) {
       console.warn(
-        `Failed to grant Discord role ${target.discordRoleId} to ${member.discordId}:`,
+        `Failed to grant Discord role ${target.discordRoleId} to ${member.discordHandleHint}:`,
         error,
       );
     }
@@ -63,12 +63,15 @@ export async function revokeTeamAccess(
       );
     }
   }
-  if (target.discordRoleId !== null && member.discordId !== null) {
+  if (target.discordRoleId !== null && member.discordHandleHint !== null) {
     try {
-      await removeGuildMemberRole(member.discordId, target.discordRoleId);
+      await removeGuildMemberRole(
+        member.discordHandleHint,
+        target.discordRoleId,
+      );
     } catch (error) {
       console.warn(
-        `Failed to revoke Discord role ${target.discordRoleId} from ${member.discordId}:`,
+        `Failed to revoke Discord role ${target.discordRoleId} from ${member.discordHandleHint}:`,
         error,
       );
     }

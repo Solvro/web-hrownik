@@ -42,9 +42,10 @@ export async function updateMemberRecord(
       ...(values.githubUsername !== undefined && {
         githubUsername: emptyToNull(values.githubUsername),
       }),
-      ...(values.discordId !== undefined && {
-        discordId: emptyToNull(values.discordId),
-      }),
+      ...(fullAccess &&
+        values.discordHandleHint !== undefined && {
+          discordHandleHint: emptyToNull(values.discordHandleHint),
+        }),
       ...(values.facebookUrl !== undefined && {
         facebookUrl: emptyToNull(values.facebookUrl),
       }),

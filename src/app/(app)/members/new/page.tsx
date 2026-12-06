@@ -16,7 +16,7 @@ const emptyValues: MemberFormInput = {
   fullName: "",
   parentId: "",
   githubUsername: "",
-  discordId: "",
+  discordHandleHint: "",
   facebookUrl: "",
   linkedinUrl: "",
   instagramUrl: "",

@@ -196,7 +196,7 @@ export default async function MemberProfilePage({
 
       <MemberContactPills
         githubUsername={profile.githubUsername}
-        discordId={profile.discordId}
+        discordHandleHint={profile.discordHandleHint}
         facebookUrl={profile.facebookUrl}
         linkedinUrl={profile.linkedinUrl}
         instagramUrl={profile.instagramUrl}

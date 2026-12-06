@@ -372,11 +372,11 @@ function PreviewRow({
           />
           <TextField
             control={form.control}
-            name={`rows.${index}.discordId`}
-            id={id("discordId")}
+            name={`rows.${index}.discordHandleHint`}
+            id={id("discordHandleHint")}
             label="Discord"
             placeholder="nazwa użytkownika albo ID"
-            warnings={warningsFor("discordId")}
+            warnings={warningsFor("discordHandleHint")}
           />
           <TextField
             control={form.control}
@@ -605,7 +605,7 @@ type TextFieldName = `rows.${number}.${
   | "email"
   | "studentIndex"
   | "githubUsername"
-  | "discordId"
+  | "discordHandleHint"
   | "facebookUrl"}`;
 
 function TextField({

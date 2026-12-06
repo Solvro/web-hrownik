@@ -82,7 +82,6 @@ export const memberApiConfig = {
     parentId: member.parentId,
     fullName: member.fullName,
     githubUsername: member.githubUsername,
-    discordId: member.discordId,
     facebookUrl: member.facebookUrl,
     linkedinUrl: member.linkedinUrl,
     instagramUrl: member.instagramUrl,

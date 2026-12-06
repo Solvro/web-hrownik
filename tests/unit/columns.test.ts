@@ -55,7 +55,7 @@ describe("detectColumns", () => {
       githubPortfolio: "Link do GitHub albo portfolio",
       githubUsername: "GitHub",
       facebookUrl: "Facebook",
-      discordId: "Discord",
+      discordHandleHint: "Discord",
       sections: "Sekcja ostateczna",
     });
     expect(
@@ -132,7 +132,7 @@ describe("detectColumns", () => {
         studyField: "Kierunek studiów",
         studyYear: "Rok studiów",
         githubUsername: "Profil GitHub",
-        discordId: "Nick na Discordzie",
+        discordHandleHint: "Nick na Discordzie",
         facebookUrl: "Link do Facebooka",
         sections: "Sekcja, do której przyjęto",
       },
@@ -160,7 +160,7 @@ describe("detectColumns", () => {
         studyDepartment: "Faculty",
         studyField: "Field of study",
         githubUsername: "GitHub",
-        discordId: "Discord",
+        discordHandleHint: "Discord",
         facebookUrl: "Facebook",
       },
     ],

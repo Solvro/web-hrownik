@@ -93,7 +93,7 @@ export default async function EditMemberPage({
           fullName: profile.fullName,
           parentId: profile.parentId ?? "",
           githubUsername: profile.githubUsername ?? "",
-          discordId: profile.discordId ?? "",
+          discordHandleHint: profile.discordHandleHint ?? "",
           facebookUrl: profile.facebookUrl ?? "",
           linkedinUrl: profile.linkedinUrl ?? "",
           instagramUrl: profile.instagramUrl ?? "",

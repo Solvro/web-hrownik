@@ -89,7 +89,12 @@ const fieldGroups: {
   {
     title: "Konta",
     icon: AtSign,
-    fields: ["githubUsername", "githubPortfolio", "discordId", "facebookUrl"],
+    fields: [
+      "githubUsername",
+      "githubPortfolio",
+      "discordHandleHint",
+      "facebookUrl",
+    ],
   },
 ];
 
@@ -106,7 +111,7 @@ const fieldIcons: Record<RecruitmentImportField, LucideIcon> = {
   studyYear: CalendarDays,
   githubUsername: GitBranch,
   githubPortfolio: GitBranch,
-  discordId: MessageCircle,
+  discordHandleHint: MessageCircle,
   facebookUrl: Link2,
 };
 

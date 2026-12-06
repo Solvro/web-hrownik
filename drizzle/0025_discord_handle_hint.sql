@@ -1,0 +1,1 @@
+ALTER TABLE "member" RENAME COLUMN "discord_id" TO "discord_handle_hint";
