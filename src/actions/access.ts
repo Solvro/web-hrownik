@@ -1,42 +1,66 @@
 "use server";
 
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
+import type { Transaction } from "@/db";
 import { db } from "@/db";
 import {
-  accessEvent,
   accessException,
   accessOperation,
-  accessRule,
-  accessTarget,
   externalAccount,
 } from "@/db/schema/access";
 import { member } from "@/db/schema/members";
 import { project, team } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
+import { linkAccountToMember } from "@/lib/access/accounts";
+import { recordAccessEvent } from "@/lib/access/audit";
 import { canApplyOperation } from "@/lib/access/authorization";
-import { operationKey } from "@/lib/access/catalog";
+import {
+  ROOT_TARGET_KIND,
+  keyOfOperation,
+  operationKey,
+} from "@/lib/access/catalog";
+import { loadProviderDiscrepancies } from "@/lib/access/discrepancies";
+import { exceptionExpiry } from "@/lib/access/exceptions";
 import type {
   BatchExecutionResult,
   ExecutedOperation,
 } from "@/lib/access/executor";
 import {
   executeBatch,
-  refreshBatchStatus,
+  findCurrentOperation,
   toPlannedOperation,
+  updateBatchStatus,
 } from "@/lib/access/executor";
 import { computeExpectedAccessForMembers } from "@/lib/access/expected";
 import { loadMemberFacts } from "@/lib/access/facts";
-import { createOperationBatch } from "@/lib/access/operations";
+import type {
+  AccessApprovals,
+  AccessMutation,
+  AccessPreview,
+  CommitResult,
+} from "@/lib/access/operations";
 import {
+  commitWithAccessChanges,
+  createOperationBatch,
+  previewAccessChanges,
+} from "@/lib/access/operations";
+import {
+  computeFindings,
   isExecutable,
-  planOperations,
   planUnknownAccountRemoval,
 } from "@/lib/access/plan";
 import { getAccessProvider } from "@/lib/access/providers/registry";
 import type { AccessProvider } from "@/lib/access/providers/types";
+import type { AccessRuleValues } from "@/lib/access/rules";
+import {
+  deleteAccessRuleRow,
+  insertAccessRule,
+  setTargetDelegationRow,
+  updateAccessRuleRow,
+} from "@/lib/access/rules";
 import { runAccessScan } from "@/lib/access/scan";
 import { loadPlanContext } from "@/lib/access/state";
 import type {
@@ -50,14 +74,18 @@ import { can, getMemberPermissions } from "@/lib/permissions";
 import type {
   AccessExceptionFormValues,
   AccessRuleFormValues,
+  AccountLinkInput,
   IgnoreExternalAccountValues,
   OperationIdentity,
   ParsedOperationIdentity,
 } from "@/lib/schemas/access";
 import {
+  accessApprovalsSchema,
   accessExceptionFormSchema,
+  accessIdSchema,
   accessProviderOptions,
   accessRuleFormSchema,
+  accountLinkInputSchema,
   applyAccessActionsSchema,
   ignoreExternalAccountSchema,
 } from "@/lib/schemas/access";
@@ -111,16 +139,9 @@ function identityKey(identity: ParsedOperationIdentity) {
       kind: identity.targetKind,
       id: identity.targetId,
     },
-    account:
-      identity.accountId === null
-        ? null
-        : {
-            accountId: identity.accountId,
-            externalId: "",
-            handle: null,
-            displayName: null,
-          },
+    accountId: identity.accountId,
     memberId: identity.memberId,
+    level: identity.level,
     grantee:
       identity.grantee === null
         ? null
@@ -130,6 +151,57 @@ function identityKey(identity: ParsedOperationIdentity) {
             id: identity.grantee.id,
           },
   });
+}
+
+/** Everything currently suggested for the requested members and accounts. */
+async function suggestedOperations(
+  provider: AccessProvider,
+  requested: readonly ParsedOperationIdentity[],
+) {
+  const { context, rules } = await loadPlanContext(db, provider);
+  const memberIds = [
+    ...new Set(
+      requested.flatMap(({ memberId }) =>
+        memberId === null ? [] : [memberId],
+      ),
+    ),
+  ];
+  const facts = await loadMemberFacts(db, memberIds);
+  const operations = computeFindings({
+    ...context,
+    scope: "full",
+    memberIds,
+    before: [],
+    after: computeExpectedAccessForMembers(facts, rules),
+  }).flatMap(({ operation, alternatives }) =>
+    operation === null ? alternatives : [operation, ...alternatives],
+  );
+  for (const identity of requested) {
+    if (identity.memberId !== null || identity.accountId === null) {
+      continue;
+    }
+    const account = context.accounts.find(
+      ({ id }) => id === identity.accountId,
+    );
+    const removal =
+      account?.memberId === null
+        ? planUnknownAccountRemoval(context, account)
+        : null;
+    if (removal !== null) {
+      operations.push(removal);
+    }
+  }
+  // Provider-specific discrepancies (e.g. GitHub repo permissions) carry
+  // their own suggested operations.
+  const providerDiscrepancies = await loadProviderDiscrepancies(
+    provider,
+    context,
+    rules,
+  );
+  operations.push(
+    ...providerDiscrepancies.flatMap((discrepancy) => discrepancy.operations),
+  );
+  return { operations, facts, accounts: context.accounts };
 }
 
 /**
@@ -158,53 +230,12 @@ export async function applyAccessActions(
       continue;
     }
     const provider = requireConfiguredProvider(key);
-    const { context, rules } = await loadPlanContext(db, provider);
-    const memberIds = [
-      ...new Set(
-        requested.flatMap(({ memberId }) =>
-          memberId === null ? [] : [memberId],
-        ),
-      ),
-    ];
-    const facts = await loadMemberFacts(db, memberIds);
-    const planned = planOperations({
-      ...context,
-      scope: "full",
-      memberIds,
-      before: [],
-      after: computeExpectedAccessForMembers(facts, rules),
-    });
-    for (const identity of requested) {
-      if (identity.memberId !== null || identity.accountId === null) {
-        continue;
-      }
-      const account = context.accounts.find(
-        ({ id }) => id === identity.accountId,
-      );
-      const removal =
-        account?.memberId === null
-          ? planUnknownAccountRemoval(context, account)
-          : null;
-      if (removal !== null) {
-        planned.push(removal);
-      }
-    }
-    // Provider-specific discrepancies (e.g. GitHub repo permissions) carry
-    // their own suggested operations.
-    if (provider.listDiscrepancies !== undefined) {
-      const discrepancies = await provider.listDiscrepancies({
-        rules: rules.filter((rule) => rule.provider === key),
-        targets: context.targets,
-        accounts: context.accounts,
-        memberships: context.memberships,
-        exceptions: context.exceptions,
-        now: context.now,
-      });
-      planned.push(...discrepancies.flatMap(({ operations }) => operations));
-    }
-
+    const { operations, facts, accounts } = await suggestedOperations(
+      provider,
+      requested,
+    );
     const byKey = new Map(
-      planned.map((operation) => [operationKey(operation), operation]),
+      operations.map((operation) => [keyOfOperation(operation), operation]),
     );
     const applicable: PlannedOperation[] = [];
     for (const identity of requested) {
@@ -229,10 +260,10 @@ export async function applyAccessActions(
       createdByMemberId: permissions.memberId,
       operations: applicable,
       memberNames: new Map(facts.map((row) => [row.memberId, row.fullName])),
-      accounts: context.accounts,
+      accounts,
       existingMemberIds: new Set(facts.map((row) => row.memberId)),
     });
-    result.executions.push(await executeBatch(batchId));
+    result.executions.push(await executeBatch(batchId, { interactive: true }));
   }
 
   revalidateAccessViews();
@@ -262,7 +293,7 @@ export async function runScanNow(providerKey: AccessProviderKey) {
 
 async function findAccount(accountId: string) {
   const account = await db.query.externalAccount.findFirst({
-    where: eq(externalAccount.id, accountId),
+    where: eq(externalAccount.id, accessIdSchema.parse(accountId)),
   });
   if (account === undefined) {
     throw new Error("Nie znaleziono konta.");
@@ -279,59 +310,81 @@ function accountSnapshot(account: typeof externalAccount.$inferSelect) {
   };
 }
 
-/** Links an inventory account to a member (board, manually). */
+/**
+ * Links an unknown inventory account to a member who has no account on
+ * that platform yet. Changing a member's account goes through
+ * {@link previewAccountLink} / {@link commitAccountLink}.
+ */
 export async function linkExternalAccount(accountId: string, memberId: string) {
   const permissions = await requireIntegrationsWrite();
   const account = await findAccount(accountId);
-  const memberRow = await db.query.member.findFirst({
-    where: eq(member.id, memberId),
-  });
-  if (memberRow === undefined) {
-    throw new Error("Nie znaleziono członka.");
-  }
-  if (account.memberId === memberId) {
-    return;
-  }
-  if (account.memberId !== null) {
-    throw new Error(
-      "To konto jest już powiązane z innym członkiem. Najpierw je odłącz.",
-    );
-  }
   const otherAccount = await db.query.externalAccount.findFirst({
     where: and(
       eq(externalAccount.provider, account.provider),
-      eq(externalAccount.memberId, memberId),
-      ne(externalAccount.id, accountId),
+      eq(externalAccount.memberId, accessIdSchema.parse(memberId)),
     ),
   });
-  if (otherAccount !== undefined) {
+  if (otherAccount !== undefined && otherAccount.id !== account.id) {
     throw new Error("Ten członek ma już powiązane konto na tej platformie.");
   }
-
-  await db.transaction(async (tx) => {
-    await tx
-      .update(externalAccount)
-      .set({
-        memberId,
-        disposition: "linked",
-        linkSource: "manual",
-        ignoreReason: null,
-      })
-      .where(eq(externalAccount.id, accountId));
-    await tx.insert(accessEvent).values({
-      provider: account.provider,
-      action: "link",
-      externalAccountId: accountId,
+  await db.transaction(async (tx) =>
+    linkAccountToMember(
+      tx,
+      { accountId: account.id },
       memberId,
-      subjectSnapshot: {
-        memberName: memberRow.fullName,
-        account: accountSnapshot(account),
-      },
-      result: "ok",
-      triggeredByMemberId: permissions.memberId,
-    });
+      permissions.memberId,
+    ),
+  );
+  revalidateAccessViews();
+}
+
+function linkMutation(
+  input: AccountLinkInput,
+  memberId: string,
+  actorMemberId: string,
+) {
+  const parsedInput = accountLinkInputSchema.parse(input);
+  const parsedMemberId = accessIdSchema.parse(memberId);
+  return {
+    mutate: async (tx: Transaction) =>
+      linkAccountToMember(tx, parsedInput, parsedMemberId, actorMemberId),
+    memberIds: [parsedMemberId],
+  };
+}
+
+/** Diff of linking (or swapping) a member's account: old-account cleanup and new-account grants. */
+export async function previewAccountLink(
+  input: AccountLinkInput,
+  memberId: string,
+): Promise<AccessPreview> {
+  const permissions = await requireIntegrationsWrite();
+  const { mutate, memberIds } = linkMutation(
+    input,
+    memberId,
+    permissions.memberId,
+  );
+  return previewAccessChanges(mutate, { memberIds, permissions });
+}
+
+export async function commitAccountLink(
+  input: AccountLinkInput,
+  memberId: string,
+  approved: AccessApprovals,
+) {
+  const permissions = await requireIntegrationsWrite();
+  const { mutate, memberIds } = linkMutation(
+    input,
+    memberId,
+    permissions.memberId,
+  );
+  const { executions } = await commitWithAccessChanges(mutate, {
+    memberIds,
+    permissions,
+    approved: accessApprovalsSchema.parse(approved),
+    origin: "account.link",
   });
   revalidateAccessViews();
+  return { executions };
 }
 
 export async function unlinkExternalAccount(accountId: string) {
@@ -347,17 +400,16 @@ export async function unlinkExternalAccount(accountId: string) {
     await tx
       .update(externalAccount)
       .set({ memberId: null, disposition: "unmatched", linkSource: null })
-      .where(eq(externalAccount.id, accountId));
-    await tx.insert(accessEvent).values({
+      .where(eq(externalAccount.id, account.id));
+    await recordAccessEvent(tx, {
       provider: account.provider,
       action: "unlink",
-      externalAccountId: accountId,
+      externalAccountId: account.id,
       memberId: account.memberId,
       subjectSnapshot: {
         memberName: memberRow?.fullName ?? null,
         account: accountSnapshot(account),
       },
-      result: "ok",
       triggeredByMemberId: permissions.memberId,
     });
   });
@@ -379,13 +431,12 @@ export async function ignoreExternalAccount(
     await tx
       .update(externalAccount)
       .set({ disposition: "ignored", ignoreReason: reason })
-      .where(eq(externalAccount.id, accountId));
-    await tx.insert(accessEvent).values({
+      .where(eq(externalAccount.id, account.id));
+    await recordAccessEvent(tx, {
       provider: account.provider,
       action: "ignore",
-      externalAccountId: accountId,
+      externalAccountId: account.id,
       subjectSnapshot: { memberName: null, account: accountSnapshot(account) },
-      result: "ok",
       detail: reason,
       triggeredByMemberId: permissions.memberId,
     });
@@ -413,30 +464,62 @@ export async function createAccessException(input: AccessExceptionFormValues) {
     throw new Error("Nie znaleziono członka.");
   }
 
-  const [created] = await db
-    .insert(accessException)
-    .values({
+  const id = await db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(accessException)
+      .values({
+        provider: values.provider,
+        externalAccountId,
+        memberId,
+        targetKind: values.targetKind,
+        targetId: values.targetId,
+        kind: values.kind,
+        reason: values.reason,
+        expiresAt:
+          values.expiresAt === undefined || values.expiresAt === ""
+            ? null
+            : exceptionExpiry(values.expiresAt),
+        createdByMemberId: permissions.memberId,
+      })
+      .returning({ id: accessException.id });
+    await recordAccessEvent(tx, {
       provider: values.provider,
-      externalAccountId,
-      memberId,
+      action: "exception.create",
       targetKind: values.targetKind,
       targetId: values.targetId,
-      kind: values.kind,
-      reason: values.reason,
-      expiresAt:
-        values.expiresAt === undefined || values.expiresAt === ""
-          ? null
-          : new Date(`${values.expiresAt}T23:59:59`),
-      createdByMemberId: permissions.memberId,
-    })
-    .returning({ id: accessException.id });
+      externalAccountId,
+      memberId,
+      subjectSnapshot: { memberName: null, account: null },
+      detail: `${values.kind}: ${values.reason}`,
+      triggeredByMemberId: permissions.memberId,
+    });
+    return created.id;
+  });
   revalidateAccessViews();
-  return { id: created.id };
+  return { id };
 }
 
 export async function deleteAccessException(exceptionId: string) {
-  await requireIntegrationsWrite();
-  await db.delete(accessException).where(eq(accessException.id, exceptionId));
+  const permissions = await requireIntegrationsWrite();
+  await db.transaction(async (tx) => {
+    const deleted = await tx
+      .delete(accessException)
+      .where(eq(accessException.id, accessIdSchema.parse(exceptionId)))
+      .returning();
+    for (const row of deleted) {
+      await recordAccessEvent(tx, {
+        provider: row.provider,
+        action: "exception.delete",
+        targetKind: row.targetKind,
+        targetId: row.targetId,
+        externalAccountId: row.externalAccountId,
+        memberId: row.memberId,
+        subjectSnapshot: { memberName: null, account: null },
+        detail: `${row.kind}: ${row.reason}`,
+        triggeredByMemberId: permissions.memberId,
+      });
+    }
+  });
   revalidateAccessViews();
 }
 
@@ -467,7 +550,9 @@ async function assertSubjectExists(
   }
 }
 
-async function parseRule(input: AccessRuleFormValues) {
+async function parseRule(
+  input: AccessRuleFormValues,
+): Promise<AccessRuleValues> {
   const values = accessRuleFormSchema.parse(input);
   const isStatusRule = values.subjectType === "member_status";
   const rule = {
@@ -480,81 +565,184 @@ async function parseRule(input: AccessRuleFormValues) {
     targetLabel: emptyToNull(values.targetLabel),
     accessLevel: emptyToNull(values.accessLevel),
   };
+  // The guild/org a rule points at must be the configured one.
+  if (rule.targetKind === ROOT_TARGET_KIND[rule.provider]) {
+    const root = getAccessProvider(rule.provider)?.getRootTarget() ?? null;
+    if (root === null) {
+      throw new Error("Ta integracja nie jest skonfigurowana.");
+    }
+    if (root.id !== rule.targetId) {
+      throw new Error(
+        "Reguła musi wskazywać serwer lub organizację skonfigurowaną w HRowniku.",
+      );
+    }
+  }
   await assertSubjectExists(rule.subjectType, rule.subjectId);
   return rule;
 }
 
-/** Rules may reference targets not scanned yet; the catalogue needs a row for delegation settings. */
-async function ensureTarget(rule: Awaited<ReturnType<typeof parseRule>>) {
-  await db
-    .insert(accessTarget)
-    .values({
-      provider: rule.provider,
-      kind: rule.targetKind,
-      externalId: rule.targetId,
-      label: rule.targetLabel ?? rule.targetId,
-    })
-    .onConflictDoNothing();
+/**
+ * Rule and delegation changes can affect anyone, so their previews compare
+ * every member. Without approvals the change only applies in HRownik.
+ */
+async function previewForEveryone(
+  mutate: AccessMutation<unknown>,
+  permissions: MemberPermissions,
+) {
+  return previewAccessChanges(mutate, { memberIds: "all", permissions });
 }
 
-export async function createAccessRule(input: AccessRuleFormValues) {
+async function commitForEveryone<T>(
+  mutate: AccessMutation<T>,
+  permissions: MemberPermissions,
+  approved: AccessApprovals,
+  origin: string,
+): Promise<CommitResult<T>> {
+  const committed = await commitWithAccessChanges(mutate, {
+    memberIds: "all",
+    permissions,
+    approved: accessApprovalsSchema.parse(approved),
+    origin,
+  });
+  revalidateAccessViews();
+  return committed;
+}
+
+export async function previewCreateAccessRule(input: AccessRuleFormValues) {
   const permissions = await requireIntegrationsWrite();
   const rule = await parseRule(input);
-  const [created] = await db
-    .insert(accessRule)
-    .values({ ...rule, createdByMemberId: permissions.memberId })
-    .returning({ id: accessRule.id });
-  await ensureTarget(rule);
-  revalidateAccessViews();
-  return { id: created.id };
+  return previewForEveryone(
+    async (tx) => insertAccessRule(tx, rule, permissions.memberId),
+    permissions,
+  );
+}
+
+export async function createAccessRule(
+  input: AccessRuleFormValues,
+  approved: AccessApprovals = {},
+) {
+  const permissions = await requireIntegrationsWrite();
+  const rule = await parseRule(input);
+  const { result: id, executions } = await commitForEveryone(
+    async (tx) => insertAccessRule(tx, rule, permissions.memberId),
+    permissions,
+    approved,
+    "rule.create",
+  );
+  return { id, executions };
+}
+
+export async function previewUpdateAccessRule(
+  ruleId: string,
+  input: AccessRuleFormValues,
+) {
+  const permissions = await requireIntegrationsWrite();
+  const id = accessIdSchema.parse(ruleId);
+  const rule = await parseRule(input);
+  return previewForEveryone(
+    async (tx) => updateAccessRuleRow(tx, id, rule, permissions.memberId),
+    permissions,
+  );
 }
 
 export async function updateAccessRule(
   ruleId: string,
   input: AccessRuleFormValues,
+  approved: AccessApprovals = {},
 ) {
-  await requireIntegrationsWrite();
+  const permissions = await requireIntegrationsWrite();
+  const id = accessIdSchema.parse(ruleId);
   const rule = await parseRule(input);
-  const updatedRows = await db
-    .update(accessRule)
-    .set(rule)
-    .where(eq(accessRule.id, ruleId))
-    .returning({ id: accessRule.id });
-  if (updatedRows.length === 0) {
-    throw new Error("Nie znaleziono reguły.");
-  }
-  await ensureTarget(rule);
-  revalidateAccessViews();
+  const { executions } = await commitForEveryone(
+    async (tx) => updateAccessRuleRow(tx, id, rule, permissions.memberId),
+    permissions,
+    approved,
+    "rule.update",
+  );
+  return { executions };
 }
 
-export async function deleteAccessRule(ruleId: string) {
-  await requireIntegrationsWrite();
-  await db.delete(accessRule).where(eq(accessRule.id, ruleId));
-  revalidateAccessViews();
+export async function previewDeleteAccessRule(ruleId: string) {
+  const permissions = await requireIntegrationsWrite();
+  const id = accessIdSchema.parse(ruleId);
+  return previewForEveryone(
+    async (tx) => deleteAccessRuleRow(tx, id, permissions.memberId),
+    permissions,
+  );
 }
 
-/** „Nie deleguj": keeps a target under the board even if all its rules point at one project. */
-export async function setTargetDelegation(targetId: string, disabled: boolean) {
-  await requireIntegrationsWrite();
-  const updatedRows = await db
-    .update(accessTarget)
-    .set({ delegationDisabled: disabled })
-    .where(eq(accessTarget.id, targetId))
-    .returning({ id: accessTarget.id });
-  if (updatedRows.length === 0) {
-    throw new Error("Nie znaleziono celu.");
-  }
-  revalidateAccessViews();
+export async function deleteAccessRule(
+  ruleId: string,
+  approved: AccessApprovals = {},
+) {
+  const permissions = await requireIntegrationsWrite();
+  const id = accessIdSchema.parse(ruleId);
+  const { executions } = await commitForEveryone(
+    async (tx) => deleteAccessRuleRow(tx, id, permissions.memberId),
+    permissions,
+    approved,
+    "rule.delete",
+  );
+  return { executions };
+}
+
+export async function previewTargetDelegation(
+  targetId: string,
+  disabled: boolean,
+) {
+  const permissions = await requireIntegrationsWrite();
+  const id = accessIdSchema.parse(targetId);
+  return previewForEveryone(
+    async (tx) =>
+      setTargetDelegationRow(tx, id, disabled, permissions.memberId),
+    permissions,
+  );
+}
+
+/** „Nie deleguj": keeps a target with the board even if all its rules point at one project. */
+export async function setTargetDelegation(
+  targetId: string,
+  disabled: boolean,
+  approved: AccessApprovals = {},
+) {
+  const permissions = await requireIntegrationsWrite();
+  const id = accessIdSchema.parse(targetId);
+  const { executions } = await commitForEveryone(
+    async (tx) =>
+      setTargetDelegationRow(tx, id, disabled, permissions.memberId),
+    permissions,
+    approved,
+    "target.delegation",
+  );
+  return { executions };
 }
 
 async function findOperation(operationId: string) {
   const operation = await db.query.accessOperation.findFirst({
-    where: eq(accessOperation.id, operationId),
+    where: eq(accessOperation.id, accessIdSchema.parse(operationId)),
   });
   if (operation === undefined) {
     throw new Error("Nie znaleziono operacji.");
   }
   return operation;
+}
+
+/**
+ * Authorizes against the operation as it would be planned now (delegation
+ * may have changed since it was approved), falling back to the stored one
+ * when it's no longer planned.
+ */
+async function canActOnOperation(
+  permissions: MemberPermissions,
+  operation: typeof accessOperation.$inferSelect,
+): Promise<boolean> {
+  const provider = getAccessProvider(operation.provider);
+  const current =
+    provider === null ? null : await findCurrentOperation(provider, operation);
+  return canApplyOperation(
+    permissions,
+    current ?? toPlannedOperation(operation),
+  );
 }
 
 /** Retries a failed operation now, if it is still needed. */
@@ -563,50 +751,51 @@ export async function retryOperation(
 ): Promise<ExecutedOperation | null> {
   const permissions = await requirePermissions();
   const operation = await findOperation(operationId);
-  if (!canApplyOperation(permissions, toPlannedOperation(operation))) {
+  if (!(await canActOnOperation(permissions, operation))) {
     throw new Error("Brak uprawnień do ponowienia tej operacji.");
   }
-  const resetRows = await db
+  const reset = await db
     .update(accessOperation)
     .set({ status: "pending", nextAttemptAt: null, updatedAt: new Date() })
     .where(
       and(
-        eq(accessOperation.id, operationId),
+        eq(accessOperation.id, operation.id),
         inArray(accessOperation.status, ["failed", "pending"]),
       ),
     )
     .returning({ id: accessOperation.id });
-  if (resetRows.length === 0) {
+  if (reset.length === 0) {
     throw new Error("Tej operacji nie można ponowić.");
   }
   const execution = await executeBatch(operation.batchId, {
-    operationIds: [operationId],
+    operationIds: [operation.id],
     recheck: true,
+    interactive: true,
     triggeredByMemberId: permissions.memberId,
   });
   revalidateAccessViews();
-  return execution.operations.find(({ id }) => id === operationId) ?? null;
+  return execution.operations.find(({ id }) => id === operation.id) ?? null;
 }
 
 export async function cancelOperation(operationId: string) {
   const permissions = await requirePermissions();
   const operation = await findOperation(operationId);
-  if (!canApplyOperation(permissions, toPlannedOperation(operation))) {
+  if (!(await canActOnOperation(permissions, operation))) {
     throw new Error("Brak uprawnień do anulowania tej operacji.");
   }
-  const cancelledRows = await db
+  const cancelled = await db
     .update(accessOperation)
     .set({ status: "cancelled", nextAttemptAt: null, updatedAt: new Date() })
     .where(
       and(
-        eq(accessOperation.id, operationId),
+        eq(accessOperation.id, operation.id),
         inArray(accessOperation.status, ["failed", "pending"]),
       ),
     )
     .returning({ id: accessOperation.id });
-  if (cancelledRows.length === 0) {
+  if (cancelled.length === 0) {
     throw new Error("Tej operacji nie można już anulować.");
   }
-  await refreshBatchStatus(operation.batchId);
+  await updateBatchStatus(operation.batchId);
   revalidateAccessViews();
 }

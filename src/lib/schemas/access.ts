@@ -1,9 +1,9 @@
 import * as z from "zod";
 
 import {
-  ACCESS_LEVELS,
+  ASSIGNABLE_LEVELS,
   TARGET_KIND_PROVIDER,
-  isValidLevel,
+  isAssignableLevel,
 } from "@/lib/access/catalog";
 import type {
   AccessExceptionKind,
@@ -53,6 +53,9 @@ export const accessOperationKindOptions = [
   "set_target_permission",
 ] as const satisfies readonly OperationKind[];
 
+/** Ids passed to actions (rows, members, targets). */
+export const accessIdSchema = z.string().trim().min(1).max(200);
+
 const optionalTextSchema = z.string().trim().optional().or(z.literal(""));
 
 export const accessRuleFormSchema = z
@@ -93,12 +96,12 @@ export const accessRuleFormSchema = z
       value.accessLevel === undefined || value.accessLevel === ""
         ? null
         : value.accessLevel;
-    if (!isValidLevel(value.targetKind, level)) {
+    if (!isAssignableLevel(value.targetKind, level)) {
       context.addIssue({
         code: "custom",
         path: ["accessLevel"],
         message:
-          ACCESS_LEVELS[value.targetKind] === undefined
+          ASSIGNABLE_LEVELS[value.targetKind] === undefined
             ? "Ten cel nie ma poziomów dostępu"
             : "Wybierz poziom dostępu",
       });
@@ -158,6 +161,7 @@ export const operationIdentitySchema = z.object({
   targetId: z.string().trim().min(1),
   accountId: z.string().trim().min(1).nullable(),
   memberId: z.string().trim().min(1).nullable(),
+  level: z.string().trim().min(1).nullable().default(null),
   /** For target-to-target operations, e.g. the team getting repo access. */
   grantee: z
     .object({
@@ -181,3 +185,20 @@ export const accessApprovalsSchema = z.partialRecord(
   z.enum(accessProviderOptions),
   z.object({ apply: z.boolean(), fingerprint: z.string().trim().min(1) }),
 );
+
+/** Linking an account that isn't in the inventory yet (typed by the board). */
+export const newExternalAccountSchema = z.object({
+  provider: z.enum(accessProviderOptions),
+  externalId: z.string().trim().min(1).max(200),
+  handle: z.string().trim().max(200).nullable(),
+  displayName: z.string().trim().max(200).nullable(),
+});
+
+export type NewExternalAccount = z.infer<typeof newExternalAccountSchema>;
+
+export const accountLinkInputSchema = z.union([
+  z.object({ accountId: accessIdSchema }),
+  z.object({ newAccount: newExternalAccountSchema }),
+]);
+
+export type AccountLinkInput = z.infer<typeof accountLinkInputSchema>;

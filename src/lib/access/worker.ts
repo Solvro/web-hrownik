@@ -56,8 +56,12 @@ export async function runAccessWorker(
 
   const summary: WorkerSummary = { batches: 0, operations: {} };
   for (const { batchId } of due) {
-    // `try`: a batch locked by a request is being handled already.
-    const result = await executeBatch(batchId, { recheck: true, lock: "try" });
+    // No waiting: a locked platform is busy with a scan or a request.
+    const result = await executeBatch(batchId, {
+      recheck: true,
+      interactive: false,
+      waitMs: 0,
+    });
     summary.batches += 1;
     for (const operation of result.operations) {
       summary.operations[operation.status] =

@@ -35,7 +35,8 @@ export type DelegationStatus =
 /**
  * A target is delegated to project P when every rule for it points at P or
  * one of P's teams, the board hasn't disabled delegation, and holding it
- * doesn't grant administrative powers on the platform (per the last scan).
+ * doesn't grant administrative powers on the platform (per the last scan,
+ * so a target never scanned isn't delegated).
  * Guild/org membership is never delegated.
  */
 export function explainDelegation(
@@ -72,7 +73,8 @@ export function explainDelegation(
   const state = input.targets.find(
     (candidate) => targetKey(candidate.target) === key,
   );
-  if (state === undefined) {
+  // Without a scan there's no telling what holding the target allows.
+  if (state?.seenAt == null) {
     return { delegated: false, reason: "unknown_target" };
   }
   if (state.delegationDisabled) {

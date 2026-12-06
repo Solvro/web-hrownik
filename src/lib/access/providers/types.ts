@@ -1,3 +1,4 @@
+import type { Transaction } from "@/db";
 import type { MemberStatus } from "@/lib/schemas/members";
 
 import type {
@@ -28,6 +29,18 @@ export interface ProviderCapabilities {
    * (Discord). Otherwise granting them also invites (GitHub teams).
    */
   addRequiresMembership: boolean;
+  /**
+   * Scans see pending invitations (GitHub). When they don't (Discord invite
+   * links), invitations recorded by operations are kept in the snapshot
+   * until the scan sees the account join or the invitation expires.
+   */
+  scanObservesInvites: boolean;
+  /**
+   * An invite creates a link someone has to hand over (Discord). Such
+   * operations only run while the operator waits for the result, never in
+   * the background worker.
+   */
+  inviteProducesLink: boolean;
 }
 
 export interface ProviderHealthCheck {
@@ -87,6 +100,8 @@ export interface ScanResult {
   /** Every target of the kinds the provider scans; others are left alone. */
   targets: ScannedTarget[];
   stats: Record<string, number>;
+  /** Provider-specific data, stored by `AccessProvider.persistScan`. */
+  extra?: unknown;
 }
 
 export type ScanScope =
@@ -99,6 +114,11 @@ export interface ExecutableOperation extends PlannedOperation {
   /** access_operation.id — usable as an idempotency key. */
   id: string;
   attempt: number;
+  /**
+   * What the snapshot says the account holds on the target right now, e.g.
+   * the GitHub invitation id (`externalRef`) needed to cancel it.
+   */
+  actual: MembershipFact | null;
 }
 
 export interface ExecutionContext {
@@ -119,6 +139,11 @@ export type OperationResult =
       detail?: string;
       /** Defaults: invite → invited, add/set_level → member at `level`. */
       membership?: MembershipUpdate;
+      /**
+       * Side effects on other targets of the same account, e.g. the pending
+       * org invitation a GitHub team grant creates. `null` = removed.
+       */
+      memberships?: { target: TargetRef; update: MembershipUpdate | null }[];
       /**
        * Single-use invite link (Discord). Returned to the operator once and
        * never stored or written to the audit log.
@@ -190,6 +215,19 @@ export interface AccessProvider {
    * role with Manage Roles), which rules out delegating it to a project.
    */
   targetHasElevatedPermissions?: (target: TargetState) => boolean;
+  /**
+   * Stores `ScanResult.extra` (e.g. GitHub team → repo permissions) inside
+   * the transaction that publishes the snapshot.
+   */
+  persistScan?: (tx: Transaction, result: ScanResult) => Promise<void>;
+  /**
+   * Whether a retried operation of a kind the core doesn't plan (e.g.
+   * `set_target_permission`) is still needed. Defaults to yes.
+   */
+  isOperationStillNeeded?: (
+    operation: PlannedOperation,
+    context: ProviderDiscrepancyContext,
+  ) => Promise<boolean>;
   /** Provider-specific discrepancies (e.g. GitHub repo permissions), from the database only. */
   listDiscrepancies?: (
     context: ProviderDiscrepancyContext,

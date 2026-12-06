@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, exists, or } from "drizzle-orm";
 
 import type { DatabaseExecutor } from "@/db";
 import {
@@ -8,7 +8,9 @@ import {
   externalAccount,
   externalMembership,
 } from "@/db/schema/access";
-import { team } from "@/db/schema/projects";
+import { project, team } from "@/db/schema/projects";
+import { roleDefinition } from "@/db/schema/roles";
+import { section } from "@/db/schema/sections";
 
 import { computeDelegations } from "./authorization";
 import { targetKey } from "./catalog";
@@ -18,15 +20,47 @@ import type {
   AccessExceptionState,
   AccessProviderKey,
   AccessRuleInput,
+  AccessSubjectType,
   AccountState,
   MembershipFact,
   TargetState,
 } from "./types";
 
+/**
+ * Every rule whose subject still exists. A rule's subject isn't a foreign
+ * key (it points at a different table per subject type), so rules left
+ * behind by a deleted section/role/team/project are ignored here and
+ * removed with {@link deleteRulesForSubject}.
+ */
 export async function loadAccessRules(
   executor: DatabaseExecutor,
 ): Promise<AccessRuleInput[]> {
-  const rows = await executor.select().from(accessRule);
+  const subjectExists = (
+    subjectType: AccessSubjectType,
+    table:
+      typeof section | typeof roleDefinition | typeof team | typeof project,
+  ) =>
+    and(
+      eq(accessRule.subjectType, subjectType),
+      exists(
+        executor
+          .select({ id: table.id })
+          .from(table)
+          .where(eq(table.id, accessRule.subjectId)),
+      ),
+    );
+  const rows = await executor
+    .select()
+    .from(accessRule)
+    .where(
+      or(
+        eq(accessRule.subjectType, "member_status"),
+        subjectExists("section", section),
+        subjectExists("role_definition", roleDefinition),
+        subjectExists("team", team),
+        subjectExists("project", project),
+      ),
+    );
   return rows.map((row) => ({
     id: row.id,
     provider: row.provider,
@@ -37,6 +71,22 @@ export async function loadAccessRules(
     targetLabel: row.targetLabel,
     level: row.accessLevel,
   }));
+}
+
+/** For mutations deleting a section, role, team or project. */
+export async function deleteRulesForSubject(
+  executor: DatabaseExecutor,
+  subjectType: Exclude<AccessSubjectType, "member_status">,
+  subjectId: string,
+): Promise<void> {
+  await executor
+    .delete(accessRule)
+    .where(
+      and(
+        eq(accessRule.subjectType, subjectType),
+        eq(accessRule.subjectId, subjectId),
+      ),
+    );
 }
 
 export async function loadTeamProjects(
@@ -100,6 +150,7 @@ export async function loadProviderSnapshot(
       },
       state: row.state,
       level: row.accessLevel,
+      externalRef: row.externalRef,
       expiresAt: row.expiresAt,
       detail: row.detail,
     })),
@@ -126,6 +177,7 @@ export async function loadProviderSnapshot(
       manageable: row.manageable,
       delegationDisabled: row.delegationDisabled,
       deletedAt: row.deletedAt,
+      seenAt: row.seenAt,
     })),
   };
 }

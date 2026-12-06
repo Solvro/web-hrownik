@@ -1,4 +1,6 @@
 import { db } from "@/db";
+import type { MemberPermissions } from "@/lib/permissions";
+import { can, canManageProject } from "@/lib/permissions";
 
 import { isRootTarget, targetKey } from "./catalog";
 import { computeExpectedAccessForMembers } from "./expected";
@@ -10,9 +12,11 @@ import {
   computeFindings,
   isProtected,
   planUnknownAccountRemoval,
+  requirementFor,
   toAccountSnapshot,
 } from "./plan";
 import { getAccessProvider, listAccessProviders } from "./providers/registry";
+import type { AccessProvider } from "./providers/types";
 import { loadPlanContext } from "./state";
 import type {
   AccessProviderKey,
@@ -79,7 +83,10 @@ function fromFinding(context: PlanContext, finding: Finding): Discrepancy {
             expiresAt: finding.actual.expiresAt,
             detail: finding.actual.detail,
           },
-    operations: finding.operation === null ? [] : [finding.operation],
+    operations:
+      finding.operation === null
+        ? finding.alternatives
+        : [finding.operation, ...finding.alternatives],
     delegatedProjectId:
       context.delegations.get(targetKey(finding.target)) ?? null,
     candidates: [],
@@ -218,8 +225,40 @@ export interface DiscrepancyFilters {
 }
 
 /**
+ * Provider-specific discrepancies, with approval requirements recomputed by
+ * the core so a provider can't widen who may apply its operations.
+ */
+export async function loadProviderDiscrepancies(
+  provider: AccessProvider,
+  context: PlanContext,
+  rules: readonly AccessRuleInput[],
+): Promise<Discrepancy[]> {
+  if (provider.listDiscrepancies === undefined) {
+    return [];
+  }
+  const discrepancies = await provider.listDiscrepancies({
+    rules: rules.filter((rule) => rule.provider === provider.key),
+    targets: context.targets,
+    accounts: context.accounts,
+    memberships: context.memberships,
+    exceptions: context.exceptions,
+    now: context.now,
+  });
+  return discrepancies.map((discrepancy) => ({
+    ...discrepancy,
+    operations: discrepancy.operations.map((operation) => ({
+      ...operation,
+      requires: requirementFor(context, operation),
+    })),
+  }));
+}
+
+/**
  * Discrepancies of every configured platform, computed from the database
  * only (rules, member data and the last scan), so it's cheap to call.
+ *
+ * Unfiltered by permissions — internal. Views use
+ * {@link getVisibleDiscrepancies}.
  */
 export async function getDiscrepancies(
   filters: DiscrepancyFilters = {},
@@ -248,6 +287,11 @@ export async function getDiscrepancies(
   const results: Discrepancy[] = [];
   for (const provider of configured) {
     const { context, rules } = await loadPlanContext(db, provider);
+    const providerDiscrepancies = await loadProviderDiscrepancies(
+      provider,
+      context,
+      rules,
+    );
     results.push(
       ...computeDiscrepancies({
         context,
@@ -257,19 +301,8 @@ export async function getDiscrepancies(
         members,
         includeUnknownAccounts,
       }),
+      ...providerDiscrepancies,
     );
-    if (provider.listDiscrepancies !== undefined) {
-      results.push(
-        ...(await provider.listDiscrepancies({
-          rules: rules.filter((rule) => rule.provider === provider.key),
-          targets: context.targets,
-          accounts: context.accounts,
-          memberships: context.memberships,
-          exceptions: context.exceptions,
-          now: context.now,
-        })),
-      );
-    }
   }
 
   return results.filter(
@@ -289,5 +322,26 @@ async function loadAccountHints(): Promise<Map<string, MatchHint[]>> {
     rows
       .filter((row) => row.memberId === null)
       .map((row) => [row.id, row.matchHints]),
+  );
+}
+
+/**
+ * What the actor may see: `integrations:read` sees everything (including
+ * unknown accounts); a project leader sees targets delegated to their
+ * projects; every member sees their own discrepancies.
+ */
+export async function getVisibleDiscrepancies(
+  permissions: MemberPermissions,
+  filters: DiscrepancyFilters = {},
+): Promise<Discrepancy[]> {
+  const discrepancies = await getDiscrepancies(filters);
+  if (can(permissions, "integrations", "read")) {
+    return discrepancies;
+  }
+  return discrepancies.filter(
+    (discrepancy) =>
+      discrepancy.memberId === permissions.memberId ||
+      (discrepancy.delegatedProjectId !== null &&
+        canManageProject(permissions, discrepancy.delegatedProjectId)),
   );
 }

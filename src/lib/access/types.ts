@@ -94,6 +94,7 @@ export interface MembershipFact {
   target: TargetRef;
   state: MembershipState;
   level: string | null;
+  externalRef: string | null;
   expiresAt: Date | null;
   detail: string | null;
 }
@@ -119,6 +120,8 @@ export interface TargetState {
   manageable: boolean;
   delegationDisabled: boolean;
   deletedAt: Date | null;
+  /** Null until a scan has seen the target (e.g. created with a rule). */
+  seenAt: Date | null;
 }
 
 /** Identifies an account in operations and audit even after it is deleted. */
@@ -172,6 +175,8 @@ export interface OperationPayload {
   reasons: string[];
   /** Kept for the history after the member is deleted. */
   memberName: string | null;
+  /** Produces an invite link, so it must not run in the background. */
+  interactive: boolean;
 }
 
 /** Who an audit entry is about, readable after the member is deleted. */

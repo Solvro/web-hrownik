@@ -1,6 +1,21 @@
-import { and, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  not,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 
-import type { Transaction } from "@/db";
+import type { DatabaseExecutor, Transaction } from "@/db";
 import { db } from "@/db";
 import {
   accessEvent,
@@ -12,7 +27,13 @@ import {
 
 import { withProviderLock } from "./locks";
 import { findAuthoritativeMatch, loadMatchableMembers } from "./match";
-import type { AccessProvider, ScanResult, ScanScope } from "./providers/types";
+import type {
+  AccessProvider,
+  ScanResult,
+  ScanScope,
+  ScannedAccount,
+} from "./providers/types";
+import type { AccessProviderKey } from "./types";
 
 export interface ScanOutcome {
   scanId: string;
@@ -87,20 +108,21 @@ async function upsertTargets(
   }
 }
 
-async function upsertAccounts(
-  tx: Transaction,
-  provider: AccessProvider,
-  result: ScanResult,
+/** Inserts or refreshes inventory accounts; returns external id → row id. */
+export async function upsertAccounts(
+  executor: DatabaseExecutor,
+  provider: AccessProviderKey,
+  accounts: readonly ScannedAccount[],
   now: Date,
 ): Promise<Map<string, string>> {
-  if (result.accounts.length === 0) {
+  if (accounts.length === 0) {
     return new Map();
   }
-  const rows = await tx
+  const rows = await executor
     .insert(externalAccount)
     .values(
-      result.accounts.map((account) => ({
-        provider: provider.key,
+      accounts.map((account) => ({
+        provider,
         externalId: account.externalId,
         handle: account.handle,
         displayName: account.displayName,
@@ -210,18 +232,49 @@ async function linkAuthoritativeMatches(
   return linked;
 }
 
+/**
+ * Rows the scan must not overwrite: written by operations or webhooks after
+ * the scan started reading, and — on platforms whose scans can't see
+ * invitations — unexpired invitations recorded by operations.
+ */
+function keptBeyondScan(
+  provider: AccessProvider,
+  scanStartedAt: Date,
+  now: Date,
+): SQL {
+  const newer = gt(externalMembership.seenAt, scanStartedAt);
+  const invisibleInvite = and(
+    eq(externalMembership.state, "invited"),
+    or(
+      isNull(externalMembership.expiresAt),
+      gt(externalMembership.expiresAt, now),
+    ),
+  );
+  const kept = provider.capabilities.scanObservesInvites
+    ? newer
+    : sql`(${newer} OR ${invisibleInvite})`;
+  return sql`(${ne(externalMembership.seenVia, "scan")} AND ${kept})`;
+}
+
+/**
+ * Replaces the scanned part of the snapshot. Kept rows (see
+ * {@link keptBeyondScan}) survive until the scan reports the account as a
+ * member of that target, or they expire.
+ */
 async function replaceMemberships(
   tx: Transaction,
   provider: AccessProvider,
   result: ScanResult,
   scope: ScanScope,
   accountIds: ReadonlyMap<string, string>,
+  scanStartedAt: Date,
   now: Date,
 ) {
+  const kept = keptBeyondScan(provider, scanStartedAt, now);
   if (scope.kind === "full") {
     await tx
       .delete(externalMembership)
-      .where(eq(externalMembership.provider, provider.key));
+      .where(and(eq(externalMembership.provider, provider.key), not(kept)));
   } else if (scope.externalIds.length > 0) {
     const scoped = await tx
       .select({ id: externalAccount.id })
@@ -234,9 +287,12 @@ async function replaceMemberships(
       );
     if (scoped.length > 0) {
       await tx.delete(externalMembership).where(
-        inArray(
-          externalMembership.externalAccountId,
-          scoped.map(({ id }) => id),
+        and(
+          inArray(
+            externalMembership.externalAccountId,
+            scoped.map(({ id }) => id),
+          ),
+          not(kept),
         ),
       );
     }
@@ -263,37 +319,85 @@ async function replaceMemberships(
         ];
   });
   if (rows.length > 0) {
-    await tx.insert(externalMembership).values(rows).onConflictDoNothing();
+    await tx
+      .insert(externalMembership)
+      .values(rows)
+      .onConflictDoUpdate({
+        target: [
+          externalMembership.externalAccountId,
+          externalMembership.targetKind,
+          externalMembership.targetId,
+        ],
+        set: {
+          state: sql`excluded.state`,
+          accessLevel: sql`excluded.access_level`,
+          externalRef: sql`excluded.external_ref`,
+          expiresAt: sql`excluded.expires_at`,
+          detail: sql`excluded.detail`,
+          seenVia: sql`excluded.seen_via`,
+          seenAt: sql`excluded.seen_at`,
+        },
+        // A kept row wins unless the scan sees the account as a member.
+        setWhere: sql`excluded.state = 'member' OR ${lte(externalMembership.seenAt, scanStartedAt)}`,
+      });
   }
   return rows.length;
 }
 
+/** Scans still `running` after this long were interrupted (crash, timeout). */
+const STALE_SCAN_MS = 30 * 60_000;
+
+async function failInterruptedScans(provider: AccessProvider) {
+  await db
+    .update(accessScan)
+    .set({
+      status: "failed",
+      finishedAt: new Date(),
+      error: "Skan został przerwany.",
+    })
+    .where(
+      and(
+        eq(accessScan.provider, provider.key),
+        eq(accessScan.status, "running"),
+        lt(accessScan.startedAt, new Date(Date.now() - STALE_SCAN_MS)),
+      ),
+    );
+}
+
+export type ScanTarget =
+  | { memberId?: undefined; accountExternalIds?: undefined }
+  | { memberId: string; accountExternalIds?: undefined }
+  | { memberId?: undefined; accountExternalIds: string[] };
+
 /**
  * Refreshes the stored state of one platform. The provider reads
- * everything first; only a complete result replaces the previous snapshot,
- * in one transaction, so a failed scan leaves the last good one in place
- * (and records the error on the `access_scan` row). Never changes anything
- * on the platform.
+ * everything first, outside any transaction; only a complete result
+ * replaces the previous snapshot, in one short transaction, so a failed
+ * scan leaves the last good one in place (and records the error on the
+ * `access_scan` row). Never changes anything on the platform.
  */
 export async function runAccessScan(
   provider: AccessProvider,
-  options: { memberId?: string; triggeredByMemberId?: string | null } = {},
+  options: ScanTarget & { triggeredByMemberId?: string | null } = {},
 ): Promise<ScanOutcome> {
+  await failInterruptedScans(provider);
+  const isFull =
+    options.memberId === undefined && options.accountExternalIds === undefined;
   const [scanRow] = await db
     .insert(accessScan)
     .values({
       provider: provider.key,
-      kind: options.memberId === undefined ? "full" : "member",
+      kind: isFull ? "full" : "member",
       memberId: options.memberId ?? null,
       triggeredByMemberId: options.triggeredByMemberId ?? null,
     })
-    .returning({ id: accessScan.id });
+    .returning({ id: accessScan.id, startedAt: accessScan.startedAt });
 
   const finish = async (outcome: Omit<ScanOutcome, "scanId">) => {
     await db
       .update(accessScan)
       .set({
-        status: outcome.status === "succeeded" ? "succeeded" : "failed",
+        status: outcome.status,
         finishedAt: new Date(),
         error: outcome.error,
         stats: outcome.stats,
@@ -311,18 +415,22 @@ export async function runAccessScan(
   }
 
   try {
-    const locked = await withProviderLock(
-      provider.key,
-      { kind: "try" },
-      async (tx) => {
-        const scope = await resolveScope(tx, provider, options.memberId);
-        if (scope.kind === "accounts" && scope.externalIds.length === 0) {
-          return { accounts: 0, memberships: 0, targets: 0, linked: 0 };
-        }
-        const result = await provider.scan(scope);
+    const locked = await withProviderLock(provider.key, 0, async () => {
+      const scope = await resolveScope(provider, options);
+      if (scope.kind === "accounts" && scope.externalIds.length === 0) {
+        return { accounts: 0, memberships: 0, targets: 0, linked: 0 };
+      }
+      const scanStartedAt = new Date();
+      const result = await provider.scan(scope);
+      return db.transaction(async (tx) => {
         const now = new Date();
         await upsertTargets(tx, provider, result, scope, now);
-        const accountIds = await upsertAccounts(tx, provider, result, now);
+        const accountIds = await upsertAccounts(
+          tx,
+          provider.key,
+          result.accounts,
+          now,
+        );
         const linked = await linkAuthoritativeMatches(tx, provider, [
           ...accountIds.values(),
         ]);
@@ -332,8 +440,10 @@ export async function runAccessScan(
           result,
           scope,
           accountIds,
+          scanStartedAt,
           now,
         );
+        await provider.persistScan?.(tx, result);
         return {
           ...result.stats,
           accounts: accountIds.size,
@@ -341,8 +451,8 @@ export async function runAccessScan(
           targets: result.targets.length,
           linked,
         };
-      },
-    );
+      });
+    });
     if (!locked.acquired) {
       return await finish({
         status: "skipped",
@@ -361,21 +471,43 @@ export async function runAccessScan(
   }
 }
 
+/** The last scan that published a snapshot, e.g. for „stan z 12 min temu". */
+export async function getLastSuccessfulScan(
+  provider: AccessProviderKey,
+  kind: "full" | "member" = "full",
+) {
+  const rows = await db
+    .select()
+    .from(accessScan)
+    .where(
+      and(
+        eq(accessScan.provider, provider),
+        eq(accessScan.kind, kind),
+        eq(accessScan.status, "succeeded"),
+      ),
+    )
+    .orderBy(desc(accessScan.finishedAt))
+    .limit(1);
+  return rows.at(0) ?? null;
+}
+
 async function resolveScope(
-  tx: Transaction,
   provider: AccessProvider,
-  memberId: string | undefined,
+  target: ScanTarget,
 ): Promise<ScanScope> {
-  if (memberId === undefined) {
+  if (target.accountExternalIds !== undefined) {
+    return { kind: "accounts", externalIds: target.accountExternalIds };
+  }
+  if (target.memberId === undefined) {
     return { kind: "full" };
   }
-  const accounts = await tx
+  const accounts = await db
     .select({ externalId: externalAccount.externalId })
     .from(externalAccount)
     .where(
       and(
         eq(externalAccount.provider, provider.key),
-        eq(externalAccount.memberId, memberId),
+        eq(externalAccount.memberId, target.memberId),
       ),
     );
   return {

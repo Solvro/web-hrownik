@@ -5,28 +5,34 @@ import {
   accessEvent,
   accessOperation,
   accessOperationBatch,
-  externalMembership,
 } from "@/db/schema/access";
 
-import { isRootTarget, operationKey, targetKey } from "./catalog";
+import { isRootTarget, keyOfOperation, targetKey } from "./catalog";
 import { computeExpectedAccessForMembers } from "./expected";
 import { loadMemberFacts } from "./facts";
 import { withProviderLock } from "./locks";
+import type { PlanContext } from "./plan";
 import {
+  buildOperation,
+  computeFindings,
   isExecutable,
   isProtected,
-  planOperations,
   planUnknownAccountRemoval,
+  toAccountSnapshot,
 } from "./plan";
 import { getAccessProvider } from "./providers/registry";
 import type {
   AccessProvider,
   ExecutableOperation,
+  MembershipUpdate,
   OperationResult,
 } from "./providers/types";
+import { runAccessScan } from "./scan";
+import { removeAllMemberships, setMembership } from "./snapshot";
 import { loadPlanContext } from "./state";
 import type {
   AccessProviderKey,
+  AccessRuleInput,
   AccountSnapshot,
   OperationStatus,
   PlannedOperation,
@@ -36,8 +42,11 @@ import type {
 
 /** Attempts before a retryable failure is reported as failed for good. */
 export const MAX_OPERATION_ATTEMPTS = 5;
-const LOCK_WAIT_MS = 30_000;
+/** How long a request waits for a scan or another batch before queueing. */
+const INLINE_LOCK_WAIT_MS = 5000;
 const NOT_NEEDED_MESSAGE = "Operacja nie jest już potrzebna.";
+export const INVITE_LINK_EXPIRED_MESSAGE =
+  "Link zaproszenia trzeba wygenerować ponownie.";
 
 export interface ExecutedOperation {
   id: string;
@@ -54,10 +63,34 @@ export interface ExecutedOperation {
 export interface BatchExecutionResult {
   batchId: string;
   provider: AccessProviderKey | null;
+  /**
+   * The platform was busy (scan or another batch): pending operations were
+   * left for the worker.
+   */
+  queued: boolean;
   operations: ExecutedOperation[];
 }
 
+export interface ExecuteBatchOptions {
+  operationIds?: readonly string[];
+  /** Re-validate each operation first (always done for retries). */
+  recheck?: boolean;
+  triggeredByMemberId?: string | null;
+  /**
+   * Someone waits for the result, so operations producing invite links may
+   * run. The worker runs non-interactively.
+   */
+  interactive?: boolean;
+  /** How long to wait for the provider lock. */
+  waitMs?: number;
+}
+
 type OperationRow = typeof accessOperation.$inferSelect;
+
+interface PlanState {
+  context: PlanContext;
+  rules: AccessRuleInput[];
+}
 
 function isRequirement(value: string): value is Requirement {
   return value === "board" || value.startsWith("project:");
@@ -88,59 +121,111 @@ function errorMessage(error: unknown): string {
 }
 
 /**
- * Whether a retried operation is still needed: the expected and actual
- * state are recomputed for the member (or, for an unlinked account, its
- * approved removal is checked again).
+ * The operation as it would be planned now, or null when it's no longer
+ * needed. Uses the account's current link: an account unlinked since
+ * (swap, deleted member) is checked as an unlinked account, one linked to
+ * someone else against that member's expected access.
+ */
+export async function findCurrentOperation(
+  provider: AccessProvider,
+  row: OperationRow,
+  state?: PlanState,
+): Promise<PlannedOperation | null> {
+  const planned = toPlannedOperation(row);
+  const { context, rules } = state ?? (await loadPlanContext(db, provider));
+
+  if (planned.kind === "set_target_permission") {
+    const needed =
+      (await provider.isOperationStillNeeded?.(planned, {
+        rules: rules.filter((rule) => rule.provider === provider.key),
+        targets: context.targets,
+        accounts: context.accounts,
+        memberships: context.memberships,
+        exceptions: context.exceptions,
+        now: context.now,
+      })) ?? true;
+    return needed ? buildOperation(context, planned) : null;
+  }
+
+  const account =
+    row.externalAccountId === null
+      ? null
+      : context.accounts.find(({ id }) => id === row.externalAccountId);
+  if (account === undefined) {
+    return null;
+  }
+  const ownerId = account === null ? planned.memberId : account.memberId;
+
+  if (account !== null && ownerId === null) {
+    if (isRootTarget(planned.target)) {
+      const removal = planUnknownAccountRemoval(context, account);
+      return removal?.kind === planned.kind ? removal : null;
+    }
+    const holds = context.memberships.some(
+      (fact) =>
+        fact.accountId === account.id &&
+        targetKey(fact.target) === targetKey(planned.target),
+    );
+    return planned.kind === "remove" &&
+      holds &&
+      !isProtected(context, null, account, planned.target)
+      ? buildOperation(context, {
+          ...planned,
+          account: toAccountSnapshot(account),
+          memberId: null,
+        })
+      : null;
+  }
+  if (ownerId === null) {
+    return null;
+  }
+
+  const facts = await loadMemberFacts(db, [ownerId]);
+  const findings = computeFindings({
+    ...context,
+    scope: "full",
+    memberIds: [ownerId],
+    before: [],
+    after: computeExpectedAccessForMembers(facts, rules),
+  });
+  const key = keyOfOperation({ ...planned, memberId: ownerId });
+  return (
+    findings
+      .flatMap(({ operation, alternatives }) =>
+        operation === null ? alternatives : [operation, ...alternatives],
+      )
+      .find((operation) => keyOfOperation(operation) === key) ?? null
+  );
+}
+
+/**
+ * Whether a retried operation should still run: still planned, still
+ * executable, and still approvable by the same people.
  */
 export async function isOperationStillJustified(
   provider: AccessProvider,
   row: OperationRow,
+  state?: PlanState,
 ): Promise<boolean> {
-  const planned = toPlannedOperation(row);
-  const { context, rules } = await loadPlanContext(db, provider);
-  const account =
-    row.externalAccountId === null
-      ? null
-      : (context.accounts.find(({ id }) => id === row.externalAccountId) ??
-        null);
-  if (row.externalAccountId !== null && account === null) {
-    return false;
-  }
-
-  const memberId = planned.memberId ?? account?.memberId ?? null;
-  if (memberId === null) {
-    if (account === null) {
-      return false;
-    }
-    // Approved cleanup of an account whose member was deleted.
-    if (isRootTarget(planned.target)) {
-      return planUnknownAccountRemoval(context, account)?.kind === planned.kind;
-    }
-    return (
-      !isProtected(context, null, account, planned.target) &&
-      context.memberships.some(
-        (fact) =>
-          fact.accountId === account.id &&
-          targetKey(fact.target) === targetKey(planned.target),
-      )
-    );
-  }
-
-  const facts = await loadMemberFacts(db, [memberId]);
-  const operations = planOperations({
-    ...context,
-    scope: "full",
-    memberIds: [memberId],
-    before: [],
-    after: computeExpectedAccessForMembers(facts, rules),
-  });
-  const key = operationKey({ ...planned, memberId });
-  return operations.some(
-    (operation) =>
-      operationKey(operation) === key &&
-      operation.level === planned.level &&
-      isExecutable(operation),
+  const current = await findCurrentOperation(provider, row, state);
+  return (
+    current !== null &&
+    isExecutable(current) &&
+    current.requires === row.requires
   );
+}
+
+function membershipValues(
+  update: MembershipUpdate,
+  defaults: { state: "member" | "invited"; level: string | null },
+) {
+  return {
+    state: update.state ?? defaults.state,
+    level: update.level === undefined ? defaults.level : update.level,
+    externalRef: update.externalRef ?? null,
+    expiresAt: update.expiresAt ?? null,
+    detail: null,
+  };
 }
 
 async function recordMembership(
@@ -151,64 +236,53 @@ async function recordMembership(
     return;
   }
   const accountId = row.externalAccountId;
-  const sameTarget = and(
-    eq(externalMembership.externalAccountId, accountId),
-    eq(externalMembership.targetKind, row.targetKind),
-    eq(externalMembership.targetId, row.targetId),
-  );
+  const target = toPlannedOperation(row).target;
 
   if (row.kind === "remove_from_platform") {
-    await db
-      .delete(externalMembership)
-      .where(
-        and(
-          eq(externalMembership.externalAccountId, accountId),
-          eq(externalMembership.provider, row.provider),
-        ),
-      );
+    await removeAllMemberships(db, accountId, row.provider);
   } else if (row.kind === "cancel_invite" || row.kind === "remove") {
-    await db.delete(externalMembership).where(sameTarget);
+    await setMembership(db, {
+      accountId,
+      target,
+      values: null,
+      seenVia: "operation",
+    });
   } else if (row.kind !== "set_target_permission") {
     // Target-to-target grants live in provider-specific snapshot tables;
     // everything else leaves the account holding the target.
-    const values = {
-      state:
-        outcome.membership?.state ??
-        (row.kind === "invite" ? "invited" : "member"),
-      accessLevel:
-        outcome.membership?.level === undefined
-          ? row.accessLevel
-          : outcome.membership.level,
-      externalRef: outcome.membership?.externalRef ?? null,
-      expiresAt: outcome.membership?.expiresAt ?? null,
-      detail: null,
-      seenVia: "operation" as const,
-      seenAt: new Date(),
-    };
-    await db
-      .insert(externalMembership)
-      .values({
-        ...values,
-        externalAccountId: accountId,
-        provider: row.provider,
-        targetKind: row.targetKind,
-        targetId: row.targetId,
-      })
-      .onConflictDoUpdate({
-        target: [
-          externalMembership.externalAccountId,
-          externalMembership.targetKind,
-          externalMembership.targetId,
-        ],
-        set: values,
-      });
+    await setMembership(db, {
+      accountId,
+      target,
+      values: membershipValues(outcome.membership ?? {}, {
+        state: row.kind === "invite" ? "invited" : "member",
+        level: row.accessLevel,
+      }),
+      seenVia: "operation",
+    });
+  }
+
+  for (const { target: other, update } of outcome.memberships ?? []) {
+    await setMembership(db, {
+      accountId,
+      target: other,
+      values:
+        update === null
+          ? null
+          : membershipValues(update, { state: "member", level: null }),
+      seenVia: "operation",
+    });
   }
 }
 
 async function runOperation(
   provider: AccessProvider,
   row: OperationRow,
-  options: { recheck: boolean; triggeredByMemberId: string | null },
+  options: {
+    recheck: boolean;
+    interactive: boolean;
+    triggeredByMemberId: string | null;
+    planState: () => Promise<PlanState>;
+  },
 ): Promise<ExecutedOperation> {
   const planned = toPlannedOperation(row);
   const result = (
@@ -225,6 +299,24 @@ async function runOperation(
     error,
     inviteUrl,
   });
+  const settle = async (
+    values: Partial<typeof accessOperation.$inferInsert>,
+  ) => {
+    await db
+      .update(accessOperation)
+      .set({ ...values, updatedAt: new Date() })
+      .where(eq(accessOperation.id, row.id));
+  };
+
+  // Nobody would see a link created in the background.
+  if (row.payload.interactive && !options.interactive) {
+    await settle({
+      status: "failed",
+      lastError: INVITE_LINK_EXPIRED_MESSAGE,
+      nextAttemptAt: null,
+    });
+    return result("failed", INVITE_LINK_EXPIRED_MESSAGE);
+  }
 
   const claimedRows = await db
     .update(accessOperation)
@@ -245,28 +337,31 @@ async function runOperation(
   }
   const [claimed] = claimedRows;
 
-  if (
-    (options.recheck || row.attempts > 0) &&
-    !(await isOperationStillJustified(provider, row))
-  ) {
-    await db
-      .update(accessOperation)
-      .set({
-        status: "skipped",
-        lastError: NOT_NEEDED_MESSAGE,
-        updatedAt: new Date(),
-      })
-      .where(eq(accessOperation.id, row.id));
-    return result("skipped", NOT_NEEDED_MESSAGE);
-  }
-
-  const executable: ExecutableOperation = {
-    ...planned,
-    id: row.id,
-    attempt: claimed.attempts,
-  };
   let outcome: OperationResult;
   try {
+    if (
+      (options.recheck || row.attempts > 0) &&
+      !(await isOperationStillJustified(
+        provider,
+        row,
+        await options.planState(),
+      ))
+    ) {
+      await settle({ status: "skipped", lastError: NOT_NEEDED_MESSAGE });
+      return result("skipped", NOT_NEEDED_MESSAGE);
+    }
+    const { context } = await options.planState();
+    const executable: ExecutableOperation = {
+      ...planned,
+      id: row.id,
+      attempt: claimed.attempts,
+      actual:
+        context.memberships.find(
+          (fact) =>
+            fact.accountId === row.externalAccountId &&
+            targetKey(fact.target) === targetKey(planned.target),
+        ) ?? null,
+    };
     const live = await provider.readLiveState?.(executable);
     outcome =
       live === "applied"
@@ -284,36 +379,30 @@ async function runOperation(
   if (outcome.status === "succeeded") {
     status = "succeeded";
     await recordMembership(row, outcome);
-    await db
-      .update(accessOperation)
-      .set({
-        status,
-        lastError: null,
-        nextAttemptAt: null,
-        executedAt: now,
-        result: outcome.detail === undefined ? {} : { detail: outcome.detail },
-        updatedAt: now,
-      })
-      .where(eq(accessOperation.id, row.id));
+    await settle({
+      status,
+      lastError: null,
+      nextAttemptAt: null,
+      executedAt: now,
+      result: outcome.detail === undefined ? {} : { detail: outcome.detail },
+    });
   } else {
     error = outcome.error;
     const retry =
-      outcome.retryable && claimed.attempts < MAX_OPERATION_ATTEMPTS;
+      outcome.retryable &&
+      !row.payload.interactive &&
+      claimed.attempts < MAX_OPERATION_ATTEMPTS;
     status = retry ? "pending" : "failed";
-    await db
-      .update(accessOperation)
-      .set({
-        status,
-        lastError: outcome.error,
-        nextAttemptAt: retry
-          ? new Date(
-              now.getTime() +
-                (outcome.retryAfterMs ?? retryDelayMs(claimed.attempts)),
-            )
-          : null,
-        updatedAt: now,
-      })
-      .where(eq(accessOperation.id, row.id));
+    await settle({
+      status,
+      lastError: outcome.error,
+      nextAttemptAt: retry
+        ? new Date(
+            now.getTime() +
+              (outcome.retryAfterMs ?? retryDelayMs(claimed.attempts)),
+          )
+        : null,
+    });
   }
 
   await db.insert(accessEvent).values({
@@ -341,15 +430,19 @@ async function runOperation(
   );
 }
 
-/** Marks the batch completed once none of its operations is left to run. */
-export async function refreshBatchStatus(
+export async function loadBatchOperations(
   batchId: string,
 ): Promise<OperationRow[]> {
-  const rows = await db
+  return db
     .select()
     .from(accessOperation)
     .where(eq(accessOperation.batchId, batchId))
     .orderBy(asc(accessOperation.position));
+}
+
+/** Marks the batch completed once none of its operations is left to run. */
+export async function updateBatchStatus(batchId: string): Promise<void> {
+  const rows = await loadBatchOperations(batchId);
   const unfinished = rows.some(
     ({ status }) => status === "pending" || status === "running",
   );
@@ -357,44 +450,51 @@ export async function refreshBatchStatus(
     .update(accessOperationBatch)
     .set({ status: unfinished ? "pending" : "completed" })
     .where(eq(accessOperationBatch.id, batchId));
-  return rows;
+}
+
+function toExecuted(row: OperationRow): ExecutedOperation {
+  return {
+    id: row.id,
+    kind: row.kind,
+    target: toPlannedOperation(row).target,
+    account: row.accountSnapshot,
+    memberId: row.memberId,
+    status: row.status,
+    error: row.lastError,
+    inviteUrl: null,
+  };
 }
 
 /**
  * Executes the due operations of a batch, one by one, under the provider's
- * lock. Never throws: failures end up on the operations (and in the audit
- * log) for the UI and for retries by the worker.
- *
- * `recheck` re-validates each operation against the current state first
- * (always done for retries).
+ * lock, then refreshes the touched accounts with a member-scoped scan (best
+ * effort). Never throws: failures end up on the operations (and in the
+ * audit log) for the UI and for retries by the worker.
  */
 export async function executeBatch(
   batchId: string,
-  options: {
-    operationIds?: readonly string[];
-    recheck?: boolean;
-    triggeredByMemberId?: string | null;
-    lock?: "wait" | "try";
-  } = {},
+  options: ExecuteBatchOptions = {},
 ): Promise<BatchExecutionResult> {
   const results = new Map<string, ExecutedOperation>();
   let providerKey: AccessProviderKey | null = null;
+  let queued = false;
   try {
     const batch = await db.query.accessOperationBatch.findFirst({
       where: eq(accessOperationBatch.id, batchId),
     });
     if (batch === undefined) {
-      return { batchId, provider: null, operations: [] };
+      return { batchId, provider: null, queued, operations: [] };
     }
     providerKey = batch.provider;
     const provider = getAccessProvider(batch.provider);
+    const touchedAccounts = new Set<string>();
 
     if (provider?.isConfigured() === true) {
-      await withProviderLock(
+      // Loaded once per batch, only when an operation needs a recheck.
+      let planState: Promise<PlanState> | null = null;
+      const locked = await withProviderLock(
         batch.provider,
-        options.lock === "try"
-          ? { kind: "try" }
-          : { kind: "wait", timeoutMs: LOCK_WAIT_MS },
+        options.waitMs ?? INLINE_LOCK_WAIT_MS,
         async () => {
           const now = new Date();
           const due = await db
@@ -415,47 +515,49 @@ export async function executeBatch(
             )
             .orderBy(asc(accessOperation.position));
           for (const row of due) {
-            results.set(
-              row.id,
-              await runOperation(provider, row, {
-                recheck: options.recheck === true,
-                triggeredByMemberId:
-                  options.triggeredByMemberId ?? batch.createdByMemberId,
-              }),
-            );
+            const executed = await runOperation(provider, row, {
+              recheck: options.recheck === true,
+              interactive: options.interactive === true,
+              triggeredByMemberId:
+                options.triggeredByMemberId ?? batch.createdByMemberId,
+              planState: async () => {
+                planState ??= loadPlanContext(db, provider);
+                return planState;
+              },
+            });
+            results.set(row.id, executed);
+            if (
+              executed.status === "succeeded" &&
+              row.accountSnapshot !== null
+            ) {
+              touchedAccounts.add(row.accountSnapshot.externalId);
+            }
           }
         },
       );
+      queued = !locked.acquired;
+      if (touchedAccounts.size > 0) {
+        await runAccessScan(provider, {
+          accountExternalIds: [...touchedAccounts],
+          triggeredByMemberId: options.triggeredByMemberId ?? null,
+        });
+      }
     }
 
-    const rows = await refreshBatchStatus(batchId);
-
+    await updateBatchStatus(batchId);
+    const rows = await loadBatchOperations(batchId);
     return {
       batchId,
       provider: providerKey,
-      operations: rows.map(
-        (row) =>
-          results.get(row.id) ?? {
-            id: row.id,
-            kind: row.kind,
-            target: {
-              provider: row.provider,
-              kind: row.targetKind,
-              id: row.targetId,
-            },
-            account: row.accountSnapshot,
-            memberId: row.memberId,
-            status: row.status,
-            error: row.lastError,
-            inviteUrl: null,
-          },
-      ),
+      queued,
+      operations: rows.map((row) => results.get(row.id) ?? toExecuted(row)),
     };
   } catch (error) {
     console.warn(`[access] executing batch ${batchId} failed:`, error);
     return {
       batchId,
       provider: providerKey,
+      queued,
       operations: [...results.values()],
     };
   }

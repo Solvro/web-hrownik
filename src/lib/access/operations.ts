@@ -1,12 +1,9 @@
-import { TransactionRollbackError, and, eq, isNull } from "drizzle-orm";
+import { TransactionRollbackError } from "drizzle-orm";
+import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 
 import type { DatabaseExecutor, Transaction } from "@/db";
 import { db } from "@/db";
-import {
-  accessOperation,
-  accessOperationBatch,
-  externalAccount,
-} from "@/db/schema/access";
+import { accessOperation, accessOperationBatch } from "@/db/schema/access";
 import type { MemberPermissions } from "@/lib/permissions";
 
 import { canApplyOperation } from "./authorization";
@@ -15,7 +12,7 @@ import { executeBatch } from "./executor";
 import { computeExpectedAccessForMembers } from "./expected";
 import { loadMemberFacts } from "./facts";
 import { fingerprintPlan, isExecutable, planOperations } from "./plan";
-import { listAccessProviders } from "./providers/registry";
+import { getAccessProvider, listAccessProviders } from "./providers/registry";
 import type { AccessProvider } from "./providers/types";
 import {
   buildPlanContext,
@@ -32,13 +29,22 @@ import type {
   PlannedOperation,
 } from "./types";
 
+/** Rules, member data and the snapshot are read as of one moment. */
+const SNAPSHOT_ISOLATION: PgTransactionConfig = {
+  isolationLevel: "repeatable read",
+};
+
 export const STALE_PREVIEW_MESSAGE =
   "Stan dostępów zmienił się od podglądu. Sprawdź zmiany i zatwierdź ponownie.";
 
 /** Which members a mutation can change the expected access of. */
 export interface AccessChangeScope<T> {
-  /** Existing members, known before the mutation runs. */
-  memberIds?: readonly string[];
+  /**
+   * Existing members, known before the mutation runs, or `"all"` for
+   * changes that can affect anyone (rules, delegation, project status,
+   * deleting a team).
+   */
+  memberIds?: readonly string[] | "all";
   /** Members that only exist after the mutation, e.g. a created member. */
   createdMemberIds?: (result: T) => readonly string[];
 }
@@ -100,6 +106,7 @@ interface PlannedChange<T> {
  */
 export async function withRollback<T>(
   run: (tx: Transaction) => Promise<T>,
+  config?: PgTransactionConfig,
 ): Promise<T> {
   const outcome: { done: boolean; value?: T } = { done: false };
   try {
@@ -107,7 +114,7 @@ export async function withRollback<T>(
       outcome.value = await run(tx);
       outcome.done = true;
       tx.rollback();
-    });
+    }, config);
   } catch (error) {
     if (!(error instanceof TransactionRollbackError) || !outcome.done) {
       throw error;
@@ -139,8 +146,14 @@ async function planChange<T>(
   const result = await mutate(tx);
 
   const createdIds = scope.createdMemberIds?.(result) ?? [];
-  const memberIds = [...new Set([...existingIds, ...createdIds])];
-  const factsAfter = await loadMemberFacts(tx, memberIds);
+  const factsAfter = await loadMemberFacts(
+    tx,
+    existingIds === "all" ? "all" : [...existingIds, ...createdIds],
+  );
+  // Deleted members only appear before, created ones only after.
+  const memberIds = [
+    ...new Set([...factsBefore, ...factsAfter].map(({ memberId }) => memberId)),
+  ];
   const rulesAfter = await loadAccessRules(tx);
   const teamProjects = await loadTeamProjects(tx);
   const before = computeExpectedAccessForMembers(factsBefore, rulesBefore);
@@ -208,8 +221,9 @@ export async function previewAccessChanges<T>(
   mutate: AccessMutation<T>,
   options: AccessChangeScope<T> & { permissions: MemberPermissions },
 ): Promise<AccessPreview> {
-  const planned = await withRollback(async (tx) =>
-    planChange(tx, mutate, options, new Date()),
+  const planned = await withRollback(
+    async (tx) => planChange(tx, mutate, options, new Date()),
+    SNAPSHOT_ISOLATION,
   );
   return {
     providers: planned.plans.map(({ provider, operations }) => {
@@ -291,24 +305,12 @@ export async function commitWithAccessChanges<T>(
       );
     }
 
-    // Deleting a member unlinks its accounts (FK set null); they become
-    // unknown accounts instead of disappearing.
-    await tx
-      .update(externalAccount)
-      .set({ disposition: "unmatched", linkSource: null })
-      .where(
-        and(
-          isNull(externalAccount.memberId),
-          eq(externalAccount.disposition, "linked"),
-        ),
-      );
-
     return { result: planned.result, batchIds: createdBatchIds };
-  });
+  }, SNAPSHOT_ISOLATION);
 
   const executions: BatchExecutionResult[] = [];
   for (const batchId of batchIds) {
-    executions.push(await executeBatch(batchId));
+    executions.push(await executeBatch(batchId, { interactive: true }));
   }
   return { result, executions };
 }
@@ -349,6 +351,8 @@ export async function createOperationBatch(
     };
   }
 
+  const producesLinks =
+    getAccessProvider(input.provider)?.capabilities.inviteProducesLink === true;
   const [batch] = await executor
     .insert(accessOperationBatch)
     .values({
@@ -385,6 +389,7 @@ export async function createOperationBatch(
           operation.memberId === null
             ? null
             : (input.memberNames.get(operation.memberId) ?? null),
+        interactive: producesLinks && operation.kind === "invite",
       },
     })),
   );

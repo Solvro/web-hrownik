@@ -43,6 +43,17 @@ export const ACCESS_LEVELS: Partial<
   drive: ["reader", "commenter", "writer", "fileOrganizer", "organizer"],
 };
 
+/**
+ * Levels a rule may grant. HRownik never hands out `admin` on a repository,
+ * although scans can observe it.
+ */
+export const ASSIGNABLE_LEVELS: Partial<
+  Record<AccessTargetKind, readonly string[]>
+> = {
+  ...ACCESS_LEVELS,
+  github_repo: ["pull", "triage", "push", "maintain"],
+};
+
 export function isRootTarget(target: Pick<TargetRef, "provider" | "kind">) {
   return ROOT_TARGET_KIND[target.provider] === target.kind;
 }
@@ -59,11 +70,12 @@ export function targetKey(target: TargetRef): string {
   return `${target.provider}:${target.kind}:${target.id}`;
 }
 
-export function isValidLevel(
+/** Whether a rule may grant `level` on targets of `kind`. */
+export function isAssignableLevel(
   kind: AccessTargetKind,
   level: string | null,
 ): boolean {
-  const levels = ACCESS_LEVELS[kind];
+  const levels = ASSIGNABLE_LEVELS[kind];
   if (levels === undefined) {
     return level === null;
   }
@@ -86,18 +98,31 @@ export function maxLevel(
   return levels.indexOf(b) > levels.indexOf(a) ? b : a;
 }
 
+export interface OperationIdentityKey {
+  kind: PlannedOperation["kind"];
+  target: TargetRef;
+  /** external_account.id, or null for an invite without a linked account. */
+  accountId: string | null;
+  memberId: string | null;
+  level: string | null;
+  grantee: TargetRef | null;
+}
+
 /** Identity of an operation regardless of how it is justified or gated. */
-export function operationKey(
-  operation: Pick<
-    PlannedOperation,
-    "kind" | "target" | "account" | "memberId" | "grantee"
-  >,
-): string {
+export function operationKey(identity: OperationIdentityKey): string {
   return [
-    operation.kind,
-    targetKey(operation.target),
-    operation.account?.accountId ?? operation.account?.externalId ?? "-",
-    operation.memberId ?? "-",
-    operation.grantee === null ? "-" : targetKey(operation.grantee),
+    identity.kind,
+    targetKey(identity.target),
+    identity.accountId ?? "-",
+    identity.memberId ?? "-",
+    identity.level ?? "-",
+    identity.grantee === null ? "-" : targetKey(identity.grantee),
   ].join("|");
+}
+
+export function keyOfOperation(operation: PlannedOperation): string {
+  return operationKey({
+    ...operation,
+    accountId: operation.account?.accountId ?? null,
+  });
 }

@@ -65,7 +65,10 @@ export interface Finding {
   target: TargetRef;
   expected: ExpectedGrant | null;
   actual: MembershipFact | null;
+  /** The fix a full plan applies. */
   operation: PlannedOperation | null;
+  /** Other fixes offered to the user but never planned on their own (e.g. cancelling a pending invitation). */
+  alternatives: PlannedOperation[];
 }
 
 const REMOVAL_KINDS = new Set(["remove_from_platform", "cancel_invite"]);
@@ -120,12 +123,27 @@ export function isProtected(
   );
 }
 
+/** Lowering (or clearing) a level, which protected accounts are exempt from. */
+function isDemotion(
+  target: TargetRef,
+  from: string | null,
+  to: string | null,
+): boolean {
+  const levels = ACCESS_LEVELS[target.kind] ?? [];
+  return to === null || levels.indexOf(to) < levels.indexOf(from ?? "");
+}
+
 function isExpired(fact: MembershipFact, now: Date): boolean {
   return fact.expiresAt !== null && fact.expiresAt <= now;
 }
 
-function requirementFor(
-  context: PlanContext,
+/**
+ * Who may approve the operation: guild/org membership is always the
+ * board's; other targets follow their delegation. Target-to-target grants
+ * (e.g. a GitHub team's repo permission) follow the grantee's delegation.
+ */
+export function requirementFor(
+  context: Pick<PlanContext, "delegations">,
   operation: Omit<PlannedOperation, "requires">,
 ): Requirement {
   if (
@@ -137,17 +155,24 @@ function requirementFor(
   ) {
     return "board";
   }
-  const projectId = context.delegations.get(targetKey(operation.target));
+  const projectId =
+    (operation.grantee === null
+      ? undefined
+      : context.delegations.get(targetKey(operation.grantee))) ??
+    context.delegations.get(targetKey(operation.target));
   return projectId === undefined ? "board" : `project:${projectId}`;
 }
 
-function buildOperation(
-  context: PlanContext,
-  operation: Omit<
-    PlannedOperation,
-    "provider" | "requires" | "grantee" | "previousLevel"
-  > &
-    Partial<Pick<PlannedOperation, "grantee" | "previousLevel">>,
+export type OperationDraft = Omit<
+  PlannedOperation,
+  "provider" | "requires" | "grantee" | "previousLevel"
+> &
+  Partial<Pick<PlannedOperation, "grantee" | "previousLevel">>;
+
+/** Completes an operation, computing who may approve it. */
+export function buildOperation(
+  context: Pick<PlanContext, "provider" | "delegations">,
+  operation: OperationDraft,
 ): PlannedOperation {
   const complete = {
     provider: context.provider.key,
@@ -172,6 +197,11 @@ interface MemberAssessment {
   previous: ReadonlyMap<string, ExpectedGrant>;
   /** Target keys to compare; `null` means every expected and held target. */
   keys: ReadonlySet<string> | null;
+  /**
+   * The account loses everything (old account after a swap or deletion):
+   * its guild/org membership goes even when no rule targets the guild/org.
+   */
+  leavesPlatform?: boolean;
 }
 
 function membershipsByAccount(context: PlanContext) {
@@ -191,17 +221,12 @@ function assessMember(
   targetsByKey: ReadonlyMap<string, TargetState>,
   assessment: MemberAssessment,
 ): Finding[] {
-  const { memberId, account } = assessment;
+  const { memberId, account, expected } = assessment;
   const rootTarget = context.provider.rootTarget;
   const rootKey = rootTarget === null ? null : targetKey(rootTarget);
-  // Roles/teams only exist inside the guild/org: when the member isn't
-  // expected there (e.g. inactive but still in a section), they don't count.
-  const expected =
-    rootKey !== null &&
-    context.managedTargetKeys.has(rootKey) &&
-    !assessment.expected.has(rootKey)
-      ? new Map<string, ExpectedGrant>()
-      : assessment.expected;
+  const isManaged = (key: string) =>
+    context.managedTargetKeys.has(key) ||
+    (assessment.leavesPlatform === true && key === rootKey);
   const actual: ReadonlyMap<string, MembershipFact> =
     account === null
       ? new Map()
@@ -216,7 +241,9 @@ function assessMember(
     if (state?.deletedAt != null) {
       return "target_missing";
     }
-    if (state !== undefined && !state.manageable) {
+    // Never seen by a scan: it may not exist, and whether the bot can
+    // manage it is unknown.
+    if (state?.seenAt == null || !state.manageable) {
       return "not_manageable";
     }
     return null;
@@ -234,7 +261,7 @@ function assessMember(
   const findings: Finding[] = [];
   const sortedKeys = [...keys].toSorted(compareText);
   for (const key of sortedKeys) {
-    if (!context.managedTargetKeys.has(key)) {
+    if (!isManaged(key)) {
       continue;
     }
     const grant = expected.get(key);
@@ -250,6 +277,7 @@ function assessMember(
       target,
       expected: grant ?? null,
       actual: fact ?? null,
+      alternatives: [],
     };
 
     if (grant !== undefined) {
@@ -296,23 +324,43 @@ function assessMember(
         continue;
       }
 
+      const resend = () =>
+        buildOperation(context, {
+          kind: root ? "invite" : "add",
+          target,
+          account: snapshot,
+          memberId,
+          level: grant.level,
+          precondition: root ? null : targetPrecondition(target),
+          reasons,
+        });
+      const cancel = () =>
+        buildOperation(context, {
+          kind: root ? "cancel_invite" : "remove",
+          target,
+          account: snapshot,
+          memberId,
+          level: null,
+          precondition: root ? null : targetPrecondition(target),
+          reasons: ["Anulowanie oczekującego zaproszenia."],
+        });
       if (fact.state === "invited" && !isExpired(fact, context.now)) {
-        findings.push({ ...base, kind: "pending_invite", operation: null });
+        findings.push({
+          ...base,
+          kind: "pending_invite",
+          operation: null,
+          alternatives: [resend(), cancel()],
+        });
         continue;
       }
       if (fact.state === "invited" || fact.state === "invite_failed") {
         findings.push({
           ...base,
           kind: "invite_failed",
-          operation: buildOperation(context, {
-            kind: root ? "invite" : "add",
-            target,
-            account: snapshot,
-            memberId,
-            level: grant.level,
-            precondition: root ? null : targetPrecondition(target),
-            reasons,
-          }),
+          operation: resend(),
+          // An expired invitation still exists and can be withdrawn; a
+          // failed one is gone already.
+          alternatives: fact.state === "invited" ? [cancel()] : [],
         });
         continue;
       }
@@ -320,7 +368,11 @@ function assessMember(
       if (
         !root &&
         ACCESS_LEVELS[target.kind] !== undefined &&
-        fact.level !== grant.level
+        fact.level !== grant.level &&
+        !(
+          isDemotion(target, fact.level, grant.level) &&
+          isProtected(context, memberId, account, target)
+        )
       ) {
         findings.push({
           ...base,
@@ -411,6 +463,24 @@ function linkedAccount(
   );
 }
 
+/**
+ * Roles/teams only exist inside the guild/org: when the member isn't
+ * expected there (e.g. inactive but still in a section), they don't count.
+ */
+function gateByRoot(
+  context: PlanContext,
+  grants: ReadonlyMap<string, ExpectedGrant>,
+): ReadonlyMap<string, ExpectedGrant> {
+  const rootTarget = context.provider.rootTarget;
+  if (rootTarget === null) {
+    return grants;
+  }
+  const rootKey = targetKey(rootTarget);
+  return context.managedTargetKeys.has(rootKey) && !grants.has(rootKey)
+    ? new Map()
+    : grants;
+}
+
 function changedKeys(
   before: ReadonlyMap<string, ExpectedGrant>,
   after: ReadonlyMap<string, ExpectedGrant>,
@@ -448,8 +518,8 @@ export function computeFindings(input: PlanInput): Finding[] {
     );
 
   for (const memberId of new Set(input.memberIds)) {
-    const expected = after.get(memberId) ?? empty;
-    const previous = before.get(memberId) ?? empty;
+    const expected = gateByRoot(input, after.get(memberId) ?? empty);
+    const previous = gateByRoot(input, before.get(memberId) ?? empty);
     const account = linkedAccount(input.accounts, provider, memberId);
 
     if (input.scope === "full") {
@@ -481,6 +551,7 @@ export function computeFindings(input: PlanInput): Finding[] {
         expected: empty,
         previous,
         keys: null,
+        leavesPlatform: true,
       });
     }
     assess({ memberId, account, expected, previous, keys: null });
@@ -558,7 +629,9 @@ export function fingerprintPlan(
   const canonical = operations.map((operation) => [
     operation.kind,
     targetKey(operation.target),
-    operation.account?.accountId ?? operation.account?.externalId ?? null,
+    // External id, not the row id: an account created by the mutation (a
+    // link to a new account) gets a new row id on every run.
+    operation.account?.externalId ?? null,
     operation.memberId === null
       ? null
       : (aliases.get(operation.memberId) ?? operation.memberId),
