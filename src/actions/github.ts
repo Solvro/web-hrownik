@@ -1,14 +1,20 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 import { db } from "@/db";
+import { externalAccount } from "@/db/schema/access";
 import { projectRepository, teamRepository } from "@/db/schema/github";
+import { member } from "@/db/schema/members";
 import { team } from "@/db/schema/projects";
+import { acceptLoginRename } from "@/lib/access/providers/github-identity";
 import { getCurrentMember } from "@/lib/current-member";
+import { reattributeActivityForMember } from "@/lib/integrations/github-activity";
+import { getGithubUserDetails } from "@/lib/integrations/github-org";
 import { requireOrgRepos } from "@/lib/integrations/github-repositories";
 import { can, getMemberPermissions } from "@/lib/permissions";
+import { githubLoginSchema } from "@/lib/schemas/github";
 
 export async function linkRepoToProject(
   githubRepoFullName: string,
@@ -96,4 +102,87 @@ export async function linkRepoToProjectAndTeam(
   revalidatePath("/settings/github");
   revalidatePath(`/settings/github/repositories`);
   revalidatePath(`/settings/github/project-repos`);
+}
+
+async function requireIntegrationsWrite() {
+  const currentMember = await getCurrentMember();
+  if (currentMember === null) {
+    throw new Error("Unauthorized");
+  }
+  const permissions = await getMemberPermissions(currentMember.id);
+  if (!can(permissions, "integrations", "write")) {
+    throw new Error("Tylko zarząd może zarządzać integracjami.");
+  }
+  return permissions;
+}
+
+/**
+ * Makes the member's profile login follow the linked GitHub account after a
+ * rename on GitHub, and re-attributes activity to it. Changes no access.
+ */
+export async function acceptGithubLoginRename(accountId: string) {
+  const permissions = await requireIntegrationsWrite();
+  const { memberId } = await db.transaction(async (tx) => {
+    const accepted = await acceptLoginRename(
+      tx,
+      accountId,
+      permissions.memberId,
+    );
+    await reattributeActivityForMember(accepted.memberId, accepted.login, tx);
+    return accepted;
+  });
+  revalidatePath("/settings/github");
+  revalidatePath(`/members/${memberId}`);
+  revalidatePath("/members");
+}
+
+export interface GithubAccountLookup {
+  /** Ready for `previewAccountLink` / `commitAccountLink`. */
+  newAccount: {
+    provider: "github";
+    externalId: string;
+    handle: string;
+    displayName: string | null;
+  };
+  avatarUrl: string;
+  type: string;
+  createdAt: Date;
+  /** The member this account is already linked to, if any. */
+  linkedMember: { id: string; fullName: string } | null;
+}
+
+/**
+ * Resolves a login typed by the board so they can confirm who it is (avatar,
+ * name, account age) before linking. Null when no such GitHub account exists.
+ */
+export async function lookupGithubAccountForLink(
+  login: string,
+): Promise<GithubAccountLookup | null> {
+  await requireIntegrationsWrite();
+  const user = await getGithubUserDetails(githubLoginSchema.parse(login));
+  if (user === null) {
+    return null;
+  }
+  const linked = await db
+    .select({ id: member.id, fullName: member.fullName })
+    .from(externalAccount)
+    .innerJoin(member, eq(member.id, externalAccount.memberId))
+    .where(
+      and(
+        eq(externalAccount.provider, "github"),
+        eq(externalAccount.externalId, String(user.id)),
+      ),
+    );
+  return {
+    newAccount: {
+      provider: "github",
+      externalId: String(user.id),
+      handle: user.login,
+      displayName: user.name,
+    },
+    avatarUrl: user.avatarUrl,
+    type: user.type,
+    createdAt: user.createdAt,
+    linkedMember: linked.at(0) ?? null,
+  };
 }

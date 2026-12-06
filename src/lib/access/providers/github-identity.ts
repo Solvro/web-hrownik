@@ -1,0 +1,214 @@
+import { and, asc, eq, isNotNull, ne } from "drizzle-orm";
+
+import type { DatabaseExecutor } from "@/db";
+import { db } from "@/db";
+import { externalAccount } from "@/db/schema/access";
+import { member } from "@/db/schema/members";
+import {
+  githubLoginEquals,
+  normalizeGithubLogin,
+} from "@/lib/integrations/github-members";
+
+import { recordAccessEvent } from "../audit";
+import type { Discrepancy } from "../types";
+import type { ProviderDiscrepancyContext } from "./types";
+
+/**
+ * Members sharing a GitHub login (case-insensitive). The login can't be
+ * linked to either of them automatically, so the board has to decide.
+ */
+export async function listGithubLoginCollisions(
+  executor: DatabaseExecutor = db,
+): Promise<Map<string, { id: string; fullName: string }[]>> {
+  const rows = await executor
+    .select({
+      id: member.id,
+      fullName: member.fullName,
+      login: member.githubUsername,
+    })
+    .from(member)
+    .where(isNotNull(member.githubUsername))
+    .orderBy(asc(member.createdAt), asc(member.id));
+  const byLogin = new Map<string, { id: string; fullName: string }[]>();
+  for (const { id, fullName, login } of rows) {
+    const key = normalizeGithubLogin(login ?? "");
+    if (key !== "") {
+      byLogin.set(key, [...(byLogin.get(key) ?? []), { id, fullName }]);
+    }
+  }
+  return new Map([...byLogin].filter(([, members]) => members.length > 1));
+}
+
+/** Discrepancies the generic engine can't express: unresolved identity of members. */
+export async function listGithubIdentityDiscrepancies(
+  context: ProviderDiscrepancyContext,
+): Promise<Discrepancy[]> {
+  const collisions = await listGithubLoginCollisions();
+  if (collisions.size === 0) {
+    return [];
+  }
+  const linkedMembers = new Set(
+    context.accounts.flatMap(({ memberId }) =>
+      memberId === null ? [] : [memberId],
+    ),
+  );
+  const rootTarget = context.targets.find(
+    ({ target }) => target.kind === "github_org",
+  )?.target;
+  const discrepancies: Discrepancy[] = [];
+  for (const [login, members] of collisions) {
+    const account = context.accounts.find(
+      ({ handle }) => handle !== null && normalizeGithubLogin(handle) === login,
+    );
+    for (const { id, fullName } of members) {
+      if (linkedMembers.has(id)) {
+        continue;
+      }
+      discrepancies.push({
+        key: `missing_identity|github|${id}|-|login_collision`,
+        kind: "missing_identity",
+        provider: "github",
+        memberId: id,
+        account:
+          account === undefined
+            ? null
+            : {
+                accountId: account.id,
+                externalId: account.externalId,
+                handle: account.handle,
+                displayName: account.displayName,
+              },
+        target: rootTarget ?? null,
+        expected: null,
+        actual: null,
+        operations: [],
+        delegatedProjectId: null,
+        candidates: members
+          .filter((other) => other.id !== id)
+          .map((other) => ({
+            memberId: other.id,
+            fullName: other.fullName,
+            field: "githubUsername" as const,
+          })),
+        details: {
+          reason: "login_collision",
+          login,
+          memberName: fullName,
+          memberIds: members.map((other) => other.id),
+        },
+      });
+    }
+  }
+  return discrepancies;
+}
+
+export interface GithubLoginRenameProposal {
+  accountId: string;
+  memberId: string;
+  memberName: string;
+  /** What `member.github_username` says now. */
+  currentLogin: string | null;
+  /** The linked account's login on GitHub. */
+  githubLogin: string;
+}
+
+/**
+ * Linked accounts whose login differs from the member's profile — after a
+ * rename on GitHub, or a manual link by the board.
+ */
+export async function listGithubLoginRenames(
+  executor: DatabaseExecutor = db,
+): Promise<GithubLoginRenameProposal[]> {
+  const rows = await executor
+    .select({
+      accountId: externalAccount.id,
+      handle: externalAccount.handle,
+      memberId: member.id,
+      memberName: member.fullName,
+      login: member.githubUsername,
+    })
+    .from(externalAccount)
+    .innerJoin(member, eq(member.id, externalAccount.memberId))
+    .where(
+      and(
+        eq(externalAccount.provider, "github"),
+        isNotNull(externalAccount.handle),
+      ),
+    );
+  return rows.flatMap((row) =>
+    row.handle !== null &&
+    normalizeGithubLogin(row.handle) !== normalizeGithubLogin(row.login ?? "")
+      ? [
+          {
+            accountId: row.accountId,
+            memberId: row.memberId,
+            memberName: row.memberName,
+            currentLogin: row.login,
+            githubLogin: row.handle,
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * Makes the profile follow the linked account's login. Changes no access;
+ * the caller re-attributes activity to the new login.
+ */
+export async function acceptLoginRename(
+  executor: DatabaseExecutor,
+  accountId: string,
+  actorMemberId: string | null,
+): Promise<{ memberId: string; login: string }> {
+  const account = await executor.query.externalAccount.findFirst({
+    where: eq(externalAccount.id, accountId),
+  });
+  if (
+    account?.provider !== "github" ||
+    account.memberId === null ||
+    account.handle === null
+  ) {
+    throw new Error("To konto GitHub nie jest powiązane z członkiem.");
+  }
+  const login = account.handle;
+  const clash = await executor
+    .select({ id: member.id })
+    .from(member)
+    .where(
+      and(
+        ne(member.id, account.memberId),
+        githubLoginEquals(member.githubUsername, login),
+      ),
+    )
+    .limit(1);
+  if (clash.length > 0) {
+    throw new Error(
+      "Ten login jest już zapisany u innego członka. Najpierw rozstrzygnij kolizję.",
+    );
+  }
+  const current = await executor.query.member.findFirst({
+    where: eq(member.id, account.memberId),
+  });
+  await executor
+    .update(member)
+    .set({ githubUsername: login })
+    .where(eq(member.id, account.memberId));
+  await recordAccessEvent(executor, {
+    provider: "github",
+    action: "login_rename_accepted",
+    externalAccountId: account.id,
+    memberId: account.memberId,
+    subjectSnapshot: {
+      memberName: current?.fullName ?? null,
+      account: {
+        accountId: account.id,
+        externalId: account.externalId,
+        handle: login,
+        displayName: account.displayName,
+      },
+    },
+    detail: `Login w profilu: ${current?.githubUsername ?? "brak"} → ${login}.`,
+    triggeredByMemberId: actorMemberId,
+  });
+  return { memberId: account.memberId, login };
+}

@@ -1,4 +1,5 @@
 import { discordProvider } from "./discord";
+import { githubAccessProvider } from "./github";
 import type { AccessProvider } from "./types";
 
 /**
@@ -6,4 +7,7 @@ import type { AccessProvider } from "./types";
  * itself, so every consumer (actions, pages, routes, cron) sees them
  * without relying on a side-effect import.
  */
-export const builtInProviders: AccessProvider[] = [discordProvider];
+export const builtInProviders: AccessProvider[] = [
+  discordProvider,
+  githubAccessProvider,
+];
