@@ -1,0 +1,107 @@
+.link {
+  --card-lift: -6px;
+  --arrow-travel: 6px;
+}
+
+.summary {
+  --card-lift: -12px;
+  --arrow-travel: 10px;
+}
+
+.surface {
+  position: relative;
+  isolation: isolate;
+}
+
+.artwork {
+  position: absolute;
+  z-index: -1;
+  inset-inline-end: max(2rem, 11%);
+  inset-block-end: -0.75rem;
+  inline-size: 4.5rem;
+  block-size: auto;
+  color: color-mix(in oklab, var(--primary) 60%, black);
+  pointer-events: none;
+}
+
+.summary .artwork {
+  inset-inline-end: 6%;
+  inset-block-end: -0.75rem;
+  inline-size: min(52%, 9.5rem);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .surface {
+    transition:
+      translate 280ms var(--ease-out-soft),
+      scale 120ms var(--ease-out-soft);
+  }
+
+  .artwork {
+    translate: 65% 18%;
+    scale: 0.65;
+    transition:
+      translate 360ms var(--ease-out-soft),
+      scale 360ms var(--ease-out-soft),
+      opacity 200ms ease-out;
+  }
+
+  .link:focus-visible .artwork {
+    translate: 0 0;
+    scale: 1;
+  }
+
+  .title,
+  .arrow {
+    transition: translate 280ms var(--ease-out-soft);
+  }
+
+  .metric {
+    transform-origin: left center;
+    transition: scale 280ms var(--ease-out-soft);
+  }
+
+  .link:focus-visible .title {
+    translate: -2.75rem 0;
+  }
+
+  .link:focus-visible .arrow {
+    translate: var(--arrow-travel) 0;
+  }
+
+  .link:focus-visible .metric {
+    scale: 0.85;
+  }
+
+  .link:active .surface {
+    scale: 0.98;
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .link:hover .surface {
+    translate: 0 var(--card-lift);
+  }
+
+  .link:hover .artwork {
+    translate: 0 0;
+    scale: 1;
+  }
+
+  .link:hover .title {
+    translate: -2.75rem 0;
+  }
+
+  .link:hover .arrow {
+    translate: var(--arrow-travel) 0;
+  }
+
+  .link:hover .metric {
+    scale: 0.85;
+  }
+
+  .link:active .surface {
+    translate: 0 0;
+    transition-duration: 120ms;
+  }
+}

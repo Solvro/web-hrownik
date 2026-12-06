@@ -11,6 +11,8 @@ import {
 } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
+import styles from "./dashboard-cards.module.css";
+
 interface DashboardCardItem {
   href: string;
   label: string;
@@ -66,30 +68,57 @@ function DashboardCard({
   return (
     <Link
       href={href}
-      className="group outline-muted-foreground block min-w-0 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2"
+      className={cn(
+        "group block min-w-0 rounded-2xl focus-visible:outline-none",
+        styles.link,
+        summary !== undefined && styles.summary,
+      )}
     >
       <Card
         size={summary === undefined ? "sm" : "default"}
-        className="group-hover:ring-muted-foreground/50 h-full transition-shadow"
+        className={cn(
+          "group-hover:bg-primary group-focus-visible:bg-primary group-hover:text-primary-foreground group-focus-visible:text-primary-foreground outline-muted-foreground group-hover:ring-primary group-focus-visible:ring-primary h-full group-focus-visible:outline-2 group-focus-visible:outline-offset-2",
+          styles.surface,
+        )}
       >
-        <CardHeader className="flex items-center">
-          <span className="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-lg">
+        <Icon
+          aria-hidden="true"
+          strokeWidth={1.4}
+          className={cn(
+            "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
+            styles.artwork,
+          )}
+        />
+        <CardHeader className="relative flex items-center">
+          <span className="bg-muted text-muted-foreground group-hover:bg-primary-foreground/15 group-focus-visible:bg-primary-foreground/15 group-hover:text-primary-foreground group-focus-visible:text-primary-foreground flex size-9 shrink-0 items-center justify-center rounded-lg motion-safe:transition-opacity motion-safe:group-hover:opacity-0 motion-safe:group-focus-visible:opacity-0">
             <Icon aria-hidden="true" className="size-4" />
           </span>
-          <CardTitle className="min-w-0 wrap-anywhere">{label}</CardTitle>
+          <CardTitle className={cn("min-w-0 wrap-anywhere", styles.title)}>
+            {label}
+          </CardTitle>
           <ArrowRight
             aria-hidden="true"
-            className="text-muted-foreground ml-auto size-4 shrink-0"
+            className={cn(
+              "text-muted-foreground group-hover:text-primary-foreground group-focus-visible:text-primary-foreground ml-auto size-4 shrink-0",
+              styles.arrow,
+            )}
           />
         </CardHeader>
         {summary === undefined ? null : (
-          <CardContent className="space-y-1">
-            <p className="text-3xl font-semibold tracking-tight wrap-anywhere tabular-nums">
+          <CardContent className="relative space-y-1">
+            <p
+              className={cn(
+                "text-3xl font-semibold tracking-tight wrap-anywhere tabular-nums",
+                styles.metric,
+              )}
+            >
               {typeof summary.value === "number"
                 ? numberFormat.format(summary.value)
                 : summary.value}
             </p>
-            <CardDescription>{summary.description}</CardDescription>
+            <CardDescription className="group-hover:text-primary-foreground group-focus-visible:text-primary-foreground">
+              {summary.description}
+            </CardDescription>
           </CardContent>
         )}
       </Card>
