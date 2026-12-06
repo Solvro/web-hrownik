@@ -151,6 +151,40 @@ function findRenames(
   });
 }
 
+/**
+ * Team memberships of people with a pending organization invitation: GitHub
+ * reports them as `pending` until the invitation is accepted, and the
+ * generic lists don't show them.
+ */
+async function pendingTeamMemberships(
+  invitees: readonly {
+    externalId: string;
+    login: string;
+    expiresAt: Date | null;
+  }[],
+  teams: readonly { id: string; slug: string }[],
+): Promise<ScannedMembership[]> {
+  const memberships: ScannedMembership[] = [];
+  for (const invitee of invitees) {
+    for (const team of teams) {
+      const state = await getTeamMembership(team.slug, invitee.login);
+      if (state !== null) {
+        memberships.push({
+          accountExternalId: invitee.externalId,
+          targetKind: "github_team",
+          targetId: team.id,
+          state: state.state === "pending" ? "invited" : "member",
+          level: state.role,
+          externalRef: null,
+          expiresAt: state.state === "pending" ? invitee.expiresAt : null,
+          detail: null,
+        });
+      }
+    }
+  }
+  return memberships;
+}
+
 async function scanAll(): Promise<ScanResult> {
   const org = requireOrg();
   const [
@@ -211,10 +245,36 @@ async function scanAll(): Promise<ScanResult> {
     memberLogins,
     canManageTeams: health === null ? true : canManageMembers(health),
   });
+  const handles = new Map(
+    result.accounts.map(({ externalId, handle }) => [externalId, handle]),
+  );
+  const invitees = result.memberships.flatMap((membership) => {
+    const login = handles.get(membership.accountExternalId);
+    return membership.targetKind === "github_org" &&
+      membership.state === "invited" &&
+      login !== undefined &&
+      login !== null
+      ? [
+          {
+            externalId: membership.accountExternalId,
+            login,
+            expiresAt: membership.expiresAt,
+          },
+        ]
+      : [];
+  });
+  const pendingTeams = await pendingTeamMemberships(
+    invitees,
+    await loadManagedTeams(),
+  );
   const extra: GithubScanExtra = {
     renames: findRenames(result.accounts, storedHandles),
   };
-  return { ...result, extra };
+  return {
+    ...result,
+    memberships: [...result.memberships, ...pendingTeams],
+    extra,
+  };
 }
 
 /** Teams whose membership matters for planning: those referenced by rules plus "KN Solvro". */
@@ -311,11 +371,22 @@ async function scanAccounts(
           normalizeGithubLogin(inviteeLogin) ===
             normalizeGithubLogin(user.login),
       );
+      const invited = orgMembershipOf(externalId, org, "invited", {
+        externalRef: invitation === undefined ? null : String(invitation.id),
+        expiresAt: invitation?.expiresAt ?? null,
+      });
       memberships.push(
-        orgMembershipOf(externalId, org, "invited", {
-          externalRef: invitation === undefined ? null : String(invitation.id),
-          expiresAt: invitation?.expiresAt ?? null,
-        }),
+        invited,
+        ...(await pendingTeamMemberships(
+          [
+            {
+              externalId,
+              login: user.login,
+              expiresAt: invited.expiresAt,
+            },
+          ],
+          teams,
+        )),
       );
       continue;
     }
