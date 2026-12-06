@@ -1,0 +1,197 @@
+import type { MemberStatus } from "@/lib/schemas/members";
+
+import type {
+  AccessExceptionState,
+  AccessProviderKey,
+  AccessRuleInput,
+  AccessSubjectType,
+  AccessTargetKind,
+  AccountState,
+  Discrepancy,
+  MatchHint,
+  MembershipFact,
+  MembershipState,
+  PlannedOperation,
+  TargetRef,
+  TargetState,
+} from "../types";
+
+/** Platform traits the planner has to respect. */
+export interface ProviderCapabilities {
+  /**
+   * The platform can invite someone without knowing their account (Discord:
+   * a single-use invite link handed to the member).
+   */
+  inviteWithoutAccount: boolean;
+  /**
+   * Roles/teams can only be granted to accounts already in the guild/org
+   * (Discord). Otherwise granting them also invites (GitHub teams).
+   */
+  addRequiresMembership: boolean;
+}
+
+export interface ProviderHealthCheck {
+  key: string;
+  /** Polish, e.g. „Odczyt członków serwera". */
+  label: string;
+  ok: boolean;
+  detail?: string;
+}
+
+export interface ProviderHealth {
+  status: "ok" | "degraded" | "error" | "unconfigured";
+  /** Separate capabilities (scan, invites, roles, removals, …). */
+  checks: ProviderHealthCheck[];
+  warnings: string[];
+}
+
+export interface ScannedTarget {
+  kind: AccessTargetKind;
+  externalId: string;
+  label: string;
+  parentExternalId: string | null;
+  metadata: Record<string, unknown>;
+  manageable: boolean;
+}
+
+export interface ScannedAccount {
+  externalId: string;
+  handle: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+  isBot: boolean;
+  /** Guild owner / org owner — never suggested for removal. */
+  isOwner: boolean;
+  matchHints: MatchHint[];
+  metadata: Record<string, unknown>;
+}
+
+export interface ScannedMembership {
+  accountExternalId: string;
+  targetKind: AccessTargetKind;
+  targetId: string;
+  state: MembershipState;
+  level: string | null;
+  externalRef: string | null;
+  expiresAt: Date | null;
+  detail: string | null;
+}
+
+/**
+ * A complete snapshot. The scan runner (not the provider) writes it to the
+ * database, in one transaction, replacing the previous one.
+ */
+export interface ScanResult {
+  accounts: ScannedAccount[];
+  memberships: ScannedMembership[];
+  /** Every target of the kinds the provider scans; others are left alone. */
+  targets: ScannedTarget[];
+  stats: Record<string, number>;
+}
+
+export type ScanScope =
+  | { kind: "full" }
+  /** Refresh only these accounts (after operations, „Odśwież"). */
+  | { kind: "accounts"; externalIds: string[] };
+
+/** A persisted operation handed to the provider for execution. */
+export interface ExecutableOperation extends PlannedOperation {
+  /** access_operation.id — usable as an idempotency key. */
+  id: string;
+  attempt: number;
+}
+
+export interface ExecutionContext {
+  triggeredByMemberId: string | null;
+}
+
+/** Overrides of the membership the executor records after a success. */
+export interface MembershipUpdate {
+  state?: MembershipState;
+  level?: string | null;
+  externalRef?: string | null;
+  expiresAt?: Date | null;
+}
+
+export type OperationResult =
+  | {
+      status: "succeeded";
+      detail?: string;
+      /** Defaults: invite → invited, add/set_level → member at `level`. */
+      membership?: MembershipUpdate;
+      /**
+       * Single-use invite link (Discord). Returned to the operator once and
+       * never stored or written to the audit log.
+       */
+      inviteUrl?: string;
+    }
+  | {
+      status: "failed";
+      error: string;
+      retryable: boolean;
+      /** E.g. from `retry_after` / `x-ratelimit-reset`. */
+      retryAfterMs?: number;
+    };
+
+/** A rule the provider suggests („Dodaj domyślne reguły"), never inserted blindly. */
+export interface DefaultAccessRule {
+  subjectType: AccessSubjectType;
+  subjectId: string | null;
+  statuses: MemberStatus[] | null;
+  target: TargetRef;
+  targetLabel: string;
+  level: string | null;
+}
+
+/** Database state handed to providers computing their own discrepancy kinds. */
+export interface ProviderDiscrepancyContext {
+  rules: readonly AccessRuleInput[];
+  targets: readonly TargetState[];
+  accounts: readonly AccountState[];
+  memberships: readonly MembershipFact[];
+  exceptions: readonly AccessExceptionState[];
+  now: Date;
+}
+
+/**
+ * One platform (Discord, GitHub, Google Drive). Providers only talk to the
+ * platform; planning, persistence and authorization live in the engine.
+ */
+export interface AccessProvider {
+  key: AccessProviderKey;
+  label: string;
+  capabilities: ProviderCapabilities;
+  isConfigured: () => boolean;
+  /** The guild/org from configuration, or null when not configured. */
+  getRootTarget: () => TargetRef | null;
+  getHealth: () => Promise<ProviderHealth>;
+  /** Live list for pickers. */
+  listTargets: (kind: AccessTargetKind) => Promise<ScannedTarget[]>;
+  scan: (scope: ScanScope) => Promise<ScanResult>;
+  /**
+   * Must be idempotent (already a member / already invited = success) and
+   * handle rate limits: wait inline for short delays, otherwise return a
+   * retryable failure with `retryAfterMs`.
+   */
+  execute: (
+    operation: ExecutableOperation,
+    context: ExecutionContext,
+  ) => Promise<OperationResult>;
+  /**
+   * Optional live check before executing: `applied` short-circuits the
+   * operation as already done.
+   */
+  readLiveState?: (
+    operation: ExecutableOperation,
+  ) => Promise<"applied" | "not_applied" | "unknown">;
+  defaultRules: () => DefaultAccessRule[];
+  /**
+   * Whether holding the target grants administrative powers (e.g. a Discord
+   * role with Manage Roles), which rules out delegating it to a project.
+   */
+  targetHasElevatedPermissions?: (target: TargetState) => boolean;
+  /** Provider-specific discrepancies (e.g. GitHub repo permissions), from the database only. */
+  listDiscrepancies?: (
+    context: ProviderDiscrepancyContext,
+  ) => Promise<Discrepancy[]>;
+}
