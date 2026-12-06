@@ -110,7 +110,7 @@ function DashboardCard({
           />
         </CardHeader>
         {summary === undefined ? null : (
-          <CardContent className="relative space-y-1">
+          <CardContent className="relative flex flex-1 flex-col gap-1">
             <p
               className={cn(
                 "text-3xl font-semibold tracking-tight wrap-anywhere tabular-nums",
@@ -123,7 +123,7 @@ function DashboardCard({
             </p>
             <CardDescription
               className={cn(
-                "group-hover:text-primary-foreground group-focus-visible:text-primary-foreground",
+                "group-hover:text-primary-foreground group-focus-visible:text-primary-foreground mt-auto",
                 styles.description,
               )}
             >
