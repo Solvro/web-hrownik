@@ -31,6 +31,10 @@ export function getDiscordGuildId(): string | null {
   return getDiscordConfig()?.guildId ?? null;
 }
 
+export function getDiscordInviteChannelId(): string | null {
+  return getDiscordConfig()?.inviteChannelId ?? null;
+}
+
 export interface DiscordGuild {
   id: string;
   name: string;
@@ -160,7 +164,7 @@ export class DiscordInvalidIdError extends Error {
 
 const SNOWFLAKE = /^\d{17,20}$/;
 
-// Ids end up in URL paths and member.discord_id is user-editable free text,
+// Ids end up in URL paths and ids may come from free-text input,
 // so anything but digits could redirect the request (e.g. "../roles/1").
 function assertSnowflake(id: string, label: string): void {
   if (!SNOWFLAKE.test(id)) {
