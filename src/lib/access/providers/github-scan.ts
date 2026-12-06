@@ -275,6 +275,7 @@ export function buildGithubScan(input: GithubScanInput): ScanResult {
     accounts: [...accounts.values()],
     memberships: [...orgMemberships.values(), ...teamMemberships],
     targets,
+    scannedTargetKinds: ["github_org", "github_team"],
     stats: {
       orgMembers: input.members.length,
       invitations: input.invitations.length,

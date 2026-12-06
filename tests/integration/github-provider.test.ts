@@ -1,0 +1,552 @@
+import { eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  acceptGithubLoginRename,
+  lookupGithubAccountForLink,
+} from "@/actions/github";
+import { db } from "@/db";
+import {
+  accessEvent,
+  accessTarget,
+  externalAccount,
+  externalMembership,
+} from "@/db/schema/access";
+import {
+  githubActivityEvent,
+  githubExternalContributor,
+  projectRepository,
+} from "@/db/schema/github";
+import { member } from "@/db/schema/members";
+import { project } from "@/db/schema/projects";
+import { getDiscrepancies } from "@/lib/access/discrepancies";
+import { githubAccessProvider } from "@/lib/access/providers/github";
+import { listGithubLoginRenames } from "@/lib/access/providers/github-identity";
+import {
+  getAccessProvider,
+  registerAccessProvider,
+} from "@/lib/access/providers/registry";
+import { runAccessScan } from "@/lib/access/scan";
+import type { TargetRef } from "@/lib/access/types";
+import * as githubOrg from "@/lib/integrations/github-org";
+
+import { ORG, githubTeam } from "../fixtures/access";
+import type { FakeOrgWorld } from "../fixtures/fake-github-org";
+import {
+  addMember,
+  addTeam,
+  addUser,
+  createWorld,
+  installFakeGithubOrg,
+  invite,
+  putInTeam,
+} from "../fixtures/fake-github-org";
+import {
+  createTestMember,
+  insertRule,
+  membershipsOf,
+  resetAccessTables,
+} from "./access-helpers";
+import { getAdminMemberId, resetMembersAndSections } from "./helpers";
+
+vi.mock("@/lib/integrations/github-org", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("@/lib/integrations/github-org")>();
+  const replaced = Object.fromEntries(
+    Object.entries(original)
+      .filter(
+        ([name, value]) => typeof value === "function" && /^[a-z]/.test(name),
+      )
+      .map(([name]) => [name, vi.fn()]),
+  );
+  return { ...original, ...replaced };
+});
+
+vi.mock("@/lib/integrations/github", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/integrations/github")>()),
+  isGithubConfigured: () => true,
+  getGithubOrgName: () => "Solvro",
+}));
+
+vi.mock("@/lib/current-member", () => ({
+  getCurrentMember: async () => ({ id: await getAdminMemberId() }),
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+const ORG_TARGET: TargetRef = ORG;
+
+async function memberWithLogin(
+  fullName: string,
+  githubUsername: string | null,
+) {
+  const [created] = await db
+    .insert(member)
+    .values({ fullName, status: "active", githubUsername })
+    .returning();
+  return created.id;
+}
+
+async function accountOf(externalId: string) {
+  const account = await db.query.externalAccount.findFirst({
+    where: eq(externalAccount.externalId, externalId),
+  });
+  if (account === undefined) {
+    throw new Error(`No account ${externalId}`);
+  }
+  return account;
+}
+
+describe("GitHub provider scan and identity", () => {
+  let world: FakeOrgWorld;
+
+  beforeEach(async () => {
+    await resetMembersAndSections();
+    await resetAccessTables();
+    await db.delete(githubExternalContributor);
+    world = createWorld();
+    installFakeGithubOrg(world, vi.mocked(githubOrg));
+    registerAccessProvider(githubAccessProvider);
+  });
+
+  const scan = async () => runAccessScan(githubAccessProvider);
+
+  it("is registered for server-side entry points", () => {
+    expect(getAccessProvider("github")).toBe(githubAccessProvider);
+  });
+
+  describe("identity", () => {
+    it("links a stored login to its numeric id without touching GitHub", async () => {
+      addMember(world, 10, "janK");
+      const memberId = await memberWithLogin("Jan Kowalski", "JANk ");
+
+      const outcome = await scan();
+
+      expect(outcome.status).toBe("succeeded");
+      const account = await accountOf("10");
+      expect(account).toMatchObject({
+        memberId,
+        disposition: "linked",
+        linkSource: "matched",
+        handle: "janK",
+      });
+      expect(world.writes).toEqual([]);
+    });
+
+    it("resolves the login of a member who is not in the organization yet", async () => {
+      addUser(world, 11, "newbie");
+      const memberId = await memberWithLogin("Nowy Członek", "newbie");
+
+      await scan();
+
+      const account = await accountOf("11");
+      expect(account.memberId).toBe(memberId);
+      expect(await membershipsOf(account.id)).toEqual([]);
+    });
+
+    it("reports a login that does not exist as a missing identity", async () => {
+      const memberId = await memberWithLogin("Duch", "no-such-user");
+      await insertRule(ORG_TARGET, {
+        subjectType: "member_status",
+        statuses: ["active"],
+      });
+
+      await scan();
+
+      const discrepancies = await getDiscrepancies({ provider: "github" });
+      expect(
+        discrepancies
+          .filter(({ memberId: id }) => id === memberId)
+          .map(({ kind }) => kind),
+      ).toEqual(["missing_identity"]);
+      expect(await db.query.externalAccount.findMany()).toEqual([]);
+    });
+
+    it("leaves a login shared by two members to the board", async () => {
+      addMember(world, 12, "dup");
+      const first = await memberWithLogin("Pierwszy", "dup");
+      const second = await memberWithLogin("Drugi", "DUP");
+
+      await scan();
+
+      const account = await accountOf("12");
+      expect(account).toMatchObject({
+        memberId: null,
+        disposition: "unmatched",
+      });
+      const discrepancies = await getDiscrepancies({ provider: "github" });
+      const unknown = discrepancies.find(
+        ({ kind }) => kind === "unknown_account",
+      );
+      expect(
+        unknown?.candidates.map(({ memberId }) => memberId).toSorted(),
+      ).toEqual([first, second].toSorted());
+      const collisions = discrepancies.filter(
+        ({ details }) => details?.reason === "login_collision",
+      );
+      expect(collisions.map(({ memberId }) => memberId).toSorted()).toEqual(
+        [first, second].toSorted(),
+      );
+      expect(collisions[0].details).toMatchObject({ login: "dup" });
+    });
+
+    it("follows a login change by id, audits it and proposes updating the profile", async () => {
+      addMember(world, 10, "old-login");
+      const memberId = await memberWithLogin("Jan Kowalski", "old-login");
+      await scan();
+      const before = await accountOf("10");
+      const [project1] = await db
+        .insert(project)
+        .values({ name: "Rename", slug: `rename-${String(Date.now())}` })
+        .returning();
+      const [repo] = await db
+        .insert(projectRepository)
+        .values({
+          projectId: project1.id,
+          githubRepoFullName: "Solvro/rename",
+          githubRepoId: "42",
+        })
+        .returning();
+      await db.insert(githubActivityEvent).values({
+        projectRepositoryId: repo.id,
+        projectId: project1.id,
+        memberId: null,
+        githubLogin: "new-login",
+        type: "commit",
+        externalId: "abc",
+        occurredAt: new Date(),
+        url: "https://github.com/Solvro/rename/commit/abc",
+      });
+
+      const user = world.users.get(10);
+      if (user === undefined) {
+        throw new Error("fixture");
+      }
+      user.login = "new-login";
+      await scan();
+
+      const after = await accountOf("10");
+      expect(after).toMatchObject({
+        id: before.id,
+        memberId,
+        handle: "new-login",
+      });
+      const events = await db.query.accessEvent.findMany({
+        where: eq(accessEvent.action, "login_rename"),
+      });
+      expect(events).toHaveLength(1);
+      expect(events[0].detail).toContain("old-login → new-login");
+      expect(await listGithubLoginRenames()).toEqual([
+        expect.objectContaining({
+          accountId: before.id,
+          currentLogin: "old-login",
+          githubLogin: "new-login",
+        }),
+      ]);
+      expect(world.writes).toEqual([]);
+
+      await acceptGithubLoginRename(before.id);
+
+      const updated = await db.query.member.findFirst({
+        where: eq(member.id, memberId),
+      });
+      expect(updated?.githubUsername).toBe("new-login");
+      expect(await listGithubLoginRenames()).toEqual([]);
+      const activity = await db.query.githubActivityEvent.findFirst();
+      expect(activity?.memberId).toBe(memberId);
+    });
+
+    it("refuses to move a profile onto a login another member holds", async () => {
+      addMember(world, 10, "taken");
+      await memberWithLogin("Pierwszy", "old");
+      await scan();
+      const account = await accountOf("10");
+      const owner = await memberWithLogin("Drugi", "other");
+      await db
+        .update(externalAccount)
+        .set({ memberId: owner, disposition: "linked", linkSource: "manual" })
+        .where(eq(externalAccount.id, account.id));
+      await memberWithLogin("Trzeci", "TAKEN");
+
+      await expect(acceptGithubLoginRename(account.id)).rejects.toThrow(
+        "Ten login jest już zapisany u innego członka.",
+      );
+    });
+
+    it("looks a typed login up for confirmation", async () => {
+      addUser(world, 20, "someone", { name: "Ktoś" });
+
+      const lookup = await lookupGithubAccountForLink("SomeOne");
+
+      expect(lookup).toMatchObject({
+        newAccount: {
+          provider: "github",
+          externalId: "20",
+          handle: "someone",
+          displayName: "Ktoś",
+        },
+        linkedMember: null,
+      });
+      expect(await lookupGithubAccountForLink("nobody")).toBeNull();
+    });
+
+    it("marks known external contributors as ignored", async () => {
+      addUser(world, 30, "Outsider");
+      world.outsideCollaborators.add(30);
+      await db
+        .insert(githubExternalContributor)
+        .values({ githubLogin: "outsider" });
+
+      await scan();
+
+      expect(await accountOf("30")).toMatchObject({
+        disposition: "ignored",
+        ignoreReason: "zewnętrzny kontrybutor",
+      });
+    });
+  });
+
+  describe("inventory", () => {
+    it("records owners, bots, invitations and failed invitations", async () => {
+      addMember(world, 1, "owner", "admin");
+      addMember(world, 2, "ci-bot", "member", { type: "Bot" });
+      addMember(world, 3, "regular");
+      addUser(world, 4, "invited");
+      const invitation = invite(world, 4, new Date("2026-05-30T10:00:00Z"));
+      addUser(world, 5, "no-2fa");
+      world.failedInvitations.push({
+        id: 77,
+        userId: 5,
+        reason: "Two factor authentication required",
+      });
+      world.invitations.push({
+        id: 78,
+        userId: null,
+        email: "Guest@Example.com",
+        createdAt: new Date("2026-05-30T10:00:00Z"),
+      });
+
+      await scan();
+
+      expect(await accountOf("1")).toMatchObject({ isOwner: true });
+      expect(await accountOf("2")).toMatchObject({ isBot: true });
+      const invited = await accountOf("4");
+      const [invitedRow] = await db.query.externalMembership.findMany({
+        where: eq(externalMembership.externalAccountId, invited.id),
+      });
+      expect(invitedRow).toMatchObject({
+        state: "invited",
+        externalRef: String(invitation.id),
+        expiresAt: new Date("2026-06-06T10:00:00Z"),
+      });
+      const failed = await accountOf("5");
+      const [failedRow] = await db.query.externalMembership.findMany({
+        where: eq(externalMembership.externalAccountId, failed.id),
+      });
+      expect(failedRow).toMatchObject({ state: "invite_failed" });
+      expect(failedRow.detail).toContain("2FA");
+      const emailAccount = await accountOf("email:guest@example.com");
+      expect(emailAccount.displayName).toBe("Guest@Example.com");
+
+      const unknown = (await getDiscrepancies({ provider: "github" }))
+        .filter(({ kind }) => kind === "unknown_account")
+        .map(({ account }) => account?.externalId)
+        .toSorted();
+      // Owners and bots are protected; failed invitations hold nothing.
+      expect(unknown).toEqual(["3", "4", "email:guest@example.com"]);
+      const emailDiscrepancy = (
+        await getDiscrepancies({ provider: "github" })
+      ).find(({ account }) => account?.externalId.startsWith("email:"));
+      expect(emailDiscrepancy?.operations.map(({ kind }) => kind)).toEqual([
+        "cancel_invite",
+      ]);
+    });
+
+    it("keeps outside collaborators as accounts without memberships", async () => {
+      addUser(world, 6, "outside");
+      world.outsideCollaborators.add(6);
+
+      await scan();
+
+      const account = await accountOf("6");
+      expect(await membershipsOf(account.id)).toEqual([]);
+      expect(
+        (await getDiscrepancies({ provider: "github" })).filter(
+          ({ kind }) => kind === "unknown_account",
+        ),
+      ).toEqual([]);
+    });
+
+    it("stores only direct team members, with the parent relation", async () => {
+      addMember(world, 1, "parent-member");
+      addMember(world, 2, "child-member");
+      addMember(world, 3, "child-lead");
+      addTeam(world, 100, "Parent");
+      addTeam(world, 101, "Child", 100);
+      putInTeam(world, 100, 1);
+      putInTeam(world, 101, 2);
+      putInTeam(world, 101, 3, "maintainer");
+
+      await scan();
+
+      const parent = githubTeam("100");
+      const child = githubTeam("101");
+      const memberships = async (target: TargetRef) =>
+        (
+          await db.query.externalMembership.findMany({
+            where: eq(externalMembership.targetId, target.id),
+          })
+        )
+          .map(({ externalAccountId, accessLevel }) => ({
+            externalAccountId,
+            accessLevel,
+          }))
+          .toSorted((a, b) =>
+            a.externalAccountId.localeCompare(b.externalAccountId),
+          );
+      expect(await memberships(parent)).toHaveLength(1);
+      expect(
+        (await memberships(child))
+          .map(({ accessLevel }) => accessLevel)
+          .toSorted(),
+      ).toEqual(["maintainer", "member"]);
+      const childTarget = await db.query.accessTarget.findFirst({
+        where: eq(accessTarget.externalId, "101"),
+      });
+      expect(childTarget).toMatchObject({
+        label: "Child",
+        parentExternalId: "100",
+        manageable: true,
+        metadata: { slug: "child", nodeId: "node-101" },
+      });
+    });
+
+    it("treats a deleted team as missing, not empty", async () => {
+      addMember(world, 1, "jan");
+      addTeam(world, 100, "KN Solvro");
+      putInTeam(world, 100, 1);
+      const memberId = await memberWithLogin("Jan", "jan");
+      await insertRule(githubTeam("100"), {
+        subjectType: "member_status",
+        statuses: ["active"],
+        level: "member",
+      });
+      await scan();
+
+      world.teams = [];
+      world.teamMembers.delete(100);
+      await scan();
+
+      const target = await db.query.accessTarget.findFirst({
+        where: eq(accessTarget.externalId, "100"),
+      });
+      expect(target?.deletedAt).not.toBeNull();
+      const account = await accountOf("1");
+      expect(
+        (await membershipsOf(account.id)).filter((key) =>
+          key.startsWith("github_team"),
+        ),
+      ).toEqual([]);
+      const discrepancies = await getDiscrepancies({
+        provider: "github",
+        memberId,
+      });
+      expect(discrepancies).toEqual([
+        expect.objectContaining({
+          kind: "missing_access",
+          operations: [
+            expect.objectContaining({ precondition: "target_missing" }),
+          ],
+        }),
+      ]);
+    });
+
+    it("makes teams read-only when the app may not write members", async () => {
+      world.installation.permissions.members = "read";
+      addTeam(world, 100, "Team");
+
+      await scan();
+
+      const target = await db.query.accessTarget.findFirst({
+        where: eq(accessTarget.externalId, "100"),
+      });
+      expect(target?.manageable).toBe(false);
+    });
+
+    it("keeps the previous snapshot when a scan fails halfway", async () => {
+      addMember(world, 1, "jan");
+      await scan();
+      const before = await db.query.externalMembership.findMany();
+
+      world.readError = new Error("GitHub unavailable");
+      const outcome = await scan();
+
+      expect(outcome).toMatchObject({
+        status: "failed",
+        error: "GitHub unavailable",
+      });
+      expect(await db.query.externalMembership.findMany()).toEqual(before);
+    });
+
+    it("refreshes single accounts with their team memberships", async () => {
+      addMember(world, 1, "jan");
+      addMember(world, 2, "ola");
+      addTeam(world, 100, "KN Solvro");
+      putInTeam(world, 100, 2);
+      await insertRule(githubTeam("100"), {
+        subjectType: "member_status",
+        statuses: ["active"],
+      });
+      await scan();
+      putInTeam(world, 100, 1, "maintainer");
+      world.members.delete(2);
+
+      const outcome = await runAccessScan(githubAccessProvider, {
+        accountExternalIds: ["1", "2"],
+      });
+
+      expect(outcome.status).toBe("succeeded");
+      expect(await membershipsOf((await accountOf("1")).id)).toEqual([
+        "github_org:Solvro:member",
+        "github_team:100:member",
+      ]);
+      expect(await membershipsOf((await accountOf("2")).id)).toEqual([]);
+    });
+  });
+
+  describe("health", () => {
+    it("warns about selected repositories and names missing permissions", async () => {
+      world.installation.repositorySelection = "selected";
+      world.installation.permissions = { members: "read", metadata: "read" };
+      world.installation.events = ["organization"];
+
+      const health = await githubAccessProvider.getHealth();
+
+      expect(health.status).toBe("degraded");
+      expect(health.warnings.join(" ")).toContain("wybranych repozytoriów");
+      const byKey = Object.fromEntries(
+        health.checks.map((check) => [check.key, check]),
+      );
+      expect(byKey.scan.ok).toBe(true);
+      expect(byKey.members_write.detail).toContain("Members: zapis");
+      expect(byKey.activity.detail).toContain("Contents: odczyt");
+    });
+  });
+
+  describe("default rules", () => {
+    it("offers the organization rule and the KN Solvro team once it is known", async () => {
+      expect(await githubAccessProvider.defaultRules()).toHaveLength(1);
+      addTeam(world, 100, "KN Solvro");
+
+      await scan();
+
+      const rules = await githubAccessProvider.defaultRules();
+      expect(
+        rules.map(({ target, statuses }) => [target.kind, target.id, statuses]),
+      ).toEqual([
+        ["github_org", "Solvro", ["new", "active", "honorary"]],
+        ["github_team", "100", ["active"]],
+      ]);
+    });
+  });
+});
