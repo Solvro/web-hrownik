@@ -1,0 +1,331 @@
+import { ACCESS_PROVIDER_LABELS, isRootTarget, targetKey } from "./catalog";
+import type {
+  AccessTargetKind,
+  AccountSnapshot,
+  DiscrepancyKind,
+  MembershipState,
+  OperationKind,
+  OperationStatus,
+  PlannedOperation,
+  Precondition,
+  TargetRef,
+} from "./types";
+
+/**
+ * Polish, non-technical wording for access operations, discrepancies and
+ * their states — shared by the diff panel, discrepancy tables and history.
+ */
+
+export interface DescribeLabels {
+  /** By `targetKey`. */
+  targets?: Readonly<Record<string, string>>;
+  members?: Readonly<Record<string, string>>;
+}
+
+/** „serwer Discord", „rola", „zespół" … with the genitive for „z …"/„do …". */
+const TARGET_NOUNS: Record<
+  AccessTargetKind,
+  { nominative: string; genitive: string; locative: string }
+> = {
+  discord_guild: {
+    nominative: "serwer Discord",
+    genitive: "serwera Discord",
+    locative: "na serwerze Discord",
+  },
+  discord_role: { nominative: "rola", genitive: "roli", locative: "w roli" },
+  github_org: {
+    nominative: "organizacja GitHub",
+    genitive: "organizacji GitHub",
+    locative: "w organizacji GitHub",
+  },
+  github_team: {
+    nominative: "zespół",
+    genitive: "zespołu",
+    locative: "w zespole",
+  },
+  github_repo: {
+    nominative: "repozytorium",
+    genitive: "repozytorium",
+    locative: "w repozytorium",
+  },
+  drive: {
+    nominative: "dysk współdzielony",
+    genitive: "dysku współdzielonego",
+    locative: "na dysku współdzielonym",
+  },
+};
+
+export const TARGET_KIND_LABELS: Record<AccessTargetKind, string> = {
+  discord_guild: "Serwer Discord",
+  discord_role: "Rola Discord",
+  github_org: "Organizacja GitHub",
+  github_team: "Zespół GitHub",
+  github_repo: "Repozytorium GitHub",
+  drive: "Dysk współdzielony",
+};
+
+export const ACCESS_LEVEL_LABELS: Record<string, string> = {
+  member: "członek",
+  maintainer: "opiekun (maintainer)",
+  pull: "odczyt",
+  triage: "selekcja zgłoszeń",
+  push: "zapis",
+  maintain: "utrzymanie",
+  admin: "administrator",
+  reader: "czytelnik",
+  commenter: "komentujący",
+  writer: "edytor",
+  fileOrganizer: "menedżer treści",
+  organizer: "menedżer",
+};
+
+export function levelLabel(level: string | null): string {
+  if (level === null) {
+    return "brak";
+  }
+  return ACCESS_LEVEL_LABELS[level] ?? level;
+}
+
+export function targetLabel(
+  target: TargetRef,
+  labels: DescribeLabels = {},
+): string {
+  return labels.targets?.[targetKey(target)] ?? target.id;
+}
+
+/** E.g. „rola „Backend"", „serwer Discord „Solvro"". */
+export function describeTarget(
+  target: TargetRef,
+  labels: DescribeLabels = {},
+): string {
+  return `${TARGET_NOUNS[target.kind].nominative} „${targetLabel(target, labels)}"`;
+}
+
+/** „@handle" or the display name; „konto" without either. */
+export function accountName(account: AccountSnapshot | null): string {
+  if (account === null) {
+    return "brak konta";
+  }
+  if (account.handle !== null && account.handle !== "") {
+    return `@${account.handle}`;
+  }
+  return account.displayName ?? account.externalId;
+}
+
+function where(target: TargetRef, labels: DescribeLabels) {
+  const noun = TARGET_NOUNS[target.kind];
+  return `${noun.genitive} „${targetLabel(target, labels)}"`;
+}
+
+/** One sentence per operation, e.g. „Nadaj rolę „Backend"". */
+export function describeOperation(
+  operation: Pick<
+    PlannedOperation,
+    "kind" | "target" | "level" | "previousLevel" | "grantee" | "account"
+  >,
+  labels: DescribeLabels = {},
+): string {
+  const { target } = operation;
+  const name = targetLabel(target, labels);
+  const platform = ACCESS_PROVIDER_LABELS[target.provider];
+
+  switch (operation.kind) {
+    case "invite": {
+      if (operation.account === null) {
+        return target.kind === "discord_guild"
+          ? `Utwórz jednorazowy link zaproszenia na serwer Discord „${name}"`
+          : `Wyślij zaproszenie do ${where(target, labels)}`;
+      }
+      return `Zaproś do ${where(target, labels)}`;
+    }
+    case "cancel_invite": {
+      return `Anuluj zaproszenie do ${where(target, labels)}`;
+    }
+    case "add": {
+      if (target.kind === "discord_role") {
+        return `Nadaj rolę „${name}"`;
+      }
+      const level =
+        operation.level === null
+          ? ""
+          : ` (poziom: ${levelLabel(operation.level)})`;
+      return `Dodaj do ${where(target, labels)}${level}`;
+    }
+    case "remove": {
+      if (target.kind === "discord_role") {
+        return `Odbierz rolę „${name}"`;
+      }
+      return `Usuń z ${where(target, labels)}`;
+    }
+    case "set_level": {
+      return `Zmień poziom ${TARGET_NOUNS[target.kind].locative} „${name}": ${levelLabel(operation.previousLevel)} → ${levelLabel(operation.level)}`;
+    }
+    case "remove_from_platform": {
+      return isRootTarget(target)
+        ? `Usuń z ${where(target, labels)}`
+        : `Usuń z platformy ${platform}`;
+    }
+    case "set_target_permission": {
+      const grantee =
+        operation.grantee === null
+          ? ""
+          : ` dla ${where(operation.grantee, labels)}`;
+      return `Ustaw dostęp do ${where(target, labels)}${grantee}: ${levelLabel(operation.previousLevel)} → ${levelLabel(operation.level)}`;
+    }
+  }
+}
+
+/** Taking access away; shown as a destructive line. */
+export function isDestructiveOperation(
+  operation: Pick<PlannedOperation, "kind" | "level" | "previousLevel">,
+): boolean {
+  return (
+    operation.kind === "remove" ||
+    operation.kind === "remove_from_platform" ||
+    operation.kind === "cancel_invite" ||
+    (operation.kind === "set_target_permission" && operation.level === null)
+  );
+}
+
+export const OPERATION_KIND_LABELS: Record<OperationKind, string> = {
+  invite: "Zaproszenie",
+  cancel_invite: "Anulowanie zaproszenia",
+  add: "Nadanie dostępu",
+  remove: "Odebranie dostępu",
+  set_level: "Zmiana poziomu",
+  remove_from_platform: "Usunięcie z platformy",
+  set_target_permission: "Zmiana uprawnień",
+};
+
+export function describePrecondition(
+  precondition: Precondition,
+  target: TargetRef,
+): string {
+  const platform = ACCESS_PROVIDER_LABELS[target.provider];
+  switch (precondition) {
+    case "missing_identity": {
+      return `Członek nie ma powiązanego konta ${platform}. Powiąż konto, żeby wykonać tę zmianę.`;
+    }
+    case "awaiting_membership": {
+      return target.provider === "discord"
+        ? "Najpierw konto musi dołączyć do serwera."
+        : "Najpierw konto musi dołączyć do organizacji.";
+    }
+    case "sends_invite": {
+      return "Wyśle też zaproszenie do organizacji.";
+    }
+    case "target_missing": {
+      return `Ten cel nie istnieje już na platformie ${platform}.`;
+    }
+    case "not_manageable": {
+      return `HRownik nie ma uprawnień do zmiany tego celu na platformie ${platform}.`;
+    }
+  }
+}
+
+export const BLOCKED_UNAUTHORIZED_MESSAGE =
+  "Wymaga zarządu — zmiana zostanie zapisana jako rozbieżność do przejrzenia.";
+
+export const OPERATION_STATUS_LABELS: Record<OperationStatus, string> = {
+  pending: "W kolejce",
+  running: "W trakcie",
+  succeeded: "Wykonano",
+  failed: "Błąd",
+  skipped: "Pominięto",
+  cancelled: "Anulowano",
+};
+
+export const DISCREPANCY_KIND_LABELS: Record<DiscrepancyKind, string> = {
+  missing_access: "Brakujący dostęp",
+  extra_access: "Nadmiarowy dostęp",
+  level_mismatch: "Inny poziom dostępu",
+  missing_identity: "Brak powiązanego konta",
+  pending_invite: "Oczekujące zaproszenie",
+  invite_failed: "Nieudane zaproszenie",
+  unknown_account: "Konto spoza HRownika",
+  repo_permission_mismatch: "Inne uprawnienia do repozytorium",
+  direct_repo_access: "Bezpośredni dostęp do repozytorium",
+};
+
+export const MEMBERSHIP_STATE_LABELS: Record<MembershipState, string> = {
+  member: "Ma dostęp",
+  invited: "Zaproszony",
+  invite_failed: "Zaproszenie nieudane",
+  collaborator: "Współpracownik",
+};
+
+/** „stan z 12 minut temu" helper: the snapshot is stale after a day. */
+export const STALE_SCAN_MS = 24 * 60 * 60 * 1000;
+
+export function isScanStale(finishedAt: Date | null, now: Date): boolean {
+  return (
+    finishedAt === null || now.getTime() - finishedAt.getTime() > STALE_SCAN_MS
+  );
+}
+
+/** Badge of a target on the member access card. */
+export type MemberAccessBadge =
+  "granted" | "invited" | "missing" | "extra" | "exception";
+
+export const MEMBER_ACCESS_BADGE_LABELS: Record<MemberAccessBadge, string> = {
+  granted: "Ma dostęp",
+  invited: "Zaproszony",
+  missing: "Brakuje",
+  extra: "Nadmiarowy",
+  exception: "Wyjątek",
+};
+
+export function accessBadge(input: {
+  expected: boolean;
+  actual: MembershipState | null;
+  hasException: boolean;
+}): MemberAccessBadge {
+  if (input.hasException) {
+    return "exception";
+  }
+  if (input.actual === "invited") {
+    return "invited";
+  }
+  const holds = input.actual === "member" || input.actual === "collaborator";
+  if (input.expected) {
+    return holds ? "granted" : "missing";
+  }
+  return holds ? "extra" : "missing";
+}
+
+/** What the executor reported for one operation of a committed change. */
+export interface ExecutionSummary {
+  queued: boolean;
+  operations: { status: OperationStatus; inviteUrl: string | null }[];
+}
+
+/**
+ * Whether the operator has to see the results: an invite link to hand
+ * over, or operations that failed or were left for the background worker.
+ */
+export function executionsNeedAttention(
+  executions: readonly ExecutionSummary[],
+): boolean {
+  return executions.some(
+    (execution) =>
+      execution.queued ||
+      execution.operations.some(
+        (operation) =>
+          operation.inviteUrl !== null ||
+          operation.status === "failed" ||
+          operation.status === "pending",
+      ),
+  );
+}
+
+/** Whether a preview shows anything (operations or blocked ones) at all. */
+export function previewHasChanges(preview: {
+  providers: readonly {
+    operations: readonly unknown[];
+    blocked: readonly unknown[];
+  }[];
+}): boolean {
+  return preview.providers.some(
+    (provider) => provider.operations.length > 0 || provider.blocked.length > 0,
+  );
+}

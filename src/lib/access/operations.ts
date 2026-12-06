@@ -1,12 +1,17 @@
-import { TransactionRollbackError } from "drizzle-orm";
+import { TransactionRollbackError, inArray } from "drizzle-orm";
 import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 
 import type { DatabaseExecutor, Transaction } from "@/db";
 import { db } from "@/db";
-import { accessOperation, accessOperationBatch } from "@/db/schema/access";
+import {
+  accessOperation,
+  accessOperationBatch,
+  externalAccount,
+} from "@/db/schema/access";
 import type { MemberPermissions } from "@/lib/permissions";
 
 import { canApplyOperation } from "./authorization";
+import { targetKey } from "./catalog";
 import type { BatchExecutionResult } from "./executor";
 import { executeBatch } from "./executor";
 import { computeExpectedAccessForMembers } from "./expected";
@@ -24,6 +29,7 @@ import {
 import type { ProviderSnapshot } from "./state";
 import type {
   AccessProviderKey,
+  AccessRuleInput,
   AccessSubjectSnapshot,
   AccountState,
   MemberFacts,
@@ -72,8 +78,27 @@ export interface AccessPreviewProvider {
   applyByDefault: boolean;
 }
 
+/** Names for rendering operations (targets, members, account avatars). */
+export interface AccessPreviewLabels {
+  /** By `targetKey`. */
+  targets: Record<string, string>;
+  members: Record<string, string>;
+  /** By external_account.id. */
+  avatars: Record<string, string>;
+}
+
 export interface AccessPreview {
   providers: AccessPreviewProvider[];
+  labels: AccessPreviewLabels;
+}
+
+export const EMPTY_ACCESS_PREVIEW: AccessPreview = {
+  providers: [],
+  labels: { targets: {}, members: {}, avatars: {} },
+};
+
+function configuredProviders(): AccessProvider[] {
+  return listAccessProviders().filter((provider) => provider.isConfigured());
 }
 
 export interface AccessApproval {
@@ -95,6 +120,8 @@ interface PlannedChange<T> {
   /** Created member id → stable alias, for fingerprints. */
   aliases: Map<string, string>;
   plans: ProviderPlan[];
+  snapshots: ProviderSnapshot[];
+  rules: AccessRuleInput[];
   factsBefore: MemberFacts[];
   factsAfter: MemberFacts[];
   accountsBefore: AccountState[];
@@ -130,9 +157,7 @@ async function planChange<T>(
   scope: AccessChangeScope<T>,
   now: Date,
 ): Promise<PlannedChange<T>> {
-  const providers = listAccessProviders().filter((provider) =>
-    provider.isConfigured(),
-  );
+  const providers = configuredProviders();
   const existingIds = scope.memberIds ?? [];
   const factsBefore = await loadMemberFacts(tx, existingIds);
   const rulesBefore = await loadAccessRules(tx);
@@ -161,8 +186,10 @@ async function planChange<T>(
   const after = computeExpectedAccessForMembers(factsAfter, rulesAfter);
 
   const plans: ProviderPlan[] = [];
+  const snapshots: ProviderSnapshot[] = [];
   for (const provider of providers) {
     const snapshot = await loadProviderSnapshot(tx, provider.key);
+    snapshots.push(snapshot);
     const context = buildPlanContext(
       provider,
       snapshot,
@@ -187,6 +214,8 @@ async function planChange<T>(
     result,
     aliases: new Map(createdIds.map((id, index) => [id, `created:${index}`])),
     plans,
+    snapshots,
+    rules: [...rulesBefore, ...rulesAfter],
     factsBefore,
     factsAfter,
     accountsBefore: [...snapshotsBefore.values()].flatMap(
@@ -213,22 +242,76 @@ function splitOperations(
   return { applicable, blocked };
 }
 
+async function loadAvatars(
+  plans: readonly ProviderPlan[],
+): Promise<Record<string, string>> {
+  const accountIds = [
+    ...new Set(
+      plans.flatMap(({ operations }) =>
+        operations.flatMap(({ account }) =>
+          account?.accountId == null ? [] : [account.accountId],
+        ),
+      ),
+    ),
+  ];
+  if (accountIds.length === 0) {
+    return {};
+  }
+  const rows = await db
+    .select({ id: externalAccount.id, avatarUrl: externalAccount.avatarUrl })
+    .from(externalAccount)
+    .where(inArray(externalAccount.id, accountIds));
+  return Object.fromEntries(
+    rows.flatMap(({ id, avatarUrl }) =>
+      avatarUrl === null ? [] : [[id, avatarUrl]],
+    ),
+  );
+}
+
+function previewLabels<T>(
+  planned: PlannedChange<T>,
+  avatars: Record<string, string>,
+): AccessPreviewLabels {
+  const targets: Record<string, string> = {};
+  for (const rule of planned.rules) {
+    if (rule.targetLabel !== null) {
+      targets[targetKey(rule.target)] = rule.targetLabel;
+    }
+  }
+  for (const snapshot of planned.snapshots) {
+    for (const state of snapshot.targets) {
+      targets[targetKey(state.target)] = state.label;
+    }
+  }
+  const members: Record<string, string> = {};
+  for (const facts of [...planned.factsBefore, ...planned.factsAfter]) {
+    members[facts.memberId] = facts.fullName;
+  }
+  return { targets, members, avatars };
+}
+
 /**
  * The platform changes a mutation would cause, per platform, without
  * keeping the mutation. `mutate` must only touch the database (it runs in
- * a rolled-back transaction, and again on commit).
+ * a rolled-back transaction, and again on commit). Without a configured
+ * platform there is nothing to preview and the mutation doesn't run.
  */
 export async function previewAccessChanges<T>(
   mutate: AccessMutation<T>,
   options: AccessChangeScope<T> & { permissions: MemberPermissions },
 ): Promise<AccessPreview> {
+  if (configuredProviders().length === 0) {
+    return EMPTY_ACCESS_PREVIEW;
+  }
   const planned = await retryOnSerializationFailure(async () =>
     withRollback(
       async (tx) => planChange(tx, mutate, options, new Date()),
       SNAPSHOT_ISOLATION,
     ),
   );
+  const avatars = await loadAvatars(planned.plans);
   return {
+    labels: previewLabels(planned, avatars),
     providers: planned.plans.map(({ provider, operations }) => {
       const { applicable, blocked } = splitOperations(
         options.permissions,
@@ -268,6 +351,9 @@ export async function commitWithAccessChanges<T>(
     origin: string;
   },
 ): Promise<CommitResult<T>> {
+  if (configuredProviders().length === 0) {
+    return { result: await db.transaction(mutate), executions: [] };
+  }
   const { result, batchIds } = await retryOnSerializationFailure(async () =>
     db.transaction(async (tx) => {
       const planned = await planChange(tx, mutate, options, new Date());
