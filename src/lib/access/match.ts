@@ -24,7 +24,8 @@ function normalize(field: MatchHint["field"], value: string): string {
     case "discordHandle": {
       return trimmed.replace(/^@/u, "").toLowerCase();
     }
-    default: {
+    case "githubUsername":
+    case "email": {
       return trimmed.toLowerCase();
     }
   }

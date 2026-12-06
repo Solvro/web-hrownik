@@ -49,17 +49,13 @@ function leftGuild(): NonNullable<Failure["memberships"]> {
 }
 
 function permissionMessage(operation: PlannedOperation): string {
-  switch (operation.kind) {
-    case "invite": {
-      return "Bot nie może tworzyć zaproszeń. Sprawdź uprawnienie „Tworzenie zaproszeń” na kanale zaproszeń.";
-    }
-    case "remove_from_platform": {
-      return "Bot nie może usunąć tej osoby z serwera. Brakuje uprawnienia „Wyrzucanie członków” albo osoba ma rolę nad rolą bota.";
-    }
-    default: {
-      return "Bot nie może zmienić tej roli. Sprawdź uprawnienie „Zarządzanie rolami” i czy rola bota jest nad zmienianą rolą.";
-    }
+  if (operation.kind === "invite") {
+    return "Bot nie może tworzyć zaproszeń. Sprawdź uprawnienie „Tworzenie zaproszeń” na kanale zaproszeń.";
   }
+  if (operation.kind === "remove_from_platform") {
+    return "Bot nie może usunąć tej osoby z serwera. Brakuje uprawnienia „Wyrzucanie członków” albo osoba ma rolę nad rolą bota.";
+  }
+  return "Bot nie może zmienić tej roli. Sprawdź uprawnienie „Zarządzanie rolami” i czy rola bota jest nad zmienianą rolą.";
 }
 
 /**
@@ -264,26 +260,21 @@ export async function readDiscordLiveState(
     return "unknown";
   }
   try {
-    switch (operation.kind) {
-      case "add":
-      case "remove": {
-        const member = await getGuildMember(operation.account.externalId);
-        if (member === null) {
-          // Execution reports the missing account and updates the snapshot.
-          return "not_applied";
-        }
-        const holds = member.roles.includes(operation.target.id);
-        return holds === (operation.kind === "add") ? "applied" : "not_applied";
+    if (operation.kind === "add" || operation.kind === "remove") {
+      const member = await getGuildMember(operation.account.externalId);
+      if (member === null) {
+        // Execution reports the missing account and updates the snapshot.
+        return "not_applied";
       }
-      case "remove_from_platform": {
-        const member = await getGuildMember(operation.account.externalId);
-        return member === null ? "applied" : "not_applied";
-      }
-      default: {
-        // Invites must report the account's real state themselves.
-        return "unknown";
-      }
+      const holds = member.roles.includes(operation.target.id);
+      return holds === (operation.kind === "add") ? "applied" : "not_applied";
     }
+    if (operation.kind === "remove_from_platform") {
+      const member = await getGuildMember(operation.account.externalId);
+      return member === null ? "applied" : "not_applied";
+    }
+    // Invites must report the account's real state themselves.
+    return "unknown";
   } catch {
     // The operation itself will hit the same error and report it properly.
     return "unknown";
