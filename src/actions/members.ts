@@ -286,16 +286,16 @@ export async function deleteMember(
     where: and(eq(teamMember.memberId, memberId), isNull(teamMember.leftAt)),
     with: { team: true },
   });
-  for (const membership of activeMemberships) {
-    await revokeTeamAccess(membership.team, memberRow);
-  }
-
   const { executions } = await commitWithAccessChanges(mutate, {
     memberIds,
     permissions,
     approved: accessApprovalsSchema.parse(approved),
     origin: "member.delete",
   });
+  // Legacy team sync, only once the deletion is committed.
+  for (const membership of activeMemberships) {
+    await revokeTeamAccess(membership.team, memberRow);
+  }
   revalidatePath("/members");
   return redirectUnlessResultsMatter("/members", executions);
 }
