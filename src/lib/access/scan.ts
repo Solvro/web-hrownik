@@ -4,11 +4,11 @@ import {
   desc,
   eq,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
   lt,
-  lte,
   ne,
   not,
   notInArray,
@@ -273,7 +273,7 @@ function keptBeyondScan(
   scanStartedAt: Date,
   now: Date,
 ): SQL {
-  const newer = gt(externalMembership.seenAt, scanStartedAt);
+  const newer = gte(externalMembership.seenAt, scanStartedAt);
   const invisibleInvite = and(
     eq(externalMembership.state, "invited"),
     or(
@@ -382,7 +382,7 @@ async function replaceMemberships(
           seenAt: sql`excluded.seen_at`,
         },
         // A kept row wins unless the scan sees the account as a member.
-        setWhere: sql`excluded.state = 'member' OR ${lte(externalMembership.seenAt, scanStartedAt)}`,
+        setWhere: sql`excluded.state = 'member' OR ${lt(externalMembership.seenAt, scanStartedAt)}`,
       });
   }
   return rows.length;
