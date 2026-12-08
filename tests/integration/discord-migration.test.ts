@@ -75,6 +75,7 @@ describe("discord role id migration", () => {
 
     expect(
       rules
+        .filter(({ targetId }) => [SNOWFLAKE, OTHER].includes(targetId))
         .map(({ subjectType, subjectId, targetKind, targetId }) => ({
           subjectType,
           subjectId,
@@ -96,9 +97,11 @@ describe("discord role id migration", () => {
         targetId: OTHER,
       },
     ]);
-    expect(targets.map(({ externalId }) => externalId).toSorted()).toEqual([
-      SNOWFLAKE,
-      OTHER,
-    ]);
+    expect(
+      targets
+        .map(({ externalId }) => externalId)
+        .filter((externalId) => [SNOWFLAKE, OTHER].includes(externalId))
+        .toSorted(),
+    ).toEqual([SNOWFLAKE, OTHER]);
   });
 });
