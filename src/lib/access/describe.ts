@@ -337,3 +337,54 @@ export function previewHasChanges(preview: {
     (provider) => provider.operations.length > 0 || provider.blocked.length > 0,
   );
 }
+
+/** Why a target is (not) delegated to a project's leaders. */
+export function describeDelegation(
+  status:
+    | { delegated: true; projectId: string }
+    | { delegated: false; reason: string },
+  projectName: string | null,
+): string {
+  if (status.delegated) {
+    return `Delegowane: liderzy projektu ${projectName ?? "—"}`;
+  }
+  switch (status.reason) {
+    case "platform": {
+      return "Członkostwo na platformie zawsze zatwierdza zarząd.";
+    }
+    case "no_rules": {
+      return "Brak reguł.";
+    }
+    case "not_project_only": {
+      return "Reguły dotyczą też statusu, sekcji lub roli, więc zatwierdza zarząd.";
+    }
+    case "several_projects": {
+      return "Reguły wskazują kilka projektów, więc zatwierdza zarząd.";
+    }
+    case "unknown_target": {
+      return "Cel nie był jeszcze widziany w skanie.";
+    }
+    case "disabled": {
+      return "Zarząd wyłączył delegowanie.";
+    }
+    case "elevated": {
+      return "Daje uprawnienia administracyjne, więc zatwierdza zarząd.";
+    }
+    default: {
+      return "Zatwierdza zarząd.";
+    }
+  }
+}
+
+export const SUBJECT_TYPE_LABELS: Record<string, string> = {
+  member_status: "Status",
+  section: "Sekcja",
+  role_definition: "Rola",
+  team: "Zespół",
+  project: "Projekt",
+};
+
+export const EXCEPTION_KIND_LABELS: Record<"keep" | "skip", string> = {
+  keep: "Zostaw dostęp",
+  skip: "Nie nadawaj",
+};
