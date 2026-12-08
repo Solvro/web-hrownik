@@ -41,6 +41,8 @@ import {
   updateTeamMemberRow,
 } from "@/lib/projects/mutations";
 import { accessApprovalsSchema } from "@/lib/schemas/access";
+import { teamRepositoryPermissionSchema } from "@/lib/schemas/github";
+import type { TeamRepositoryPermission } from "@/lib/schemas/github";
 import { projectFormSchema, teamFormSchema } from "@/lib/schemas/projects";
 import type { ProjectFormValues, TeamFormInput } from "@/lib/schemas/projects";
 import { grantTeamAccess, revokeTeamAccess } from "@/lib/team-sync";
@@ -510,6 +512,13 @@ export async function updateTeamRepositories(
   }
   await assertCanManageProject(teamRow.projectId);
 
+  // Keep the permission chosen for repositories that stay assigned.
+  const previous = await db.query.teamRepository.findMany({
+    where: eq(teamRepository.teamId, teamId),
+  });
+  const permissions = new Map(
+    previous.map((row) => [row.projectRepositoryId, row.permission]),
+  );
   await db.delete(teamRepository).where(eq(teamRepository.teamId, teamId));
   if (projectRepositoryIds.length > 0) {
     const repos = await db.query.projectRepository.findMany({
@@ -523,6 +532,7 @@ export async function updateTeamRepositories(
         repos.map((repo) => ({
           teamId,
           projectRepositoryId: repo.id,
+          permission: permissions.get(repo.id) ?? "push",
         })),
       );
     }
@@ -533,7 +543,9 @@ export async function updateTeamRepositories(
 export async function assignRepoToTeam(
   projectRepositoryId: string,
   teamId: string,
+  permission: TeamRepositoryPermission = "push",
 ) {
+  const parsedPermission = teamRepositoryPermissionSchema.parse(permission);
   const repo = await db.query.projectRepository.findFirst({
     where: eq(projectRepository.id, projectRepositoryId),
   });
@@ -555,6 +567,7 @@ export async function assignRepoToTeam(
   await db.insert(teamRepository).values({
     teamId,
     projectRepositoryId,
+    permission: parsedPermission,
   });
   revalidatePath(`/projects/${repo.projectId}`);
 }

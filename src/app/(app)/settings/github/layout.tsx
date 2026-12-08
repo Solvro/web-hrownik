@@ -16,6 +16,7 @@ const discrepanciesTab = {
 const boardItems = [
   { href: BASE, label: "Przegląd" },
   discrepanciesTab,
+  { href: `${BASE}/teams`, label: "Zespoły" },
   { href: `${BASE}/accounts`, label: "Konta bez przypisania" },
   { href: `${BASE}/contributors`, label: "Kontrybutorzy" },
   { href: `${BASE}/repositories`, label: "Repozytoria" },

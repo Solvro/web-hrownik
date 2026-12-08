@@ -2,25 +2,36 @@
 
 import { and, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import * as z from "zod";
 
 import type { Transaction } from "@/db";
 import { db } from "@/db";
-import { externalAccount } from "@/db/schema/access";
+import { accessTarget, externalAccount } from "@/db/schema/access";
 import { projectRepository, teamRepository } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
-import { team } from "@/db/schema/projects";
+import { project, team as projectTeam, team } from "@/db/schema/projects";
 import { linkAccountToMember } from "@/lib/access/accounts";
 import { recordAccessEvent } from "@/lib/access/audit";
+import {
+  missingProjectTeams,
+  planProjectTeams,
+} from "@/lib/access/github-conventions";
 import {
   commitWithAccessChanges,
   previewAccessChanges,
 } from "@/lib/access/operations";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
 import { acceptLoginRename } from "@/lib/access/providers/github-identity";
+import { insertAccessRule } from "@/lib/access/rules";
 import { getCurrentMember } from "@/lib/current-member";
 import { reattributeActivityForMember } from "@/lib/integrations/github-activity";
 import { githubLoginEquals } from "@/lib/integrations/github-members";
-import { getGithubUserDetails } from "@/lib/integrations/github-org";
+import type { OrgTeam } from "@/lib/integrations/github-org";
+import {
+  createOrgTeam,
+  getGithubUserDetails,
+  listOrgTeams,
+} from "@/lib/integrations/github-org";
 import { requireOrgRepos } from "@/lib/integrations/github-repositories";
 import { can, getMemberPermissions } from "@/lib/permissions";
 import {
@@ -350,4 +361,124 @@ export async function ignoreGithubContributor(
     });
   });
   revalidatePath("/settings/github", "layout");
+}
+
+/** Keeps the target catalogue in step with a team created from HRownik. */
+async function recordTeam(created: OrgTeam) {
+  const values = {
+    label: created.name,
+    parentExternalId:
+      created.parentId === null ? null : String(created.parentId),
+    metadata: {
+      slug: created.slug,
+      nodeId: created.nodeId,
+      privacy: created.privacy,
+    },
+    seenAt: new Date(),
+    deletedAt: null,
+  };
+  await db
+    .insert(accessTarget)
+    .values({
+      provider: "github",
+      kind: "github_team",
+      externalId: String(created.id),
+      manageable: true,
+      ...values,
+    })
+    .onConflictDoUpdate({
+      target: [
+        accessTarget.provider,
+        accessTarget.kind,
+        accessTarget.externalId,
+      ],
+      set: values,
+    });
+}
+
+/** Creates a team in the GitHub organization, optionally under a parent team. */
+export async function createGithubTeam(input: {
+  name: string;
+  parentId: string | null;
+}) {
+  await requireIntegrationsWrite();
+  const name = z
+    .string()
+    .trim()
+    .min(1, "Podaj nazwę zespołu")
+    .max(100)
+    .parse(input.name);
+  const parentId =
+    input.parentId === null || input.parentId === ""
+      ? null
+      : Number(input.parentId);
+  const created = await createOrgTeam({
+    name,
+    parentTeamId: parentId ?? undefined,
+    privacy: "closed",
+  });
+  await recordTeam(created);
+  revalidatePath("/settings/github/teams");
+}
+
+/**
+ * Creates the conventional teams (`<slug>`, `<slug>-<team>`, `<slug>-leads`)
+ * of a project that don't exist yet, parents first.
+ */
+export async function createMissingProjectTeams(projectId: string) {
+  await requireIntegrationsWrite();
+  const projectRow = await db.query.project.findFirst({
+    where: eq(project.id, accessIdSchema.parse(projectId)),
+  });
+  if (projectRow === undefined) {
+    throw new Error("Nie znaleziono projektu.");
+  }
+  const teams = await db.query.team.findMany({
+    where: eq(projectTeam.projectId, projectRow.id),
+  });
+  const live = await listOrgTeams();
+  const missing = missingProjectTeams(
+    planProjectTeams(projectRow, teams),
+    live.map(({ slug }) => slug),
+  );
+  const ids = new Map(live.map((row) => [row.slug, row.id]));
+  for (const plan of missing) {
+    const parentId =
+      plan.parentName === null ? undefined : ids.get(plan.parentName);
+    const created = await createOrgTeam({
+      name: plan.name,
+      parentTeamId: parentId,
+      privacy: "closed",
+    });
+    ids.set(created.slug, created.id);
+    await recordTeam(created);
+  }
+  revalidatePath("/settings/github/teams");
+}
+
+/** Accepts a mapping proposed from a legacy team slug as an access rule. */
+export async function acceptTeamMappingProposal(input: {
+  subjectType: "team" | "role_definition";
+  subjectId: string;
+  githubTeamId: string;
+  githubTeamLabel: string;
+}) {
+  const permissions = await requireIntegrationsWrite();
+  await db.transaction(async (tx) => {
+    await insertAccessRule(
+      tx,
+      {
+        provider: "github",
+        subjectType: input.subjectType,
+        subjectId: accessIdSchema.parse(input.subjectId),
+        statuses: null,
+        targetKind: "github_team",
+        targetId: accessIdSchema.parse(input.githubTeamId),
+        targetLabel: input.githubTeamLabel,
+        accessLevel: "member",
+      },
+      permissions.memberId,
+    );
+  });
+  revalidatePath("/settings/github/teams");
 }

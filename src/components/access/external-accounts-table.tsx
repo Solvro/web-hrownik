@@ -230,6 +230,7 @@ export function ExternalAccountsTable({
           <TableRow>
             <TableHead>Konto</TableHead>
             <TableHead>Stan</TableHead>
+            <TableHead>Szczegóły</TableHead>
             <TableHead>Propozycje</TableHead>
             {canEdit ? <TableHead>Akcje</TableHead> : null}
           </TableRow>
@@ -268,6 +269,21 @@ export function ExternalAccountsTable({
                   {account.isOwner ? (
                     <Badge variant="outline">Właściciel</Badge>
                   ) : null}
+                </TableCell>
+                <TableCell className="space-y-1 text-sm">
+                  {account.orgRole === null ? null : (
+                    <p>
+                      Rola:{" "}
+                      {account.orgRole === "admin" ? "właściciel" : "członek"}
+                    </p>
+                  )}
+                  {account.teams.length === 0 ? null : (
+                    <p>Zespoły: {account.teams.join(", ")}</p>
+                  )}
+                  <p className="text-muted-foreground">
+                    Widoczne od{" "}
+                    {account.firstSeenAt.toLocaleDateString("pl-PL")}
+                  </p>
                 </TableCell>
                 <TableCell className="text-sm">
                   {account.discrepancy === null ||
@@ -315,7 +331,7 @@ export function ExternalAccountsTable({
           {accounts.length === 0 ? (
             <TableRow>
               <TableCell
-                colSpan={4}
+                colSpan={5}
                 className="text-muted-foreground text-center"
               >
                 Wszystkie konta są powiązane z członkami.

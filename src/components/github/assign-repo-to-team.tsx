@@ -11,6 +11,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { TeamRepositoryPermission } from "@/lib/schemas/github";
+import {
+  teamRepositoryPermissionLabels,
+  teamRepositoryPermissionOptions,
+} from "@/lib/schemas/github";
 import { showActionError } from "@/lib/show-action-error";
 
 export function AssignRepoToTeam({
@@ -26,6 +31,8 @@ export function AssignRepoToTeam({
   const [selectedTeamId, setSelectedTeamId] = useState<string>(
     teams[0]?.id ?? "",
   );
+  const [permission, setPermission] =
+    useState<TeamRepositoryPermission>("push");
   const [pending, setPending] = useState(false);
   const [assigned, setAssigned] = useState(false);
 
@@ -35,7 +42,7 @@ export function AssignRepoToTeam({
     }
     setPending(true);
     try {
-      await assignRepoToTeam(repoId, selectedTeamId);
+      await assignRepoToTeam(repoId, selectedTeamId, permission);
       setAssigned(true);
     } catch (error_) {
       showActionError(error_);
@@ -58,6 +65,23 @@ export function AssignRepoToTeam({
           {teams.map((team) => (
             <SelectItem key={team.id} value={team.id}>
               {team.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Select
+        value={permission}
+        onValueChange={(value) => {
+          setPermission(value as TeamRepositoryPermission);
+        }}
+      >
+        <SelectTrigger className="h-8 w-44" aria-label="Uprawnienie">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {teamRepositoryPermissionOptions.map((option) => (
+            <SelectItem key={option} value={option}>
+              {teamRepositoryPermissionLabels[option]}
             </SelectItem>
           ))}
         </SelectContent>
