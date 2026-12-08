@@ -28,7 +28,16 @@ export type ImportAccessApprovals = z.infer<typeof importAccessApprovalsSchema>;
 
 type CreateRow = (tx: Transaction) => Promise<{ id: string }>;
 
-/** Each row is its own change, so each has its own preview and fingerprint. */
+/**
+ * Each row is its own change, so each has its own preview and fingerprint.
+ *
+ * Cost: every row runs a full plan (rules, provider snapshot and member
+ * facts are reloaded) inside its own rolled-back snapshot transaction, so
+ * the preview is O(rows) transactions. Sharing the loaded rules/snapshot
+ * across rows isn't possible while the plan is computed inside the row's
+ * transaction (it must see that row's inserted member), so we accept it:
+ * imports are rare and bounded by a spreadsheet's size.
+ */
 export async function previewImportRowAccess(
   permissions: MemberPermissions,
   row: { rowNumber: number; fullName: string },
