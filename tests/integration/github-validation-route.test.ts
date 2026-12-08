@@ -1,30 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "@/app/api/members/github-validation/route";
+import { getCurrentMember } from "@/lib/current-member";
 
 import { createMemberWithoutGrants, getAdminMemberId } from "./helpers";
 
-let actingMemberId: string | null = null;
-
 vi.mock("@/lib/current-member", () => ({
-  getCurrentMember: async () =>
-    actingMemberId === null ? null : { id: actingMemberId },
+  getCurrentMember: vi.fn(),
 }));
 
 vi.mock("@/lib/integrations/github", () => ({
   isGithubConfigured: () => true,
-  getGithubUserProfile: vi.fn(async () => ({})),
+  getGithubUserProfile: vi.fn().mockResolvedValue({}),
 }));
 
 vi.mock("@/lib/access/providers/github-warnings", () => ({
-  loadGithubMemberWarnings: vi.fn(async () => ({
+  loadGithubMemberWarnings: vi.fn().mockResolvedValue({
     m1: ["Zaproszenie do organizacji nie powiodło się"],
-  })),
+  }),
 }));
 
-describe("GET /api/members/github-validation", () => {
+function actAs(id: string) {
+  vi.mocked(getCurrentMember).mockResolvedValue({ id } as Awaited<
+    ReturnType<typeof getCurrentMember>
+  >);
+}
+
+describe("gET /api/members/github-validation", () => {
   beforeEach(() => {
-    actingMemberId = null;
+    vi.mocked(getCurrentMember).mockResolvedValue(null);
   });
 
   it("rejects anonymous callers", async () => {
@@ -33,14 +37,16 @@ describe("GET /api/members/github-validation", () => {
   });
 
   it("hides warnings from viewers without integrations:read", async () => {
-    actingMemberId = await createMemberWithoutGrants();
-    const body = (await (await GET()).json()) as { warnings: unknown };
+    actAs(await createMemberWithoutGrants());
+    const response = await GET();
+    const body = (await response.json()) as { warnings: unknown };
     expect(body.warnings).toEqual({});
   });
 
   it("shows warnings to viewers with integrations:read", async () => {
-    actingMemberId = await getAdminMemberId();
-    const body = (await (await GET()).json()) as { warnings: unknown };
+    actAs(await getAdminMemberId());
+    const response = await GET();
+    const body = (await response.json()) as { warnings: unknown };
     expect(body.warnings).toEqual({
       m1: ["Zaproszenie do organizacji nie powiodło się"],
     });

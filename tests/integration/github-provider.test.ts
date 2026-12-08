@@ -480,22 +480,19 @@ describe("provider scan and identity on GitHub", () => {
     it("retries a flaky lookup once and notes a failed one in the preview", async () => {
       addUser(world, 11, "newbie");
       const lookup = vi.mocked(githubOrg.getGithubUserByLogin);
-      const working = lookup.getMockImplementation();
       lookup.mockClear();
       lookup.mockRejectedValueOnce(new Error("socket hang up"));
-      expect((await previewCreateMember(form())).notes).toBeUndefined();
+      const flaky = await previewCreateMember(form());
+      expect(flaky.notes).toBeUndefined();
       expect(lookup).toHaveBeenCalledTimes(2);
 
-      lookup.mockRejectedValue(
-        Object.assign(new Error("bad"), { status: 502 }),
-      );
+      const unavailable = Object.assign(new Error("bad"), { status: 502 });
+      lookup.mockRejectedValueOnce(unavailable);
+      lookup.mockRejectedValueOnce(unavailable);
       const preview = await previewCreateMember(form());
       expect(preview.notes?.[0]).toContain(
         "Nie udało się sprawdzić konta GitHub",
       );
-      if (working !== undefined) {
-        lookup.mockImplementation(working);
-      }
     });
 
     it("saves the member without an invite when the box is unchecked", async () => {
