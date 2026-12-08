@@ -1,0 +1,481 @@
+import { RequestError } from "@octokit/request-error";
+import { and, eq, inArray } from "drizzle-orm";
+
+import type { DatabaseExecutor, Transaction } from "@/db";
+import { db } from "@/db";
+import { accessRule, externalMembership } from "@/db/schema/access";
+import {
+  githubTeamRepoPermission,
+  projectRepository,
+  teamRepository,
+} from "@/db/schema/github";
+import { team } from "@/db/schema/projects";
+import {
+  listRepoDirectCollaborators,
+  listTeamRepos,
+} from "@/lib/integrations/github-org";
+import type { RepoPermission } from "@/lib/integrations/github-org";
+
+import { ACCESS_LEVELS, targetKey } from "../catalog";
+import type { Discrepancy, PlannedOperation, TargetRef } from "../types";
+import { userAccount } from "./github-scan";
+import type {
+  ProviderDiscrepancyContext,
+  ScannedAccount,
+  ScannedMembership,
+  ScannedTarget,
+} from "./types";
+
+const LEVELS = ACCESS_LEVELS.github_repo ?? [];
+const LOOKUP_CONCURRENCY = 5;
+
+export interface TeamRepoRow {
+  teamId: string;
+  repoId: string;
+  permission: RepoPermission;
+}
+
+export interface RepoSnapshot {
+  teamRepos: TeamRepoRow[];
+  targets: ScannedTarget[];
+  accounts: ScannedAccount[];
+  memberships: ScannedMembership[];
+}
+
+function isDenied(error: unknown): boolean {
+  return (
+    error instanceof RequestError &&
+    (error.status === 403 || error.status === 404)
+  );
+}
+
+async function inBatches<T, R>(
+  items: readonly T[],
+  run: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  for (let offset = 0; offset < items.length; offset += LOOKUP_CONCURRENCY) {
+    results.push(
+      ...(await Promise.all(
+        items
+          .slice(offset, offset + LOOKUP_CONCURRENCY)
+          .map(async (item) => run(item)),
+      )),
+    );
+  }
+  return results;
+}
+
+/**
+ * The repository side of a full scan: what managed teams may do on
+ * repositories, and who has direct access to the project repositories.
+ * `null` when the app may not read it (missing Administration permission),
+ * which keeps the previous repository snapshot.
+ */
+export async function collectRepoSnapshot(
+  managedTeams: readonly { id: string; slug: string }[],
+): Promise<RepoSnapshot | null> {
+  const projectRepos = await db
+    .select({
+      id: projectRepository.githubRepoId,
+      fullName: projectRepository.githubRepoFullName,
+    })
+    .from(projectRepository);
+  try {
+    const perTeam = await inBatches(managedTeams, async (managed) => ({
+      managed,
+      repos: await listTeamRepos(managed.slug),
+    }));
+    const collaborators = await inBatches(projectRepos, async (repo) => {
+      const [owner, name] = repo.fullName.split("/");
+      try {
+        return { repo, users: await listRepoDirectCollaborators(owner, name) };
+      } catch (error) {
+        // A repository we can't see is simply not part of the snapshot.
+        if (isDenied(error)) {
+          return { repo, users: null };
+        }
+        throw error;
+      }
+    });
+
+    const accounts: ScannedAccount[] = [];
+    const memberships: ScannedMembership[] = [];
+    const targets: ScannedTarget[] = [];
+    for (const { repo, users } of collaborators) {
+      if (users === null) {
+        continue;
+      }
+      targets.push({
+        kind: "github_repo",
+        externalId: repo.id,
+        label: repo.fullName,
+        parentExternalId: null,
+        metadata: { fullName: repo.fullName },
+        manageable: true,
+      });
+      for (const user of users) {
+        accounts.push(
+          userAccount(
+            { id: user.id, login: user.login, avatarUrl: "" },
+            {
+              avatarUrl: null,
+            },
+          ),
+        );
+        memberships.push({
+          accountExternalId: String(user.id),
+          targetKind: "github_repo",
+          targetId: repo.id,
+          state: "collaborator",
+          level: user.permission,
+          externalRef: null,
+          expiresAt: null,
+          detail: null,
+        });
+      }
+    }
+    return {
+      teamRepos: perTeam.flatMap(({ managed, repos }) =>
+        repos.map((repo) => ({
+          teamId: managed.id,
+          repoId: String(repo.id),
+          permission: repo.permission,
+        })),
+      ),
+      targets,
+      accounts,
+      memberships,
+    };
+  } catch (error) {
+    if (isDenied(error)) {
+      console.warn("[access] repository permissions not readable:", error);
+      return null;
+    }
+    throw error;
+  }
+}
+
+/** Replaces the team → repository snapshot inside the scan's transaction. */
+export async function persistTeamRepos(
+  tx: Transaction,
+  rows: readonly TeamRepoRow[],
+): Promise<void> {
+  await tx.delete(githubTeamRepoPermission);
+  if (rows.length > 0) {
+    await tx.insert(githubTeamRepoPermission).values([...rows]);
+  }
+}
+
+function rank(permission: string | null): number {
+  return permission === null ? -1 : LEVELS.indexOf(permission);
+}
+
+/** Highest permission along the team's parent chain (children inherit their parents'). */
+export function effectivePermission(
+  teamId: string,
+  repoId: string,
+  parents: ReadonlyMap<string, string | null>,
+  actual: ReadonlyMap<string, string>,
+): string | null {
+  let best: string | null = null;
+  const seen = new Set<string>();
+  for (
+    let current: string | null | undefined = teamId;
+    current !== null && current !== undefined && !seen.has(current);
+    current = parents.get(current)
+  ) {
+    seen.add(current);
+    const permission = actual.get(`${current}|${repoId}`) ?? null;
+    if (rank(permission) > rank(best)) {
+      best = permission;
+    }
+  }
+  return best;
+}
+
+export interface ExpectedRepoPermission {
+  teamId: string;
+  repoId: string;
+  repoName: string;
+  permission: string;
+}
+
+export interface RepoMismatch extends ExpectedRepoPermission {
+  actual: string | null;
+  /** What the team's own assignment says (differs from `actual` when inherited). */
+  own: string | null;
+}
+
+/**
+ * Teams missing a permission HRownik expects, or holding a different one.
+ * Inheriting at least the expected level from a parent counts as correct,
+ * but an explicit assignment that differs (e.g. `admin`) is a mismatch.
+ */
+export function findRepoMismatches(input: {
+  expected: readonly ExpectedRepoPermission[];
+  actual: readonly TeamRepoRow[];
+  parents: ReadonlyMap<string, string | null>;
+}): RepoMismatch[] {
+  const actual = new Map(
+    input.actual.map((row) => [`${row.teamId}|${row.repoId}`, row.permission]),
+  );
+  return input.expected.flatMap((expected) => {
+    const own = actual.get(`${expected.teamId}|${expected.repoId}`) ?? null;
+    if (own === expected.permission) {
+      return [];
+    }
+    const effective = effectivePermission(
+      expected.teamId,
+      expected.repoId,
+      input.parents,
+      actual,
+    );
+    if (own === null && rank(effective) >= rank(expected.permission)) {
+      return [];
+    }
+    return [{ ...expected, actual: effective, own }];
+  });
+}
+
+/**
+ * Expected permissions: every HRownik team assigned a repository, through
+ * the GitHub teams its `team` rules map to. Repositories match by numeric id.
+ */
+export async function loadExpectedRepoPermissions(
+  executor: DatabaseExecutor = db,
+): Promise<ExpectedRepoPermission[]> {
+  const rows = await executor
+    .select({
+      teamId: accessRule.targetId,
+      repoId: projectRepository.githubRepoId,
+      repoName: projectRepository.githubRepoFullName,
+      permission: teamRepository.permission,
+    })
+    .from(teamRepository)
+    .innerJoin(team, eq(team.id, teamRepository.teamId))
+    .innerJoin(
+      projectRepository,
+      eq(projectRepository.id, teamRepository.projectRepositoryId),
+    )
+    .innerJoin(
+      accessRule,
+      and(
+        eq(accessRule.subjectType, "team"),
+        eq(accessRule.subjectId, team.id),
+        eq(accessRule.targetKind, "github_team"),
+      ),
+    );
+  return rows;
+}
+
+function repoTarget(repoId: string): TargetRef {
+  return { provider: "github", kind: "github_repo", id: repoId };
+}
+
+function teamTarget(teamId: string): TargetRef {
+  return { provider: "github", kind: "github_team", id: teamId };
+}
+
+function permissionOperation(
+  mismatch: RepoMismatch,
+  teamLabel: string,
+): PlannedOperation {
+  return {
+    provider: "github",
+    kind: "set_target_permission",
+    target: repoTarget(mismatch.repoId),
+    account: null,
+    memberId: null,
+    level: mismatch.permission,
+    previousLevel: mismatch.own,
+    grantee: teamTarget(mismatch.teamId),
+    precondition: null,
+    requires: "board",
+    reasons: [
+      `Zespół ${teamLabel} powinien mieć dostęp do ${mismatch.repoName}.`,
+    ],
+  };
+}
+
+/** Provider-specific discrepancies of repositories, from the stored snapshot. */
+export async function listRepoDiscrepancies(
+  context: ProviderDiscrepancyContext,
+): Promise<Discrepancy[]> {
+  const [expected, snapshot] = await Promise.all([
+    loadExpectedRepoPermissions(),
+    db.select().from(githubTeamRepoPermission),
+  ]);
+  const teams = context.targets.filter(
+    ({ target }) => target.kind === "github_team",
+  );
+  const parents = new Map(
+    teams.map((state) => [state.target.id, state.parentExternalId]),
+  );
+  const live = new Set(
+    teams
+      .filter(({ deletedAt }) => deletedAt === null)
+      .map(({ target }) => target.id),
+  );
+  const labels = new Map(teams.map((state) => [state.target.id, state.label]));
+  // Set by the scan that could read repository permissions; without it an
+  // empty snapshot would make every assigned repository look unshared.
+  const snapshotKnown = context.targets.some(
+    ({ target, metadata }) =>
+      target.kind === "github_org" && metadata.repoPermissions === true,
+  );
+  const discrepancies: Discrepancy[] = [];
+
+  if (snapshotKnown) {
+    const mismatches = findRepoMismatches({
+      expected: expected.filter(({ teamId }) => live.has(teamId)),
+      actual: snapshot.map((row) => ({
+        teamId: row.teamId,
+        repoId: row.repoId,
+        permission: row.permission as RepoPermission,
+      })),
+      parents,
+    });
+    for (const mismatch of mismatches) {
+      const operation = permissionOperation(
+        mismatch,
+        labels.get(mismatch.teamId) ?? mismatch.teamId,
+      );
+      discrepancies.push({
+        key: `repo_permission_mismatch|github|${mismatch.teamId}|${mismatch.repoId}`,
+        kind: "repo_permission_mismatch",
+        provider: "github",
+        memberId: null,
+        account: null,
+        target: repoTarget(mismatch.repoId),
+        expected: { level: mismatch.permission, reasons: [] },
+        actual: null,
+        operations: [operation],
+        delegatedProjectId: null,
+        candidates: [],
+        details: {
+          teamId: mismatch.teamId,
+          teamLabel: labels.get(mismatch.teamId) ?? null,
+          repoName: mismatch.repoName,
+          expected: mismatch.permission,
+          actual: mismatch.own,
+          effective: mismatch.actual,
+        },
+      });
+    }
+  }
+
+  const accountsById = new Map(context.accounts.map((a) => [a.id, a]));
+  for (const fact of context.memberships) {
+    const account = accountsById.get(fact.accountId);
+    if (
+      fact.target.kind !== "github_repo" ||
+      fact.state !== "collaborator" ||
+      account === undefined ||
+      account.isBot ||
+      account.isOwner ||
+      hasKeepException(context, account.id, fact.target)
+    ) {
+      continue;
+    }
+    discrepancies.push({
+      key: `direct_repo_access|github|${account.id}|${fact.target.id}`,
+      kind: "direct_repo_access",
+      provider: "github",
+      memberId: account.memberId,
+      account: {
+        accountId: account.id,
+        externalId: account.externalId,
+        handle: account.handle,
+        displayName: account.displayName,
+      },
+      target: fact.target,
+      expected: null,
+      actual: {
+        state: fact.state,
+        level: fact.level,
+        expiresAt: null,
+        detail: null,
+      },
+      operations: [
+        {
+          provider: "github",
+          kind: "set_target_permission",
+          target: fact.target,
+          account: {
+            accountId: account.id,
+            externalId: account.externalId,
+            handle: account.handle,
+            displayName: account.displayName,
+          },
+          memberId: account.memberId,
+          level: null,
+          previousLevel: fact.level,
+          grantee: null,
+          precondition: null,
+          requires: "board",
+          reasons: ["Dostęp do repozytorium poza zespołami."],
+        },
+      ],
+      delegatedProjectId: null,
+      candidates: [],
+      details: null,
+    });
+  }
+  return discrepancies;
+}
+
+function hasKeepException(
+  context: ProviderDiscrepancyContext,
+  accountId: string,
+  target: TargetRef,
+): boolean {
+  return context.exceptions.some(
+    (exception) =>
+      exception.kind === "keep" &&
+      exception.accountId === accountId &&
+      (exception.target.kind === "github_org" ||
+        targetKey(exception.target) === targetKey(target)) &&
+      (exception.expiresAt === null || exception.expiresAt > context.now),
+  );
+}
+
+/** Whether a retried repository permission change is still needed. */
+export async function isRepoPermissionStillNeeded(
+  operation: PlannedOperation,
+): Promise<boolean> {
+  if (operation.grantee === null) {
+    // Removing a direct collaborator: still needed while the snapshot has them.
+    const collaborators = await db
+      .select({ id: externalMembership.id })
+      .from(externalMembership)
+      .where(
+        and(
+          eq(
+            externalMembership.externalAccountId,
+            operation.account?.accountId ?? "",
+          ),
+          eq(externalMembership.targetKind, "github_repo"),
+          eq(externalMembership.targetId, operation.target.id),
+        ),
+      );
+    return collaborators.length > 0;
+  }
+  const [expected, snapshot] = await Promise.all([
+    loadExpectedRepoPermissions(),
+    db
+      .select()
+      .from(githubTeamRepoPermission)
+      .where(inArray(githubTeamRepoPermission.teamId, [operation.grantee.id])),
+  ]);
+  const wanted = expected.find(
+    (row) =>
+      row.teamId === operation.grantee?.id &&
+      row.repoId === operation.target.id,
+  );
+  if (wanted === undefined) {
+    return false;
+  }
+  const current = snapshot.find((row) => row.repoId === operation.target.id);
+  return current?.permission !== wanted.permission;
+}

@@ -37,6 +37,11 @@ export const recruitmentSourceEnum = pgEnum("recruitment_source", [
   "eventownik",
 ]);
 
+export const teamRepositoryPermissionEnum = pgEnum(
+  "team_repository_permission",
+  ["pull", "triage", "push", "maintain"],
+);
+
 export const repositoryGithubStatusEnum = pgEnum("repository_github_status", [
   "active",
   "archived",

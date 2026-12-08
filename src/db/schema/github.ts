@@ -1,7 +1,11 @@
 import { pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
 
 import { id } from "./columns.helpers";
-import { activityTypeEnum, repositoryGithubStatusEnum } from "./enums";
+import {
+  activityTypeEnum,
+  repositoryGithubStatusEnum,
+  teamRepositoryPermissionEnum,
+} from "./enums";
 import { member } from "./members";
 import { project, team } from "./projects";
 
@@ -75,11 +79,36 @@ export const teamRepository = pgTable(
     projectRepositoryId: text("project_repository_id")
       .notNull()
       .references(() => projectRepository.id, { onDelete: "cascade" }),
+    // What the team's GitHub team should be allowed on the repository.
+    // `admin` is never granted by HRownik.
+    permission: teamRepositoryPermissionEnum("permission")
+      .notNull()
+      .default("push"),
   },
   (table) => [
     unique("team_repository_team_repo_unique").on(
       table.teamId,
       table.projectRepositoryId,
     ),
+  ],
+);
+
+/**
+ * What GitHub says each team may do on each repository (the team's own
+ * assignment; inheritance through parent teams is computed on read).
+ * Replaced as a whole by every full scan.
+ */
+export const githubTeamRepoPermission = pgTable(
+  "github_team_repo_permission",
+  {
+    id: id(),
+    // access_target.external_id of the team / numeric id of the repository.
+    teamId: text("team_id").notNull(),
+    repoId: text("repo_id").notNull(),
+    permission: text("permission").notNull(),
+    seenAt: timestamp("seen_at").defaultNow().notNull(),
+  },
+  (table) => [
+    unique("github_team_repo_permission_unique").on(table.teamId, table.repoId),
   ],
 );

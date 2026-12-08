@@ -32,6 +32,13 @@ import { executeGithubOperation, readGithubLiveState } from "./github-execute";
 import { buildGithubHealth, canManageMembers } from "./github-health";
 import { listGithubIdentityDiscrepancies } from "./github-identity";
 import {
+  collectRepoSnapshot,
+  isRepoPermissionStillNeeded,
+  listRepoDiscrepancies,
+  persistTeamRepos,
+} from "./github-repos";
+import type { TeamRepoRow } from "./github-repos";
+import {
   buildGithubScan,
   emailAccountId,
   isEmailAccountId,
@@ -77,6 +84,8 @@ export interface GithubLoginRename {
 
 interface GithubScanExtra {
   renames: GithubLoginRename[];
+  /** Absent when repository permissions couldn't be read: the old snapshot stays. */
+  teamRepos?: TeamRepoRow[];
 }
 
 function isScanExtra(value: unknown): value is GithubScanExtra {
@@ -349,12 +358,56 @@ async function scanAll(): Promise<ScanResult> {
   const pendingTeams = await pendingTeamMemberships(invitees, managedLive, {
     teamKnown: true,
   });
+  // Children inherit their parents' repository access, so ancestors are read too.
+  const byId = new Map(teams.map((team) => [team.id, team]));
+  const withAncestors = new Map(managedLive.map((team) => [team.id, team]));
+  for (const { id } of managedLive) {
+    let parentId = byId.get(Number(id))?.parentId ?? null;
+    while (parentId !== null && !withAncestors.has(String(parentId))) {
+      const parent = byId.get(parentId);
+      if (parent === undefined) {
+        break;
+      }
+      withAncestors.set(String(parent.id), {
+        id: String(parent.id),
+        slug: parent.slug,
+      });
+      parentId = parent.parentId;
+    }
+  }
+  const repos = await collectRepoSnapshot([...withAncestors.values()]);
+  const scannedIds = new Set(
+    result.accounts.map(({ externalId }) => externalId),
+  );
   const extra: GithubScanExtra = {
     renames: findRenames(result.accounts, storedHandles),
+    teamRepos: repos?.teamRepos,
   };
   return {
     ...result,
-    memberships: [...result.memberships, ...pendingTeams],
+    accounts: [
+      ...result.accounts,
+      ...(repos?.accounts.filter(
+        ({ externalId }) => !scannedIds.has(externalId),
+      ) ?? []),
+    ],
+    memberships: [
+      ...result.memberships,
+      ...pendingTeams,
+      ...(repos?.memberships ?? []),
+    ],
+    targets: [
+      ...result.targets.map((target) =>
+        target.kind === "github_org"
+          ? { ...target, metadata: { repoPermissions: repos !== null } }
+          : target,
+      ),
+      ...(repos?.targets ?? []),
+    ],
+    scannedTargetKinds:
+      repos === null
+        ? result.scannedTargetKinds
+        : [...(result.scannedTargetKinds ?? []), "github_repo"],
     extra,
   };
 }
@@ -561,6 +614,9 @@ async function persistGithubScan(
         detail: `Zmiana loginu GitHub: ${rename.from} → ${rename.to}.`,
       });
     }
+    if (result.extra.teamRepos !== undefined) {
+      await persistTeamRepos(tx, result.extra.teamRepos);
+    }
   }
 }
 
@@ -659,5 +715,10 @@ export const githubAccessProvider: AccessProvider = {
   readLiveState: readGithubLiveState,
   defaultRules,
   persistScan: persistGithubScan,
-  listDiscrepancies: listGithubIdentityDiscrepancies,
+  listDiscrepancies: async (context) => [
+    ...(await listGithubIdentityDiscrepancies(context)),
+    ...(await listRepoDiscrepancies(context)),
+  ],
+  isOperationStillNeeded: async (operation) =>
+    isRepoPermissionStillNeeded(operation),
 };
