@@ -352,28 +352,6 @@ export function MemberForm({
           )}
         />
 
-        {mode === "create" ? (
-          <Controller
-            name="sendDiscordInvite"
-            control={form.control}
-            render={({ field }) => (
-              <label
-                htmlFor={field.name}
-                className="flex items-center gap-2 text-sm"
-              >
-                <Checkbox
-                  id={field.name}
-                  checked={field.value ?? true}
-                  onCheckedChange={(checked) => {
-                    field.onChange(checked === true);
-                  }}
-                />
-                Wygeneruj link zaproszenia na Discorda
-              </label>
-            )}
-          />
-        ) : null}
-
         <Controller
           name="facebookUrl"
           control={form.control}

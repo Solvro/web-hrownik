@@ -523,26 +523,6 @@ export async function createGuildInvite(options: {
   };
 }
 
-// createOnboardingInvite keeps its warn-and-skip behaviour for onboarding;
-// it goes away with the access-sync migration.
-
-/** Creates a single-use onboarding invite link to hand to a new member. */
-export async function createOnboardingInvite(): Promise<string | null> {
-  if (getDiscordConfig()?.inviteChannelId === undefined) {
-    console.warn(
-      "Discord integration not configured, skipping onboarding invite creation",
-    );
-    return null;
-  }
-
-  const invite = await createGuildInvite({
-    maxAge: 86_400,
-    maxUses: 1,
-    unique: true,
-  });
-  return invite.url;
-}
-
 export async function addGuildMemberRole(
   discordUserId: string,
   roleId: string,

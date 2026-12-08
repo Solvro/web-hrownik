@@ -413,9 +413,7 @@ describe("committing a recruitment import", () => {
     expect(
       summary.rows.every(
         (r) =>
-          r.outcome === "created" &&
-          r.onboarding?.githubInviteSent === false &&
-          r.onboarding.discordInviteUrl === null,
+          r.outcome === "created" && r.onboarding?.githubInviteSent === false,
       ),
     ).toBe(true);
 

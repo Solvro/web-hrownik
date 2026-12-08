@@ -382,7 +382,6 @@ export async function commitRecruitmentRows({
     const onboarding = await runOnboardingAutomations({
       member: { githubUsername: created.githubUsername },
       sendGithubInvite: row.onboarding.githubInvite,
-      sendDiscordInvite: row.onboarding.discordInvite,
     });
     results.push({
       rowNumber: row.rowNumber,
@@ -566,7 +565,7 @@ function buildRecruitmentPreview({
       studyField: field?.value ?? "",
       studyYear: year?.studyYear ?? "",
       sectionIds,
-      onboarding: { githubInvite: false, discordInvite: false },
+      onboarding: { githubInvite: false },
       warnings,
       duplicateReason,
     });

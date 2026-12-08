@@ -1,4 +1,4 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/db";
+import { externalAccount } from "@/db/schema/access";
 import { boardTerm } from "@/db/schema/boards";
 import { githubActivityEvent } from "@/db/schema/github";
 import { member, memberHrNote } from "@/db/schema/members";
@@ -40,11 +41,11 @@ export default async function MemberProfilePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ githubInvited?: string; discordInvite?: string }>;
+  searchParams: Promise<{ githubInvited?: string }>;
 }) {
   const hasAccessProviders = listIntegrationProviders().length > 0;
   const { id } = await params;
-  const { githubInvited, discordInvite } = await searchParams;
+  const { githubInvited } = await searchParams;
 
   const profile = await db.query.member.findFirst({
     where: eq(member.id, id),
@@ -130,28 +131,21 @@ export default async function MemberProfilePage({
     .join("")
     .toUpperCase();
 
+  // The linked account is the real identity; the stored name is only a hint.
+  const discordAccount = await db.query.externalAccount.findFirst({
+    where: and(
+      eq(externalAccount.provider, "discord"),
+      eq(externalAccount.memberId, id),
+    ),
+    columns: { handle: true },
+  });
+
   return (
     <div className="max-w-5xl space-y-8">
-      {githubInvited === "1" || discordInvite !== undefined ? (
+      {githubInvited === "1" ? (
         <div className="bg-muted/50 space-y-1 rounded-md border p-3 text-sm">
           <p className="font-medium">Onboarding — akcje do wykonania</p>
-          {githubInvited === "1" ? (
-            <p>Zaproszenie do organizacji GitHub zostało wysłane.</p>
-          ) : null}
-          {discordInvite === undefined ? null : (
-            <p>
-              Link zaproszenia na Discorda (jednorazowy, prześlij go nowemu
-              członkowi):{" "}
-              <a
-                href={discordInvite}
-                className="underline"
-                target="_blank"
-                rel="noreferrer"
-              >
-                {discordInvite}
-              </a>
-            </p>
-          )}
+          <p>Zaproszenie do organizacji GitHub zostało wysłane.</p>
         </div>
       ) : null}
 
@@ -196,7 +190,7 @@ export default async function MemberProfilePage({
 
       <MemberContactPills
         githubUsername={profile.githubUsername}
-        discordHandleHint={profile.discordHandleHint}
+        discordHandleHint={discordAccount?.handle ?? profile.discordHandleHint}
         facebookUrl={profile.facebookUrl}
         linkedinUrl={profile.linkedinUrl}
         instagramUrl={profile.instagramUrl}

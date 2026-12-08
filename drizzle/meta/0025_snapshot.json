@@ -1,5 +1,5 @@
 {
-  "id": "57f5bae6-627b-4266-97fe-20096bee2e23",
+  "id": "1112e21e-8d6e-459c-a754-7353aabd0e5a",
   "prevId": "d35e9182-b376-47a4-b470-5930d73c2cad",
   "version": "7",
   "dialect": "postgresql",
@@ -883,12 +883,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "discord_role_id": {
-          "name": "discord_role_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
@@ -1332,12 +1326,6 @@
         },
         "github_team_slug": {
           "name": "github_team_slug",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "discord_role_id": {
-          "name": "discord_role_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false

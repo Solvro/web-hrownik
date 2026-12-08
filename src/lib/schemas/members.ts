@@ -57,7 +57,6 @@ export const memberFormSchema = z.object({
   // (e.g. importing an existing member).
   roleAssignments: z.array(roleAssignmentFieldSchema),
   sendGithubInvite: z.boolean().optional(),
-  sendDiscordInvite: z.boolean().optional(),
 });
 
 export type MemberFormInput = z.input<typeof memberFormSchema>;

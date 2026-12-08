@@ -143,15 +143,11 @@ export async function createMember(
   const automationResult = await runOnboardingAutomations({
     member: { githubUsername: created.githubUsername },
     sendGithubInvite: values.sendGithubInvite ?? true,
-    sendDiscordInvite: values.sendDiscordInvite ?? true,
   });
 
   const resultParameters = new URLSearchParams();
   if (automationResult.githubInviteSent) {
     resultParameters.set("githubInvited", "1");
-  }
-  if (automationResult.discordInviteUrl !== null) {
-    resultParameters.set("discordInvite", automationResult.discordInviteUrl);
   }
 
   revalidatePath(`/members/${created.id}`);

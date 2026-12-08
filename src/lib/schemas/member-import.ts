@@ -161,7 +161,6 @@ export const recruitmentImportRowSchema = z
     // PLAN.md, Fazy 5–7), so these always arrive as false for now.
     onboarding: z.object({
       githubInvite: z.boolean().default(false),
-      discordInvite: z.boolean().default(false),
     }),
   })
   .superRefine((row, context) => {

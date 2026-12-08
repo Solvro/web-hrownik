@@ -115,7 +115,6 @@ function memberForm(
     emails: [{ email: "nowa@example.com", kind: "login" }],
     roleAssignments: [],
     sendGithubInvite: false,
-    sendDiscordInvite: false,
     ...overrides,
   };
 }
@@ -136,7 +135,7 @@ function recruitmentRow(rowNumber: number, fullName: string) {
     studyField: "",
     studyYear: "" as const,
     sectionIds: [],
-    onboarding: { githubInvite: false, discordInvite: false },
+    onboarding: { githubInvite: false },
   };
 }
 

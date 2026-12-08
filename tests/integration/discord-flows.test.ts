@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createMember, previewCreateMember } from "@/actions/members";
 import type { Transaction } from "@/db";
 import { db } from "@/db";
 import {
@@ -486,6 +487,37 @@ describe("discord flows", () => {
       addMember(snowflake(100), "jan");
       await scanDiscord();
       expect(await janMemberships()).toMatchObject([{ state: "member" }]);
+    });
+  });
+
+  describe("creating a member", () => {
+    it("returns the one-time invite link with the results", async () => {
+      const form = {
+        fullName: "Nowa Osoba",
+        status: "new" as const,
+        emails: [{ email: "nowa@example.com", kind: "login" as const }],
+        roleAssignments: [],
+        sendGithubInvite: false,
+      };
+      const planned = await previewCreateMember(form);
+      expect(planned.providers[0].operations.map(({ kind }) => kind)).toEqual([
+        "invite",
+      ]);
+
+      const result = await createMember(form, {
+        discord: {
+          apply: true,
+          fingerprint: planned.providers[0].fingerprint,
+        },
+      });
+
+      const [operation] = result.executions[0].operations;
+      expect(operation).toMatchObject({
+        kind: "invite",
+        status: "succeeded",
+        inviteUrl: "https://discord.gg/kod1",
+      });
+      expect(result.query).toBe("");
     });
   });
 
