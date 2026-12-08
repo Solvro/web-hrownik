@@ -295,7 +295,7 @@ export function installFakeGithubOrg(
     const user = userById(world, id);
     return user === undefined
       ? null
-      : { id: user.id, login: user.login, avatarUrl: "" };
+      : { id: user.id, login: user.login, avatarUrl: "", type: user.type };
   });
   client.getGithubUserDetails.mockImplementation(async (login) => {
     const user = userByLogin(world, login);

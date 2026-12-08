@@ -21,6 +21,7 @@ function input(overrides: Partial<GithubScanInput> = {}): GithubScanInput {
     resolvedLogins: new Map(),
     memberLogins: [],
     canManageTeams: true,
+    now: created,
     ...overrides,
   };
 }
@@ -206,6 +207,32 @@ describe("buildGithubScan", () => {
       detail: "Zaproszenie wygasło.",
       externalRef: "3",
     });
+  });
+
+  it("ignores failed invitations older than 30 days", () => {
+    const now = new Date("2026-07-01T00:00:00Z");
+    const failed = (id: number, login: string, failedAt: Date) => ({
+      id,
+      inviteeLogin: login,
+      email: null,
+      failedAt,
+      failedReason: "Invite expired",
+    });
+    const result = buildGithubScan(
+      input({
+        now,
+        failedInvitations: [
+          failed(1, "old", new Date("2026-05-01T00:00:00Z")),
+          failed(2, "recent", new Date("2026-06-20T00:00:00Z")),
+        ],
+        resolvedLogins: new Map([
+          ["old", { id: 1, login: "old", avatarUrl: "" }],
+          ["recent", { id: 2, login: "recent", avatarUrl: "" }],
+        ]),
+      }),
+    );
+
+    expect(result.memberships.map((m) => m.accountExternalId)).toEqual(["2"]);
   });
 
   it("describes failure reasons in Polish", () => {

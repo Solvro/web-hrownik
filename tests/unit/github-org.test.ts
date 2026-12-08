@@ -468,7 +468,7 @@ describe("lookups", () => {
         : { body: user(7, "alice") },
     );
     const expected = { id: 7, login: "alice", avatarUrl: "https://a/alice" };
-    expect(await getGithubUserById(7)).toEqual(expected);
+    expect(await getGithubUserById(7)).toEqual({ ...expected, type: "User" });
     expect(await getGithubUserByLogin("alice")).toEqual(expected);
     expect(await getRepoById(8)).toEqual({
       id: 8,

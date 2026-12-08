@@ -180,6 +180,10 @@ describe("executeGithubOperation", () => {
     );
     expect(client.cancelOrgInvitation).toHaveBeenCalledWith(77);
 
+    client.getOrgMembershipDetails.mockResolvedValue({
+      state: "pending",
+      role: "member",
+    });
     client.removeOrgMember.mockResolvedValue({ alreadyDone: false });
     await executeGithubOperation(operation({ kind: "cancel_invite" }));
     expect(client.removeOrgMember).toHaveBeenCalledWith("fresh-login");
@@ -274,6 +278,61 @@ describe("executeGithubOperation", () => {
     });
   });
 
+  it("does not remove someone who accepted the invitation meanwhile", async () => {
+    client.getOrgMembershipDetails.mockResolvedValue({
+      state: "active",
+      role: "member",
+    });
+
+    const result = await executeGithubOperation(
+      operation({ kind: "cancel_invite" }),
+    );
+
+    expect(result).toMatchObject({
+      status: "succeeded",
+      detail: "Zaproszenie zostało już przyjęte.",
+    });
+    expect(client.removeOrgMember).not.toHaveBeenCalled();
+    expect(
+      await readGithubLiveState(operation({ kind: "cancel_invite" })),
+    ).toBe("applied");
+  });
+
+  it("fails an invite that was already done when the account is gone", async () => {
+    client.inviteToOrg.mockResolvedValue({ alreadyDone: true });
+    client.getGithubUserById.mockResolvedValue(null);
+
+    expect(await executeGithubOperation(operation())).toMatchObject({
+      status: "failed",
+      retryable: false,
+    });
+  });
+
+  it("retries a team call with the current slug after a rename", async () => {
+    client.setTeamMembership
+      .mockRejectedValueOnce(new GithubTargetMissingError("team", "kn-solvro"))
+      .mockResolvedValueOnce({ state: "active" });
+    client.listOrgTeams.mockResolvedValue([
+      {
+        id: 5,
+        nodeId: "n",
+        slug: "kn-solvro-2",
+        name: "KN Solvro",
+        privacy: "closed",
+        parentId: null,
+      },
+    ]);
+
+    const result = await executeGithubOperation(team());
+
+    expect(result.status).toBe("succeeded");
+    expect(client.setTeamMembership).toHaveBeenLastCalledWith(
+      "kn-solvro-2",
+      "fresh-login",
+      "member",
+    );
+  });
+
   it("removes team membership", async () => {
     client.removeTeamMembership.mockResolvedValue({ alreadyDone: false });
 
@@ -307,6 +366,7 @@ describe("executeGithubOperation", () => {
       error: expect.stringContaining("2FA") as unknown,
     });
 
+    client.listOrgTeams.mockResolvedValue([]);
     client.setTeamMembership.mockRejectedValue(
       new GithubTargetMissingError("team", "kn-solvro"),
     );

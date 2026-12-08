@@ -29,6 +29,7 @@ import {
 import { runAccessScan } from "@/lib/access/scan";
 import type { TargetRef } from "@/lib/access/types";
 import * as githubOrg from "@/lib/integrations/github-org";
+import { GithubRateLimitError } from "@/lib/integrations/github-rate-limit";
 
 import { ORG, githubTeam } from "../fixtures/access";
 import type { FakeOrgWorld } from "../fixtures/fake-github-org";
@@ -43,7 +44,11 @@ import {
 } from "../fixtures/fake-github-org";
 import { insertRule, membershipsOf, resetAccessTables } from "./access-helpers";
 import { accountOf, holdingsOf, scanGithub, sorted } from "./github-helpers";
-import { getAdminMemberId, resetMembersAndSections } from "./helpers";
+import {
+  createMemberWithoutGrants,
+  getAdminMemberId,
+  resetMembersAndSections,
+} from "./helpers";
 
 vi.mock("@/lib/integrations/github-org", async (importOriginal) => {
   const original =
@@ -64,8 +69,12 @@ vi.mock("@/lib/integrations/github", async (importOriginal) => ({
   getGithubOrgName: () => "Solvro",
 }));
 
+let actingMemberId: string | null = null;
+
 vi.mock("@/lib/current-member", () => ({
-  getCurrentMember: async () => ({ id: await getAdminMemberId() }),
+  getCurrentMember: async () => ({
+    id: actingMemberId ?? (await getAdminMemberId()),
+  }),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -89,6 +98,7 @@ describe("gitHub provider scan and identity", () => {
   beforeEach(async () => {
     await resetMembersAndSections();
     await resetAccessTables();
+    actingMemberId = null;
     await db.delete(githubExternalContributor);
     world = createWorld();
     installFakeGithubOrg(world, vi.mocked(githubOrg));
@@ -483,6 +493,81 @@ describe("gitHub provider scan and identity", () => {
         "github_team:100:member",
       ]);
       expect(await holdingsOf("2")).toEqual([]);
+    });
+  });
+
+  describe("review fixes", () => {
+    it("survives a stored team that no longer exists on GitHub", async () => {
+      addUser(world, 4, "waiting");
+      invite(world, 4);
+      await insertRule(githubTeam("200"), {
+        subjectType: "member_status",
+        statuses: ["active"],
+        level: "member",
+      });
+      await db
+        .update(accessTarget)
+        .set({ metadata: { slug: "gone-team" } })
+        .where(eq(accessTarget.externalId, "200"));
+
+      const outcome = await scanGithub();
+      const refreshed = await runAccessScan(githubAccessProvider, {
+        accountExternalIds: ["4"],
+      });
+
+      expect(outcome.status).toBe("succeeded");
+      expect(refreshed.status).toBe("succeeded");
+      const target = await db.query.accessTarget.findFirst({
+        where: eq(accessTarget.externalId, "200"),
+      });
+      expect(target?.deletedAt).not.toBeNull();
+    });
+
+    it("fails the scan when GraphQL can't resolve a listed team", async () => {
+      addMember(world, 1, "jan");
+      await scanGithub();
+      const before = await db.query.externalMembership.findMany();
+      addTeam(world, 100, "Flaky");
+      world.teamMembers.delete(100);
+
+      const outcome = await scanGithub();
+
+      expect(outcome.status).toBe("failed");
+      expect(outcome.error).toContain("Flaky");
+      expect(await db.query.externalMembership.findMany()).toEqual(before);
+    });
+
+    it("keeps the snapshot when a rate limit hits mid scan", async () => {
+      addMember(world, 1, "jan");
+      await scanGithub();
+      const before = await db.query.externalMembership.findMany();
+
+      world.readError = new GithubRateLimitError(60_000);
+      const outcome = await scanGithub();
+
+      expect(outcome.status).toBe("failed");
+      expect(await db.query.externalMembership.findMany()).toEqual(before);
+    });
+
+    it("keeps the bot flag when refreshing a single account", async () => {
+      addMember(world, 2, "ci", "member", { type: "Bot" });
+
+      await runAccessScan(githubAccessProvider, { accountExternalIds: ["2"] });
+
+      expect(await accountOf("2")).toMatchObject({ isBot: true });
+    });
+
+    it("rejects non-board callers and invalid ids", async () => {
+      actingMemberId = await createMemberWithoutGrants();
+      const message = "Tylko zarząd może zarządzać integracjami.";
+
+      await expect(acceptGithubLoginRename("some-id")).rejects.toThrow(message);
+      await expect(lookupGithubAccountForLink("someone")).rejects.toThrow(
+        message,
+      );
+
+      actingMemberId = null;
+      await expect(acceptGithubLoginRename("")).rejects.toThrow();
     });
   });
 
