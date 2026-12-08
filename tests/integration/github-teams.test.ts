@@ -12,19 +12,24 @@ import {
 import { member } from "@/db/schema/members";
 import { project, team, teamMember } from "@/db/schema/projects";
 import { getDiscrepancies } from "@/lib/access/discrepancies";
-import { previewAccessChanges } from "@/lib/access/operations";
+import {
+  commitWithAccessChanges,
+  previewAccessChanges,
+} from "@/lib/access/operations";
 import { githubAccessProvider } from "@/lib/access/providers/github";
 import { registerAccessProvider } from "@/lib/access/providers/registry";
 import type { ExecutableOperation } from "@/lib/access/providers/types";
 import type { PlannedOperation } from "@/lib/access/types";
 import * as githubOrg from "@/lib/integrations/github-org";
 import { getMemberPermissions } from "@/lib/permissions";
+import type { MemberPermissions } from "@/lib/permissions";
 
 import { githubTeam } from "../fixtures/access";
 import type { FakeOrgWorld } from "../fixtures/fake-github-org";
 import {
   addMember,
   addTeam,
+  addUser,
   createWorld,
   installFakeGithubOrg,
   putInTeam,
@@ -255,6 +260,185 @@ describe("gitHub teams and repositories", () => {
           where: eq(externalMembership.externalAccountId, visitor.id),
         }),
       ).toEqual([expect.objectContaining({ targetKind: "github_org" })]);
+    });
+
+    it("previews the permission of a newly assigned repository, applies it when approved and leaves the mismatch otherwise", async () => {
+      addTeam(world, 7, "App Backend");
+      const projectRow = await createProject("app");
+      const teamRow = await createTeam(projectRow.id, "Backend");
+      await insertRule(githubTeam("7"), {
+        subjectType: "team",
+        subjectId: teamRow.id,
+        level: "member",
+      });
+      const [repo] = await db
+        .insert(projectRepository)
+        .values({
+          projectId: projectRow.id,
+          githubRepoFullName: "Solvro/app",
+          githubRepoId: "42",
+        })
+        .returning();
+      world.repoIds.set("Solvro/app", 42);
+      await scanGithub();
+      const board = await getMemberPermissions(await getAdminMemberId());
+      const assign = async (tx: Transaction) => {
+        await tx.insert(teamRepository).values({
+          teamId: teamRow.id,
+          projectRepositoryId: repo.id,
+          permission: "push",
+        });
+      };
+
+      const preview = await previewAccessChanges(assign, {
+        memberIds: [],
+        permissions: board,
+      });
+      expect(preview.providers[0].operations).toEqual([
+        expect.objectContaining({
+          kind: "set_target_permission",
+          level: "push",
+          grantee: { provider: "github", kind: "github_team", id: "7" },
+          target: { provider: "github", kind: "github_repo", id: "42" },
+        }),
+      ]);
+
+      await commitWithAccessChanges(assign, {
+        memberIds: [],
+        permissions: board,
+        approved: {
+          github: {
+            apply: false,
+            fingerprint: preview.providers[0].fingerprint,
+          },
+        },
+        origin: "team.repositories.assign",
+      });
+      expect(world.teamRepos.get(7)?.get("Solvro/app")).toBeUndefined();
+      expect(await discrepancyKinds()).toContain("repo_permission_mismatch");
+
+      await db.delete(teamRepository);
+      const again = await previewAccessChanges(assign, {
+        memberIds: [],
+        permissions: board,
+      });
+      const { executions } = await commitWithAccessChanges(assign, {
+        memberIds: [],
+        permissions: board,
+        approved: {
+          github: { apply: true, fingerprint: again.providers[0].fingerprint },
+        },
+        origin: "team.repositories.assign",
+      });
+      expect(executions).toHaveLength(1);
+      expect(world.teamRepos.get(7)?.get("Solvro/app")).toBe("push");
+    });
+  });
+
+  describe("delegated teams", () => {
+    it("lets a project leader add an org member to the team but blocks the add that would invite an outsider to the organisation", async () => {
+      addMember(world, 1, "owner", "admin");
+      addTeam(world, 7, "App Backend");
+      const projectRow = await createProject("app");
+      const teamRow = await createTeam(projectRow.id, "Backend");
+      await insertRule(githubTeam("7"), {
+        subjectType: "team",
+        subjectId: teamRow.id,
+        level: "member",
+      });
+      const memberId = await createTestMember("Jan", "active");
+      await db
+        .update(member)
+        .set({ githubUsername: "outsider" })
+        .where(eq(member.id, memberId));
+      addUser(world, 99, "outsider");
+      await scanGithub();
+      const leader: MemberPermissions = {
+        memberId: "leader",
+        grants: new Set(),
+        leadProjectIds: [projectRow.id],
+      };
+      const join = async (tx: Transaction) => {
+        await tx.insert(teamMember).values({
+          teamId: teamRow.id,
+          memberId,
+          roleDefinitionId:
+            (
+              await tx.query.roleDefinition.findFirst({
+                where: (table, { eq: equals }) =>
+                  equals(table.name, "programista"),
+              })
+            )?.id ?? "",
+        });
+      };
+
+      const preview = await previewAccessChanges(join, {
+        memberIds: [memberId],
+        permissions: leader,
+      });
+      const [github] = preview.providers;
+      // Adding an outsider to a team also invites them: board only.
+      expect(github.operations).toEqual([]);
+      expect(
+        github.blocked.map(({ operation, reason }) => [
+          operation.kind,
+          operation.precondition,
+          operation.requires,
+          reason,
+        ]),
+      ).toEqual([["add", "sends_invite", "board", "unauthorized"]]);
+
+      await commitWithAccessChanges(join, {
+        memberIds: [memberId],
+        permissions: leader,
+        approved: {
+          github: { apply: true, fingerprint: github.fingerprint },
+        },
+        origin: "team.member.add",
+      });
+      // The HRownik change is saved, nothing was sent to GitHub.
+      expect(await db.select().from(teamMember)).toHaveLength(1);
+      expect(world.teamMembers.get(7)?.size ?? 0).toBe(0);
+      expect(await discrepancyKinds()).toContain("missing_access");
+    });
+
+    it("lets the project leader apply the team add for someone already in the organisation", async () => {
+      addMember(world, 10, "jan");
+      addTeam(world, 7, "App Backend");
+      const projectRow = await createProject("app");
+      const teamRow = await createTeam(projectRow.id, "Backend");
+      await insertRule(githubTeam("7"), {
+        subjectType: "team",
+        subjectId: teamRow.id,
+        level: "member",
+      });
+      const memberId = await createTestMember("Jan", "active");
+      await db
+        .update(member)
+        .set({ githubUsername: "jan" })
+        .where(eq(member.id, memberId));
+      await scanGithub();
+      const leader: MemberPermissions = {
+        memberId: "leader",
+        grants: new Set(),
+        leadProjectIds: [projectRow.id],
+      };
+      const role = await db.query.roleDefinition.findFirst({
+        where: (table, { eq: equals }) => equals(table.name, "programista"),
+      });
+      const join = async (tx: Transaction) => {
+        await tx.insert(teamMember).values({
+          teamId: teamRow.id,
+          memberId,
+          roleDefinitionId: role?.id ?? "",
+        });
+      };
+      const preview = await previewAccessChanges(join, {
+        memberIds: [memberId],
+        permissions: leader,
+      });
+      expect(describeOps(preview.providers[0].operations)).toEqual(["add 7"]);
+      expect(preview.providers[0].blocked).toEqual([]);
     });
   });
 
