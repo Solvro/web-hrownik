@@ -6,7 +6,9 @@ import { selfLinkGithubAccount } from "@/lib/access/github-self-link";
 import { getCurrentMember } from "@/lib/current-member";
 import {
   GITHUB_OAUTH_COOKIE,
+  appUrl,
   fetchGithubIdentity,
+  oauthStateKey,
   verifyOAuthStateCookie,
 } from "@/lib/github-oauth";
 
@@ -19,11 +21,11 @@ type Result = "linked" | "same" | "taken" | "swap" | "denied" | "error";
 export async function GET(request: Request) {
   const current = await getCurrentMember();
   if (current === null) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    return NextResponse.redirect(appUrl("/login"));
   }
   const finish = (result: Result) => {
     const response = NextResponse.redirect(
-      new URL(`/members/${current.id}?github=${result}`, request.url),
+      appUrl(`/members/${current.id}?github=${result}`),
     );
     response.cookies.delete({
       name: GITHUB_OAUTH_COOKIE,
@@ -44,7 +46,12 @@ export async function GET(request: Request) {
     .find((part) => part.startsWith(`${GITHUB_OAUTH_COOKIE}=`))
     ?.slice(GITHUB_OAUTH_COOKIE.length + 1);
   if (
-    !verifyOAuthStateCookie(cookie, parameters.get("state"), current.id, secret)
+    !verifyOAuthStateCookie(
+      cookie,
+      parameters.get("state"),
+      current.id,
+      oauthStateKey(secret),
+    )
   ) {
     return finish("error");
   }

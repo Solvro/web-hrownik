@@ -20,6 +20,20 @@ export function githubOAuthCallbackUrl(): string {
   return new URL("/api/v1/github/oauth/callback", env.NEXT_PUBLIC_APP_URL).href;
 }
 
+/**
+ * Key for the state cookie: the app's auth secret, domain-separated from
+ * better-auth's own use of it. Falls back to the GitHub App client secret
+ * only when BETTER_AUTH_SECRET is unset (better-auth then runs on its
+ * built-in default, which must not sign anything of ours).
+ */
+export function oauthStateKey(clientSecret: string): string {
+  return `github-oauth-state.v1.${env.BETTER_AUTH_SECRET ?? clientSecret}`;
+}
+
+export function appUrl(path: string): URL {
+  return new URL(path, env.NEXT_PUBLIC_APP_URL);
+}
+
 function sign(payload: string, secret: string): string {
   return crypto
     .createHmac("sha256", secret)

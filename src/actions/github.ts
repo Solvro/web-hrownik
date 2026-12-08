@@ -327,20 +327,30 @@ async function prepareLinkRequestApproval(requestId: string) {
   }
   const { memberId, externalId, handle, displayName } = request;
   const mutate = async (tx: Transaction) => {
-    await linkGithubAccountToMember(tx, {
-      memberId,
-      account: { externalId, handle, displayName },
-      actorMemberId: permissions.memberId,
-      linkSource: "oauth",
-    });
-    await tx
+    // Claim the request first: a second decision finds it already closed.
+    const claimed = await tx
       .update(accessLinkRequest)
       .set({
         status: "approved",
         decidedByMemberId: permissions.memberId,
         decidedAt: new Date(),
       })
-      .where(eq(accessLinkRequest.id, parsedId));
+      .where(
+        and(
+          eq(accessLinkRequest.id, parsedId),
+          eq(accessLinkRequest.status, "pending"),
+        ),
+      )
+      .returning({ id: accessLinkRequest.id });
+    if (claimed.length === 0) {
+      throw new Error("Ta prośba została już rozpatrzona.");
+    }
+    await linkGithubAccountToMember(tx, {
+      memberId,
+      account: { externalId, handle, displayName },
+      actorMemberId: permissions.memberId,
+      linkSource: "oauth",
+    });
   };
   return { permissions, mutate, memberIds: [memberId] };
 }

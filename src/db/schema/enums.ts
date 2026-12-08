@@ -145,5 +145,5 @@ export const accessEventResultEnum = pgEnum("access_event_result", [
 
 export const accessLinkRequestStatusEnum = pgEnum(
   "access_link_request_status",
-  ["pending", "approved", "rejected"],
+  ["pending", "approved", "rejected", "superseded"],
 );

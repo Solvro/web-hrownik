@@ -7,7 +7,7 @@ import { member } from "@/db/schema/members";
 import { reattributeActivityForMember } from "@/lib/integrations/github-activity";
 import { githubLoginEquals } from "@/lib/integrations/github-members";
 
-import { linkAccountToMember } from "./accounts";
+import { AccountLinkConflictError, linkAccountToMember } from "./accounts";
 
 export interface GithubAccountToLink {
   externalId: string;
@@ -41,7 +41,9 @@ export async function linkGithubAccountToMember(
     )
     .limit(1);
   if (clash.length > 0) {
-    throw new Error("Ten login jest już zapisany u innego członka.");
+    throw new AccountLinkConflictError(
+      "Ten login jest już zapisany u innego członka.",
+    );
   }
   await linkAccountToMember(
     tx,
@@ -96,6 +98,21 @@ export async function selfLinkGithubAccount(
       ),
     });
     if (existing?.memberId === memberId) {
+      // Already done: any open swap request is moot.
+      await tx
+        .update(accessLinkRequest)
+        .set({ status: "superseded", decidedAt: new Date() })
+        .where(
+          and(
+            eq(accessLinkRequest.memberId, memberId),
+            eq(accessLinkRequest.provider, "github"),
+            eq(accessLinkRequest.status, "pending"),
+          ),
+        );
+      await tx
+        .update(externalAccount)
+        .set({ handle: identity.handle, displayName: identity.displayName })
+        .where(eq(externalAccount.id, existing.id));
       return "same";
     }
     if (existing?.memberId !== null && existing?.memberId !== undefined) {
@@ -118,14 +135,18 @@ export async function selfLinkGithubAccount(
             linkSource: "oauth",
           }),
         );
-      } catch {
-        return "taken";
+      } catch (error) {
+        if (error instanceof AccountLinkConflictError) {
+          return "taken";
+        }
+        throw error;
       }
       return "linked";
     }
 
     await tx
-      .delete(accessLinkRequest)
+      .update(accessLinkRequest)
+      .set({ status: "superseded", decidedAt: new Date() })
       .where(
         and(
           eq(accessLinkRequest.memberId, memberId),

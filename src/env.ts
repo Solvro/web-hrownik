@@ -26,6 +26,9 @@ export const env = createEnv({
     GITHUB_APP_ID: z.string().trim().min(1).optional(),
     GITHUB_APP_PRIVATE_KEY: z.string().trim().min(1).optional(),
     GITHUB_ORG: z.string().trim().min(1).optional(),
+    // Signs the "Połącz GitHub" state cookie (better-auth reads the same
+    // variable itself). Falls back to the app client secret when unset.
+    BETTER_AUTH_SECRET: z.string().trim().min(1).optional(),
     // User-to-server OAuth of the same GitHub App ("Połącz GitHub"). The
     // feature is hidden while either is unset. Callback URL to register on
     // the app: <NEXT_PUBLIC_APP_URL>/api/v1/github/oauth/callback.
@@ -64,6 +67,7 @@ export const env = createEnv({
     GITHUB_APP_ID: process.env.GITHUB_APP_ID,
     GITHUB_APP_PRIVATE_KEY: process.env.GITHUB_APP_PRIVATE_KEY,
     GITHUB_ORG: process.env.GITHUB_ORG,
+    BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
     GITHUB_APP_CLIENT_ID: process.env.GITHUB_APP_CLIENT_ID,
     GITHUB_APP_CLIENT_SECRET: process.env.GITHUB_APP_CLIENT_SECRET,
     GITHUB_WEBHOOK_SECRET: process.env.GITHUB_WEBHOOK_SECRET,

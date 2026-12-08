@@ -5,37 +5,32 @@ import { getCurrentMember } from "@/lib/current-member";
 import {
   GITHUB_OAUTH_COOKIE,
   GITHUB_OAUTH_STATE_TTL_SECONDS,
+  appUrl,
   buildAuthorizeUrl,
   createOAuthStateCookie,
-  isGithubOAuthConfigured,
+  oauthStateKey,
 } from "@/lib/github-oauth";
 
 /** Starts "Połącz GitHub" for the logged-in member. */
-export async function GET(request: Request) {
+export async function GET() {
   const current = await getCurrentMember();
   if (current === null) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    return NextResponse.redirect(appUrl("/login"));
   }
-  if (
-    !isGithubOAuthConfigured() ||
-    env.GITHUB_APP_CLIENT_ID === undefined ||
-    env.GITHUB_APP_CLIENT_SECRET === undefined
-  ) {
-    return NextResponse.redirect(
-      new URL(`/members/${current.id}?github=error`, request.url),
-    );
+  const { GITHUB_APP_CLIENT_ID: clientId, GITHUB_APP_CLIENT_SECRET: secret } =
+    env;
+  if (clientId === undefined || secret === undefined) {
+    return NextResponse.redirect(appUrl(`/members/${current.id}?github=error`));
   }
   const { state, value } = createOAuthStateCookie(
     current.id,
-    env.GITHUB_APP_CLIENT_SECRET,
+    oauthStateKey(secret),
   );
-  const response = NextResponse.redirect(
-    buildAuthorizeUrl(env.GITHUB_APP_CLIENT_ID, state),
-  );
+  const response = NextResponse.redirect(buildAuthorizeUrl(clientId, state));
   response.cookies.set(GITHUB_OAUTH_COOKIE, value, {
     httpOnly: true,
     sameSite: "lax",
-    secure: request.url.startsWith("https:"),
+    secure: appUrl("/").protocol === "https:",
     path: "/api/v1/github/oauth",
     maxAge: GITHUB_OAUTH_STATE_TTL_SECONDS,
   });

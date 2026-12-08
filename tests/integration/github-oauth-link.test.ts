@@ -12,6 +12,7 @@ import { GET as start } from "@/app/api/v1/github/oauth/start/route";
 import { db } from "@/db";
 import { accessLinkRequest, externalAccount } from "@/db/schema/access";
 import { member } from "@/db/schema/members";
+import { selfLinkGithubAccount } from "@/lib/access/github-self-link";
 import {
   GITHUB_OAUTH_COOKIE,
   createOAuthStateCookie,
@@ -25,9 +26,12 @@ import {
   resetMembersAndSections,
 } from "./helpers";
 
-const SECRET = "test-client-secret";
+const SECRET = "github-oauth-state.v1.test-client-secret";
 
 const actor = vi.hoisted(() => ({ memberId: null as string | null }));
+const appUrlOverride = vi.hoisted(() => ({
+  value: undefined as string | undefined,
+}));
 vi.mock("@/lib/current-member", async () => {
   const { getAdminMemberId: adminId } = await import("./helpers");
   return {
@@ -48,7 +52,9 @@ vi.mock("@/env", async (importOriginal) => {
       get: (target, key): unknown =>
         typeof key === "string" && key in overrides
           ? overrides[key]
-          : Reflect.get(target, key),
+          : ((key === "NEXT_PUBLIC_APP_URL"
+              ? appUrlOverride.value
+              : undefined) ?? Reflect.get(target, key)),
     }),
   };
 });
@@ -114,6 +120,7 @@ describe("github oauth self-linking", () => {
   });
 
   afterEach(() => {
+    appUrlOverride.value = undefined;
     vi.unstubAllGlobals();
     actor.memberId = null;
   });
@@ -173,11 +180,15 @@ describe("github oauth self-linking", () => {
       status: "pending",
     });
 
-    // Asking again replaces the open request.
+    // Asking again supersedes the open request.
     mockGithub({ id: 404, login: "jan-third" });
     await runCallback(memberId);
-    const [only] = await db.select().from(accessLinkRequest);
-    expect(only.externalId).toBe("404");
+    const all = await db.select().from(accessLinkRequest);
+    expect(all).toHaveLength(2);
+    expect(all.find((row) => row.status === "pending")?.externalId).toBe("404");
+    expect(all.find((row) => row.status === "superseded")?.externalId).toBe(
+      "303",
+    );
   });
 
   it("approving a swap links the new account; rejecting changes nothing", async () => {
@@ -269,6 +280,108 @@ describe("github oauth self-linking", () => {
     ).toBe(false);
   });
 
+  it("lets exactly one of two concurrent links of the same account win", async () => {
+    const other = await createTestMember("Anna Nowak", "active");
+    const identity = {
+      externalId: "707",
+      handle: "racer",
+      displayName: null,
+      avatarUrl: "",
+    };
+    const outcomes = await Promise.all([
+      selfLinkGithubAccount(memberId, identity),
+      selfLinkGithubAccount(other, identity),
+    ]);
+    expect(outcomes.toSorted()).toStrictEqual(["linked", "taken"]);
+    const owners = await db.query.externalAccount.findMany({
+      where: eq(externalAccount.externalId, "707"),
+    });
+    expect(owners).toHaveLength(1);
+  });
+
+  it("approves a request only once and never after a rejection", async () => {
+    mockGithub({ id: 101, login: "jan-k" });
+    await runCallback(memberId);
+    mockGithub({ id: 303, login: "jan-new" });
+    await runCallback(memberId);
+    actor.memberId = await getAdminMemberId();
+    const request = await db.query.accessLinkRequest.findFirst();
+    const id = request?.id ?? "";
+    await rejectLinkRequest(id);
+    await expect(commitLinkRequestApproval(id, {})).rejects.toThrow(
+      "została już rozpatrzona",
+    );
+    await expect(rejectLinkRequest(id)).rejects.toThrow(
+      "została już rozpatrzona",
+    );
+    const [kept] = await accountsOf(memberId);
+    expect(kept.externalId).toBe("101");
+  });
+
+  it("refuses to approve once the account belongs to someone else", async () => {
+    mockGithub({ id: 101, login: "jan-k" });
+    await runCallback(memberId);
+    mockGithub({ id: 303, login: "jan-new" });
+    await runCallback(memberId);
+    const other = await createTestMember("Anna Nowak", "active");
+    await db.insert(externalAccount).values({
+      provider: "github",
+      externalId: "303",
+      handle: "jan-new",
+      memberId: other,
+      disposition: "linked",
+      linkSource: "manual",
+    });
+    actor.memberId = await getAdminMemberId();
+    const request = await db.query.accessLinkRequest.findFirst();
+    await expect(
+      commitLinkRequestApproval(request?.id ?? "", {}),
+    ).rejects.toThrow("już powiązane");
+    const still = await db.query.accessLinkRequest.findFirst();
+    expect(still?.status).toBe("pending");
+    const [kept] = await accountsOf(memberId);
+    expect(kept.externalId).toBe("101");
+  });
+
+  it("supersedes the older request and closes it when the account is already linked", async () => {
+    mockGithub({ id: 101, login: "jan-k" });
+    await runCallback(memberId);
+    mockGithub({ id: 303, login: "jan-new" });
+    await runCallback(memberId);
+    mockGithub({ id: 404, login: "jan-third" });
+    await runCallback(memberId);
+    mockGithub({ id: 101, login: "jan-k" });
+    await runCallback(memberId);
+    const requests = await db.select().from(accessLinkRequest);
+    const statuses = requests.map((request) => request.status).toSorted();
+    expect(statuses).toStrictEqual(["superseded", "superseded"]);
+  });
+
+  it("clears the state cookie when the state does not match", async () => {
+    mockGithub({ id: 101, login: "jan-k" });
+    const { value } = createOAuthStateCookie(memberId, SECRET);
+    const response = await callback(
+      new Request(
+        "http://localhost:3000/api/v1/github/oauth/callback?code=abc&state=forged",
+        { headers: { cookie: `${GITHUB_OAUTH_COOKIE}=${value}` } },
+      ),
+    );
+    const cleared = response.headers.get("set-cookie") ?? "";
+    expect(cleared).toContain(`${GITHUB_OAUTH_COOKIE}=;`);
+    expect(cleared.toLowerCase()).toMatch(/max-age=0|expires=/);
+  });
+
+  it("marks the state cookie Secure for an https app url", async () => {
+    appUrlOverride.value = "https://hrownik.example";
+    const response = await start();
+    expect((response.headers.get("set-cookie") ?? "").toLowerCase()).toContain(
+      "secure",
+    );
+    expect(response.headers.get("location")).toContain(
+      "redirect_uri=https%3A%2F%2Fhrownik.example",
+    );
+  });
+
   it("reports a denied authorization", async () => {
     const calls = mockGithub({ id: 101, login: "jan-k" });
     expect(await runCallback(memberId, "error=access_denied&state=")).toBe(
@@ -278,9 +391,7 @@ describe("github oauth self-linking", () => {
   });
 
   it("sets an httpOnly lax state cookie on start", async () => {
-    const response = await start(
-      new Request("http://localhost:3000/api/v1/github/oauth/start"),
-    );
+    const response = await start();
     const location = new URL(response.headers.get("location") ?? "");
     expect(location.origin + location.pathname).toBe(
       "https://github.com/login/oauth/authorize",
@@ -320,6 +431,20 @@ describe("editing the GitHub login", () => {
       where: eq(member.id, selfId),
     });
     expect(row?.githubUsername).toBe("original");
+  });
+
+  it("lets the board edit its own login", async () => {
+    const adminId = await getAdminMemberId();
+    actor.memberId = adminId;
+    await updateMember(adminId, { githubUsername: "board-self" }, {});
+    const row = await db.query.member.findFirst({
+      where: eq(member.id, adminId),
+    });
+    expect(row?.githubUsername).toBe("board-self");
+    await db
+      .update(member)
+      .set({ githubUsername: null })
+      .where(eq(member.id, adminId));
   });
 
   it("lets the board change it", async () => {
