@@ -92,9 +92,9 @@ export function useAccessConfirmedSubmit() {
 
   // Stable, so callers can keep it in effect/callback dependencies.
   const run = useCallback(
-    async function run<R extends ConfirmedResult>(
+    async <R extends ConfirmedResult>(
       options: ConfirmedSubmit<R>,
-    ): Promise<R | null> {
+    ): Promise<R | null> => {
       // A new run supersedes a dialog still open from the previous one.
       close(null);
       const preview = await options.preview();
