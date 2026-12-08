@@ -85,7 +85,7 @@ export async function IntegrationHealthCard({
             {health.checks.map((check) => (
               <li key={check.key} className="flex items-start gap-2">
                 {check.ok ? (
-                  <CircleCheck className="mt-0.5 size-4 text-green-600" />
+                  <CircleCheck className="text-success mt-0.5 size-4" />
                 ) : (
                   <CircleX className="text-destructive mt-0.5 size-4" />
                 )}
@@ -103,10 +103,7 @@ export async function IntegrationHealthCard({
           </ul>
         )}
         {health.warnings.map((warning) => (
-          <p
-            key={warning}
-            className="text-sm text-amber-700 dark:text-amber-400"
-          >
+          <p key={warning} className="text-warning text-sm">
             {warning}
           </p>
         ))}

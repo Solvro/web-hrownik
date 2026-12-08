@@ -45,13 +45,9 @@ export function ScanStatus({
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       {stale ? (
-        <TriangleAlert className="size-4 text-amber-500" aria-hidden />
+        <TriangleAlert className="text-warning size-4" aria-hidden />
       ) : null}
-      <span
-        className={
-          stale ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"
-        }
-      >
+      <span className={stale ? "text-warning" : "text-muted-foreground"}>
         {lastScanAt === null ? (
           "Jeszcze nie skanowano"
         ) : (
