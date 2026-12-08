@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { deleteMember } from "@/actions/members";
+import { deleteMember, previewDeleteMember } from "@/actions/members";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { DeleteButton } from "@/components/delete-button";
 import { MemberActivityCard } from "@/components/members/member-activity-card";
@@ -173,6 +173,7 @@ export default async function MemberProfilePage({
           {canManageMembers ? (
             <DeleteButton
               action={deleteMember.bind(null, id)}
+              preview={previewDeleteMember.bind(null, id)}
               confirmMessage={`Na pewno usunąć ${profile.fullName}? Tej operacji nie można cofnąć.`}
             >
               Usuń członka

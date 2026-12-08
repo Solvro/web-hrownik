@@ -3,7 +3,7 @@ import { FileWarning, Pencil } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { deleteProject } from "@/actions/projects";
+import { deleteProject, previewDeleteProject } from "@/actions/projects";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { DeleteButton } from "@/components/delete-button";
 import { AssignActivityMemberToTeam } from "@/components/projects/assign-activity-member-to-team";
@@ -219,6 +219,7 @@ export default async function ProjectPage({
           {canDeleteProject ? (
             <DeleteButton
               action={deleteProject.bind(null, projectId)}
+              preview={previewDeleteProject.bind(null, projectId)}
               confirmMessage={`Na pewno usunąć projekt "${projectRow.name}"? Tej operacji nie można cofnąć.`}
             >
               Usuń projekt

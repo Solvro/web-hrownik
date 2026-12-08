@@ -7,7 +7,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   analyzeRecruitmentImport,
   commitRecruitmentImport,
+  previewRecruitmentImportAccess,
 } from "@/actions/members";
+import { useImportAccessReview } from "@/components/access/import-access-review";
 import { ColumnMappingStep } from "@/components/members/import/column-mapping-step";
 import { ImportPreviewTable } from "@/components/members/import/import-preview-table";
 import { RecruitmentImportSummary } from "@/components/members/import/import-summary";
@@ -99,6 +101,7 @@ export function RecruitmentImportWizard({
   const searchParameters = useSearchParams();
   const requestedStep = parseStep(searchParameters.get("step"));
   const [draft, setDraft] = useState<RecruitmentImportDraft | null>(null);
+  const accessReview = useImportAccessReview();
   const [loaded, setLoaded] = useState(false);
   const fileRef = useRef<File | null>(null);
 
@@ -184,11 +187,16 @@ export function RecruitmentImportWizard({
     rows: RecruitmentImportRowInput[],
   ): Promise<string | null> {
     const upload = draft?.upload ?? { edition: "", joinedAt: "" };
-    const result = await commitRecruitmentImport({
-      edition: upload.edition,
-      joinedAt: upload.joinedAt,
-      rows,
-    });
+    const input = { edition: upload.edition, joinedAt: upload.joinedAt, rows };
+    const preview = await previewRecruitmentImportAccess(input);
+    if (!preview.ok) {
+      return preview.error;
+    }
+    const accessApprovals = await accessReview.review(preview.rows);
+    if (accessApprovals === null) {
+      return null;
+    }
+    const result = await commitRecruitmentImport(input, accessApprovals);
     if (!result.ok) {
       return result.error;
     }
@@ -215,6 +223,7 @@ export function RecruitmentImportWizard({
 
   return (
     <div className="space-y-6">
+      {accessReview.dialog}
       <ol className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">
         {steps.map((item, index) => {
           const done = index < stepIndex;
@@ -343,7 +352,11 @@ export function RecruitmentImportWizard({
       ) : null}
 
       {step === "summary" && draft?.summary !== undefined ? (
-        <RecruitmentImportSummary summary={draft.summary} onRestart={restart} />
+        <RecruitmentImportSummary
+          summary={draft.summary}
+          accessLabels={accessReview.labels}
+          onRestart={restart}
+        />
       ) : null}
     </div>
   );

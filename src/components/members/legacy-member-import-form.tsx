@@ -8,7 +8,12 @@ import * as z from "zod";
 import {
   commitLegacyMemberImport,
   previewLegacyMemberImport,
+  previewLegacyMemberImportAccess,
 } from "@/actions/members";
+import {
+  ImportAccessResults,
+  useImportAccessReview,
+} from "@/components/access/import-access-review";
 import { MultiSelect } from "@/components/multi-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -199,6 +204,7 @@ function MemberImportReviewTable({
   onBack: () => void;
   onCommitted: (summary: ImportSummary) => void;
 }) {
+  const accessReview = useImportAccessReview();
   const form = useForm<ReviewFormValues>({
     resolver: zodResolver(reviewFormSchema),
     defaultValues: {
@@ -231,7 +237,16 @@ function MemberImportReviewTable({
 
   async function onSubmit(values: ReviewFormValues) {
     try {
-      const summary = await commitLegacyMemberImport(values.rows);
+      const accessApprovals = await accessReview.review(
+        await previewLegacyMemberImportAccess(values.rows),
+      );
+      if (accessApprovals === null) {
+        return;
+      }
+      const summary = await commitLegacyMemberImport(
+        values.rows,
+        accessApprovals,
+      );
       onCommitted(summary);
     } catch (error) {
       showActionError(error);
@@ -252,6 +267,7 @@ function MemberImportReviewTable({
         </p>
       )}
 
+      {accessReview.dialog}
       <form
         onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
         noValidate
@@ -415,6 +431,8 @@ function ImportSummaryView({ summary }: { summary: ImportSummary }) {
           <Badge variant="destructive">Błędy: {summary.errors}</Badge>
         ) : null}
       </div>
+
+      <ImportAccessResults rows={summary.rows} />
 
       {problemRows.length === 0 ? null : (
         <ul className="space-y-1 text-sm">

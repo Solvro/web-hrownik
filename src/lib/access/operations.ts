@@ -16,6 +16,7 @@ import type { BatchExecutionResult } from "./executor";
 import { executeBatch } from "./executor";
 import { computeExpectedAccessForMembers } from "./expected";
 import { loadMemberFacts } from "./facts";
+import { STALE_PREVIEW_MESSAGE } from "./messages";
 import { fingerprintPlan, isExecutable, planOperations } from "./plan";
 import { getAccessProvider, listAccessProviders } from "./providers/registry";
 import type { AccessProvider } from "./providers/types";
@@ -41,8 +42,7 @@ const SNAPSHOT_ISOLATION: PgTransactionConfig = {
   isolationLevel: "repeatable read",
 };
 
-export const STALE_PREVIEW_MESSAGE =
-  "Stan dostępów zmienił się od podglądu. Sprawdź zmiany i zatwierdź ponownie.";
+export { STALE_PREVIEW_MESSAGE } from "./messages";
 
 /** Which members a mutation can change the expected access of. */
 export interface AccessChangeScope<T> {

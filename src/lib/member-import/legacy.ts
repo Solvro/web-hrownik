@@ -6,11 +6,12 @@ import { member } from "@/db/schema/members";
 import { section } from "@/db/schema/sections";
 import { parseDelimitedText } from "@/lib/csv";
 import { appendMemberHrNote } from "@/lib/member-hr-notes";
+import type { CreateMemberRecordInput } from "@/lib/members/create-member";
 import {
   createMemberRecord,
   getSectionMemberRole,
 } from "@/lib/members/create-member";
-import { assertCan } from "@/lib/permissions";
+import { assertCan, getMemberPermissions } from "@/lib/permissions";
 import {
   memberImportCommitSchema,
   memberImportSheetTypeOptions,
@@ -22,6 +23,12 @@ import type {
 } from "@/lib/schemas/members";
 import { emptyToNull } from "@/lib/utils";
 
+import type { ImportAccessApprovals, ImportAccessPreviewRow } from "./access";
+import {
+  commitImportRow,
+  importAccessApprovalsSchema,
+  previewImportRowAccess,
+} from "./access";
 import { extractGithubUsername } from "./normalize";
 import type { ImportRowResult, ImportSummary } from "./summary";
 import { summarizeImport } from "./summary";
@@ -537,6 +544,121 @@ export async function previewLegacyImport({
   };
 }
 
+type LegacyCommitRow = MemberImportCommitInput[number];
+
+function rowStartDate(row: LegacyCommitRow): Date {
+  return row.joinedAt === ""
+    ? new Date()
+    : new Date(`${row.joinedAt}T00:00:00`);
+}
+
+function legacyMemberRecord(
+  row: LegacyCommitRow,
+  email: string | null,
+  studentIndex: string | null,
+  sectionIds: readonly string[],
+  sectionRoleId: string | null,
+): CreateMemberRecordInput {
+  return {
+    values: {
+      fullName: row.fullName,
+      parentId: row.parentId === "" ? null : row.parentId,
+      githubUsername: emptyToNull(row.githubUsername),
+      discordId: emptyToNull(row.discordId),
+      facebookUrl: emptyToNull(row.facebookUrl),
+      studentIndex,
+      studyDepartment: emptyToNull(row.studyDepartment),
+      studyField: emptyToNull(row.studyField),
+      studyYear: emptyToNull(row.studyYear),
+      status: row.status,
+      ...(row.joinedAt !== "" && {
+        createdAt: new Date(`${row.joinedAt}T00:00:00`),
+      }),
+    },
+    hrNotes: row.noteLines.length > 0 ? row.noteLines.join("\n") : null,
+    emails: email === null ? [] : [{ email, kind: row.emailKind }],
+    roleAssignments:
+      sectionRoleId === null
+        ? []
+        : sectionIds.map((sectionId) => ({
+            roleDefinitionId: sectionRoleId,
+            boardTermId: null,
+            sectionId,
+            projectId: null,
+            startedAt: rowStartDate(row),
+            endedAt: null,
+          })),
+  };
+}
+
+/**
+ * Platform changes of creating each reviewed row (e.g. organization
+ * membership for active members), shown per person before the import.
+ * Sections that don't exist yet can't have access rules, so they are left
+ * out here.
+ */
+export async function previewLegacyImportAccess({
+  actorMemberId,
+  rows: rowsInput,
+}: {
+  actorMemberId: string | null;
+  rows: MemberImportCommitInput;
+}): Promise<ImportAccessPreviewRow[]> {
+  await assertCan(actorMemberId, "members", "write", deniedMessage);
+  const permissions = await getMemberPermissions(actorMemberId ?? "");
+  const rows = memberImportCommitSchema
+    .parse(rowsInput)
+    .filter((row) => row.include);
+
+  const existingMembers = await db.query.member.findMany({
+    with: { emails: true },
+  });
+  const indexToId = buildIndexIndex(existingMembers);
+  const emailToId = buildEmailIndex(existingMembers);
+  const existingSections = await db.query.section.findMany();
+  const sectionNameToId = new Map(
+    existingSections.map((existingSection) => [
+      existingSection.name.trim().toLowerCase(),
+      existingSection.id,
+    ]),
+  );
+  const sectionRole = rows.some((row) => row.sectionNames.length > 0)
+    ? await getSectionMemberRole(db)
+    : null;
+
+  const previews: ImportAccessPreviewRow[] = [];
+  for (const row of rows) {
+    const email = row.email === "" ? null : row.email.toLowerCase();
+    const studentIndex = row.studentIndex === "" ? null : row.studentIndex;
+    const isDuplicate =
+      (studentIndex !== null && indexToId.has(studentIndex.toLowerCase())) ||
+      (email !== null && emailToId.has(email));
+    if ((email !== null && !emailPattern.test(email)) || isDuplicate) {
+      continue;
+    }
+    const sectionIds = row.sectionNames.flatMap((name) => {
+      const id = sectionNameToId.get(name.trim().toLowerCase());
+      return id === undefined ? [] : [id];
+    });
+    const preview = await previewImportRowAccess(permissions, row, async (tx) =>
+      createMemberRecord(
+        tx,
+        legacyMemberRecord(
+          row,
+          email,
+          studentIndex,
+          sectionIds,
+          sectionRole?.id ?? null,
+        ),
+      ),
+    );
+    if (preview !== null) {
+      previews.push(preview);
+    }
+  }
+  return previews;
+}
+
 /**
  * Creates the reviewed/edited rows from the import preview. Never sends
  * onboarding invites (GitHub org / Discord) — those only make sense for
@@ -546,11 +668,15 @@ export async function previewLegacyImport({
 export async function commitLegacyImport({
   actorMemberId,
   rows: rowsInput,
+  accessApprovals = {},
 }: {
   actorMemberId: string | null;
   rows: MemberImportCommitInput;
+  accessApprovals?: ImportAccessApprovals;
 }): Promise<ImportSummary> {
   await assertCan(actorMemberId, "members", "write", deniedMessage);
+  const permissions = await getMemberPermissions(actorMemberId ?? "");
+  const approvals = importAccessApprovalsSchema.parse(accessApprovals);
 
   const rows = memberImportCommitSchema
     .parse(rowsInput)
@@ -626,8 +752,6 @@ export async function commitLegacyImport({
       const sectionIds = await Promise.all(
         row.sectionNames.map(async (name) => resolveSectionId(name)),
       );
-      const hrNotes =
-        row.noteLines.length > 0 ? row.noteLines.join("\n") : null;
       const explicitParentId = row.parentId === "" ? null : row.parentId;
 
       if (sectionIds.length > 0) {
@@ -638,40 +762,22 @@ export async function commitLegacyImport({
           ? sectionMemberRole.id
           : null;
 
-      const created = await db.transaction(async (tx) =>
-        createMemberRecord(tx, {
-          values: {
-            fullName: row.fullName,
-            parentId: explicitParentId,
-            githubUsername: emptyToNull(row.githubUsername),
-            discordId: emptyToNull(row.discordId),
-            facebookUrl: emptyToNull(row.facebookUrl),
-            studentIndex,
-            studyDepartment: emptyToNull(row.studyDepartment),
-            studyField: emptyToNull(row.studyField),
-            studyYear: emptyToNull(row.studyYear),
-            status: row.status,
-            ...(row.joinedAt !== "" && {
-              createdAt: new Date(`${row.joinedAt}T00:00:00`),
-            }),
-          },
-          hrNotes,
-          emails: email === null ? [] : [{ email, kind: row.emailKind }],
-          roleAssignments:
-            sectionRoleId === null
-              ? []
-              : sectionIds.map((sectionId) => ({
-                  roleDefinitionId: sectionRoleId,
-                  boardTermId: null,
-                  sectionId,
-                  projectId: null,
-                  startedAt:
-                    row.joinedAt === ""
-                      ? new Date()
-                      : new Date(`${row.joinedAt}T00:00:00`),
-                  endedAt: null,
-                })),
-        }),
+      const { created, access } = await commitImportRow(
+        permissions,
+        row.rowNumber,
+        async (tx) =>
+          createMemberRecord(
+            tx,
+            legacyMemberRecord(
+              row,
+              email,
+              studentIndex,
+              sectionIds,
+              sectionRoleId,
+            ),
+          ),
+        approvals,
+        "member.import.legacy",
       );
 
       if (email !== null) {
@@ -690,6 +796,7 @@ export async function commitLegacyImport({
         rowNumber: row.rowNumber,
         fullName: row.fullName,
         outcome: "created",
+        access,
       });
     } catch (error) {
       results.push({

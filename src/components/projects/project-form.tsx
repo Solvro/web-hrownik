@@ -8,8 +8,11 @@ import { Controller, useFieldArray, useForm } from "react-hook-form";
 import {
   createProject,
   deleteProjectStatusEntry,
+  previewDeleteProjectStatusEntry,
+  previewUpdateProject,
   updateProject,
 } from "@/actions/projects";
+import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { MultiSelect } from "@/components/multi-select";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -31,6 +34,7 @@ import {
 } from "@/components/ui/select";
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
 import { declineNumeric } from "@/lib/polish";
+import { isRedirectError } from "@/lib/redirect-error";
 import type { ProjectFormValues } from "@/lib/schemas/projects";
 import { projectFormSchema } from "@/lib/schemas/projects";
 import { showActionError } from "@/lib/show-action-error";
@@ -61,6 +65,7 @@ export function ProjectForm({
   defaultValues?: ProjectFormValues;
 }) {
   const router = useRouter();
+  const confirmAccess = useAccessConfirmedSubmit();
 
   const form = useForm<ProjectFormValues>({
     resolver: zodResolver(projectFormSchema),
@@ -111,16 +116,18 @@ export function ProjectForm({
       if (mode === "create") {
         await createProject(values);
       } else if (projectId !== undefined) {
-        await updateProject(projectId, values);
+        // Redirects on success unless platform results need a look first.
+        const result = await confirmAccess.run({
+          preview: async () => previewUpdateProject(projectId, values),
+          commit: async (approved) =>
+            updateProject(projectId, values, approved),
+        });
+        if (result !== null) {
+          router.push(result.redirectTo);
+        }
       }
     } catch (error) {
-      if (
-        typeof error === "object" &&
-        error !== null &&
-        "digest" in error &&
-        typeof error.digest === "string" &&
-        error.digest.startsWith("NEXT_REDIRECT")
-      ) {
+      if (isRedirectError(error)) {
         throw error;
       }
       showActionError(error);
@@ -134,6 +141,7 @@ export function ProjectForm({
       className="max-w-2xl"
     >
       <UnsavedChangesGuard when={hasUnsavedChanges} />
+      {confirmAccess.dialog}
       <FieldGroup>
         <Controller
           name="name"
@@ -452,12 +460,15 @@ export function ProjectForm({
                     size="icon"
                     className="ml-auto size-6"
                     disabled={statusHistory.length <= 1}
-                    onClick={async () => {
-                      try {
-                        await deleteProjectStatusEntry(entry.id);
-                      } catch {
-                        // handled via form-level submit error
-                      }
+                    onClick={() => {
+                      confirmAccess
+                        .run({
+                          preview: async () =>
+                            previewDeleteProjectStatusEntry(entry.id),
+                          commit: async (approved) =>
+                            deleteProjectStatusEntry(entry.id, approved),
+                        })
+                        .catch(showActionError);
                     }}
                   >
                     <Trash2 className="size-3.5" />

@@ -2,7 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { deleteSection } from "@/actions/sections";
+import { deleteSection, previewDeleteSection } from "@/actions/sections";
 import { DeleteButton } from "@/components/delete-button";
 import { SectionMembersBrowser } from "@/components/sections/section-members-browser";
 import { Button } from "@/components/ui/button";
@@ -99,6 +99,7 @@ export default async function SectionPage({
             </Button>
             <DeleteButton
               action={deleteSection.bind(null, id)}
+              preview={previewDeleteSection.bind(null, id)}
               confirmMessage={`Na pewno usunąć sekcję "${sectionRow.name}"? Tej operacji nie można cofnąć.`}
             >
               Usuń sekcję

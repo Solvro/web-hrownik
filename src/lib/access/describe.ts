@@ -1,5 +1,6 @@
 import { ACCESS_PROVIDER_LABELS, isRootTarget, targetKey } from "./catalog";
 import type {
+  AccessProviderKey,
   AccessTargetKind,
   AccountSnapshot,
   DiscrepancyKind,
@@ -53,6 +54,13 @@ const TARGET_NOUNS: Record<
     genitive: "dysku współdzielonego",
     locative: "na dysku współdzielonym",
   },
+};
+
+/** „na Discordzie", „na GitHubie" … */
+export const PROVIDER_LOCATIVE: Record<AccessProviderKey, string> = {
+  discord: "na Discordzie",
+  github: "na GitHubie",
+  google_drive: "na Dysku Google",
 };
 
 export const TARGET_KIND_LABELS: Record<AccessTargetKind, string> = {
