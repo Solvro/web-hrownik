@@ -26,6 +26,7 @@ import {
   previewHasChanges,
 } from "@/lib/access/describe";
 import type { BatchExecutionResult } from "@/lib/access/executor";
+import { STALE_PREVIEW_MESSAGE } from "@/lib/access/messages";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
 import { isRedirectError } from "@/lib/redirect-error";
 import { showActionError } from "@/lib/show-action-error";
@@ -49,7 +50,8 @@ function asDeleteResult(value: unknown): DeleteResult {
  */
 export function DeleteButton({
   action,
-  preview,
+  preview: loadAccessPreview,
+  hasAccessProviders = true,
   confirmMessage,
   children,
   size,
@@ -57,12 +59,15 @@ export function DeleteButton({
 }: {
   action: (approved: AccessApprovals) => Promise<unknown>;
   preview?: () => Promise<AccessPreview>;
+  /** False without a configured platform: the preview is skipped entirely. */
+  hasAccessProviders?: boolean;
   confirmMessage: string;
   children: React.ReactNode;
   size?: React.ComponentProps<typeof Button>["size"];
   ariaLabel?: string;
 }) {
   const router = useRouter();
+  const preview = hasAccessProviders ? loadAccessPreview : undefined;
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [diff, setDiff] = useState<AccessPreview | null>(null);
@@ -102,6 +107,10 @@ export function DeleteButton({
       }
       showActionError(error_);
       setPending(false);
+      if (error_ instanceof Error && error_.message === STALE_PREVIEW_MESSAGE) {
+        // The platforms changed meanwhile: show the new diff, keep the dialog.
+        await loadPreview();
+      }
     }
   }
 

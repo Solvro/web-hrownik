@@ -19,6 +19,7 @@ import { db } from "@/db";
 import { githubActivityEvent } from "@/db/schema/github";
 import { project } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
+import { listIntegrationProviders } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
 import {
   fallbackActivityTitle,
@@ -38,6 +39,7 @@ export default async function ProjectPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ ingestActivity?: string }>;
 }) {
+  const hasAccessProviders = listIntegrationProviders().length > 0;
   const { id: slug } = await params;
   const { ingestActivity } = await searchParams;
 
@@ -220,6 +222,7 @@ export default async function ProjectPage({
             <DeleteButton
               action={deleteProject.bind(null, projectId)}
               preview={previewDeleteProject.bind(null, projectId)}
+              hasAccessProviders={hasAccessProviders}
               confirmMessage={`Na pewno usunąć projekt "${projectRow.name}"? Tej operacji nie można cofnąć.`}
             >
               Usuń projekt
@@ -400,6 +403,7 @@ export default async function ProjectPage({
               <h3 className="text-sm font-medium">{teamRow.name}</h3>
               <TeamPanel
                 teamId={teamRow.id}
+                hasAccessProviders={hasAccessProviders}
                 teamName={teamRow.name}
                 githubTeamSlug={teamRow.githubTeamSlug}
                 discordRoleId={teamRow.discordRoleId}

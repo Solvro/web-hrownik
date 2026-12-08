@@ -21,7 +21,7 @@ import { githubActivityEvent } from "@/db/schema/github";
 import { member, memberHrNote } from "@/db/schema/members";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
-import { getMemberAccess } from "@/lib/access/views";
+import { getMemberAccess, listIntegrationProviders } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
 import {
   fallbackActivityTitle,
@@ -42,6 +42,7 @@ export default async function MemberProfilePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ githubInvited?: string; discordInvite?: string }>;
 }) {
+  const hasAccessProviders = listIntegrationProviders().length > 0;
   const { id } = await params;
   const { githubInvited, discordInvite } = await searchParams;
 
@@ -184,6 +185,7 @@ export default async function MemberProfilePage({
             <DeleteButton
               action={deleteMember.bind(null, id)}
               preview={previewDeleteMember.bind(null, id)}
+              hasAccessProviders={hasAccessProviders}
               confirmMessage={`Na pewno usunąć ${profile.fullName}? Tej operacji nie można cofnąć.`}
             >
               Usuń członka

@@ -1,6 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { notFound } from "next/navigation";
 
+import { SubjectAccessCard } from "@/components/access/subject-access-card";
 import { NewTeamForm } from "@/components/projects/new-team-form";
 import { ProjectForm } from "@/components/projects/project-form";
 import type { AvailableMember } from "@/components/projects/team-panel";
@@ -11,6 +12,7 @@ import { githubActivityEvent } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
 import { project, projectStatus } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
+import { listIntegrationProviders } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
 import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { canManageProject, getMemberPermissions } from "@/lib/permissions";
@@ -21,6 +23,7 @@ export default async function EditProjectPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const hasAccessProviders = listIntegrationProviders().length > 0;
   const { id: slug } = await params;
 
   const projectRow = await db.query.project.findFirst({
@@ -211,6 +214,7 @@ export default async function EditProjectPage({
               <div key={teamRow.id} className="space-y-2 rounded-md border p-3">
                 <TeamPanel
                   teamId={teamRow.id}
+                  hasAccessProviders={hasAccessProviders}
                   teamName={teamRow.name}
                   githubTeamSlug={teamRow.githubTeamSlug}
                   discordRoleId={teamRow.discordRoleId}
@@ -254,6 +258,10 @@ export default async function EditProjectPage({
           <NewTeamForm projectId={projectRow.id} />
         </CardContent>
       </Card>
+      <SubjectAccessCard
+        subject={{ type: "project", id: projectRow.id }}
+        permissions={permissions}
+      />
     </div>
   );
 }

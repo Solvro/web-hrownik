@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { db } from "@/db";
 import { roleAssignment } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
+import { listIntegrationProviders } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
 import { can, getMemberPermissions } from "@/lib/permissions";
 
@@ -17,6 +18,7 @@ export default async function SectionPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const hasAccessProviders = listIntegrationProviders().length > 0;
   const { id } = await params;
 
   const sectionRow = await db.query.section.findFirst({
@@ -100,6 +102,7 @@ export default async function SectionPage({
             <DeleteButton
               action={deleteSection.bind(null, id)}
               preview={previewDeleteSection.bind(null, id)}
+              hasAccessProviders={hasAccessProviders}
               confirmMessage={`Na pewno usunąć sekcję "${sectionRow.name}"? Tej operacji nie można cofnąć.`}
             >
               Usuń sekcję

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -74,52 +74,69 @@ export function useAccessConfirmedSubmit() {
   const [state, setState] = useState<DialogState | null>(null);
   const settle = useRef<{
     resolve: (value: ConfirmedResult | null) => void;
+    reject: (error: unknown) => void;
     result: ConfirmedResult | null;
   } | null>(null);
 
-  function close(value: ConfirmedResult | null) {
+  const close = useCallback((value: ConfirmedResult | null) => {
     settle.current?.resolve(value);
+    settle.current = null;
+    setState(null);
+  }, []);
+
+  function fail(error: unknown) {
+    settle.current?.reject(error);
     settle.current = null;
     setState(null);
   }
 
-  async function run<R extends ConfirmedResult>(
-    options: ConfirmedSubmit<R>,
-  ): Promise<R | null> {
-    const preview = await options.preview();
-    if (!previewHasChanges(preview)) {
-      const result = await options.commit({});
-      if (!executionsNeedAttention(executionsOf(result))) {
-        return result;
+  // Stable, so callers can keep it in effect/callback dependencies.
+  const run = useCallback(
+    async function run<R extends ConfirmedResult>(
+      options: ConfirmedSubmit<R>,
+    ): Promise<R | null> {
+      // A new run supersedes a dialog still open from the previous one.
+      close(null);
+      const preview = await options.preview();
+      if (!previewHasChanges(preview)) {
+        const result = await options.commit({});
+        if (!executionsNeedAttention(executionsOf(result))) {
+          return result;
+        }
+        return new Promise<R | null>((resolve, reject) => {
+          close(null);
+          settle.current = {
+            resolve: resolve as (value: ConfirmedResult | null) => void,
+            reject,
+            result,
+          };
+          setState({
+            phase: "results",
+            preview,
+            apply: {},
+            executions: executionsOf(result),
+            options: options as ConfirmedSubmit<ConfirmedResult>,
+          });
+        });
       }
-      return new Promise<R | null>((resolve) => {
+      return new Promise<R | null>((resolve, reject) => {
+        close(null);
         settle.current = {
           resolve: resolve as (value: ConfirmedResult | null) => void,
-          result,
+          reject,
+          result: null,
         };
         setState({
-          phase: "results",
+          phase: "review",
           preview,
-          apply: {},
-          executions: executionsOf(result),
+          apply: defaultApplyState(preview),
+          executions: [],
           options: options as ConfirmedSubmit<ConfirmedResult>,
         });
       });
-    }
-    return new Promise<R | null>((resolve) => {
-      settle.current = {
-        resolve: resolve as (value: ConfirmedResult | null) => void,
-        result: null,
-      };
-      setState({
-        phase: "review",
-        preview,
-        apply: defaultApplyState(preview),
-        executions: [],
-        options: options as ConfirmedSubmit<ConfirmedResult>,
-      });
-    });
-  }
+    },
+    [close],
+  );
 
   async function confirm() {
     if (state === null) {
@@ -144,7 +161,9 @@ export function useAccessConfirmedSubmit() {
       close(result);
     } catch (error) {
       if (isRedirectError(error)) {
-        throw error;
+        // Hand it to the caller of `run`; throwing here would be unhandled.
+        fail(error);
+        return;
       }
       showActionError(error);
       if (error instanceof Error && error.message === STALE_PREVIEW_MESSAGE) {

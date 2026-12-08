@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
 
 import {
@@ -71,6 +72,7 @@ export function TeamPanel({
   repositories,
   selectedRepositoryIds,
   canManage,
+  hasAccessProviders = true,
   roleDefinitions,
   projectStartedAt,
   projectEndedAt,
@@ -85,6 +87,7 @@ export function TeamPanel({
   repositories: { id: string; name: string }[];
   selectedRepositoryIds: string[];
   canManage: boolean;
+  hasAccessProviders?: boolean;
   roleDefinitions: { id: string; name: string }[];
   projectStartedAt?: string;
   projectEndedAt?: string;
@@ -102,20 +105,31 @@ export function TeamPanel({
     useState(false);
   const [filterTeamContributions, setFilterTeamContributions] = useState(true);
 
+  const router = useRouter();
   const confirmAccess = useAccessConfirmedSubmit();
+  const { run: runConfirmed } = confirmAccess;
+  // Bumped when a change is cancelled, to reset the uncontrolled date inputs.
+  const [resetKey, setResetKey] = useState(0);
 
   const saveMemberDetails = useCallback(
     async (
       teamMemberId: string,
       details: { roleDefinitionId: string; joinedAt: string; leftAt: string },
-    ) =>
-      confirmAccess.run({
+    ) => {
+      const saved = await runConfirmed({
         preview: async () =>
           previewUpdateTeamMemberDetails(teamMemberId, details),
         commit: async (approved) =>
           updateTeamMemberDetails(teamMemberId, details, approved),
-      }),
-    [confirmAccess],
+      });
+      if (saved === null) {
+        // Cancelled: drop the edited values and show what is stored.
+        setResetKey((current) => current + 1);
+        router.refresh();
+      }
+      return saved;
+    },
+    [runConfirmed, router],
   );
 
   const debounceTimers = useRef<
@@ -152,7 +166,7 @@ export function TeamPanel({
     }
     setPending(true);
     try {
-      const saved = await confirmAccess.run({
+      const saved = await runConfirmed({
         preview: async () =>
           previewAddTeamMember(teamId, selectedMemberId, selectedRoleId),
         commit: async (approved) =>
@@ -185,7 +199,7 @@ export function TeamPanel({
   async function handleRemove(teamMemberId: string) {
     setPending(true);
     try {
-      await confirmAccess.run({
+      await runConfirmed({
         preview: async () => previewRemoveTeamMember(teamMemberId),
         commit: async (approved) => removeTeamMember(teamMemberId, approved),
         confirmLabel: "Usuń z zespołu",
@@ -247,6 +261,7 @@ export function TeamPanel({
             <DeleteButton
               action={deleteTeam.bind(null, teamId)}
               preview={previewDeleteTeam.bind(null, teamId)}
+              hasAccessProviders={hasAccessProviders}
               confirmMessage={`Na pewno usunąć zespół "${teamName}"?`}
             >
               Usuń zespół
@@ -294,6 +309,7 @@ export function TeamPanel({
                   <div className="flex items-center gap-1">
                     <Input
                       type="date"
+                      key={`joined-${memberRow.teamMemberId}-${resetKey}`}
                       defaultValue={toDateInput(memberRow.joinedAt)}
                       min={projectStartedAt}
                       max={projectEndedAt}
@@ -332,6 +348,7 @@ export function TeamPanel({
                   </div>
                   <Input
                     type="date"
+                    key={`left-${memberRow.teamMemberId}-${resetKey}`}
                     defaultValue={toDateInput(memberRow.leftAt)}
                     min={projectStartedAt}
                     max={projectEndedAt}
