@@ -194,6 +194,20 @@ async function prepareUpdateMember(
       next: emptyToNull(values.discordHandleHint),
     });
   }
+  if (!fullAccess && values.githubUsername !== undefined) {
+    // The login follows the linked account; only the board may change it.
+    const current = await db.query.member.findFirst({
+      columns: { githubUsername: true },
+      where: eq(member.id, memberId),
+    });
+    if (
+      emptyToNull(values.githubUsername) !== (current?.githubUsername ?? null)
+    ) {
+      throw new Error(
+        "Login GitHub zmienia się przez przycisk „Połącz GitHub”.",
+      );
+    }
+  }
   // fullName, status, bio, HR notes, emails and roles are board-only;
   // everything else (socials + study data) is self-editable per FEATURES.md.
   const roleAssignments =

@@ -64,6 +64,7 @@ export async function linkAccountToMember(
   input: AccountLinkInput,
   memberId: string,
   actorMemberId: string | null,
+  linkSource: "manual" | "oauth" = "manual",
 ): Promise<{ accountId: string; previousAccountId: string | null }> {
   const memberRow = await executor.query.member.findFirst({
     where: eq(member.id, memberId),
@@ -111,7 +112,7 @@ export async function linkAccountToMember(
     .set({
       memberId,
       disposition: "linked",
-      linkSource: "manual",
+      linkSource,
       ignoreReason: null,
     })
     .where(eq(externalAccount.id, account.id));

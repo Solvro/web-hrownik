@@ -9,6 +9,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 import type {
@@ -24,6 +25,7 @@ import {
   accessBatchStatusEnum,
   accessEventResultEnum,
   accessExceptionKindEnum,
+  accessLinkRequestStatusEnum,
   accessOperationKindEnum,
   accessOperationStatusEnum,
   accessProviderEnum,
@@ -376,5 +378,37 @@ export const accessEvent = pgTable(
     ),
     index("access_event_member_idx").on(table.memberId),
     index("access_event_operation_idx").on(table.operationId),
+  ],
+);
+
+/**
+ * A member's own request to swap their linked account for another one they
+ * proved to own (OAuth). Waits for the board; nothing changes until approved.
+ */
+export const accessLinkRequest = pgTable(
+  "access_link_request",
+  {
+    id: id(),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => member.id, { onDelete: "cascade" }),
+    provider: accessProviderEnum("provider").notNull(),
+    externalId: text("external_id").notNull(),
+    handle: text("handle"),
+    displayName: text("display_name"),
+    avatarUrl: text("avatar_url"),
+    status: accessLinkRequestStatusEnum("status").notNull().default("pending"),
+    decidedByMemberId: text("decided_by_member_id").references(
+      () => member.id,
+      { onDelete: "set null" },
+    ),
+    decidedAt: timestamp("decided_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    // One open request per member and platform; a new one replaces it.
+    uniqueIndex("access_link_request_pending_unique")
+      .on(table.memberId, table.provider)
+      .where(sql`${table.status} = 'pending'`),
   ],
 );
