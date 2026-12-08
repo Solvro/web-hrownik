@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import type { PermissionGroupData } from "@/components/settings/permission-matrix";
 import { PermissionMatrix } from "@/components/settings/permission-matrix";
 import type { RoleDefinitionData } from "@/components/settings/role-form";
@@ -9,9 +11,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 export function RolesPermissionsTabs({
   roleDefinitions,
   permissionGroups,
+  accessCards,
 }: {
   roleDefinitions: RoleDefinitionData[];
   permissionGroups: PermissionGroupData[];
+  /** „Dostępy" per role id, rendered in the role's edit dialog. */
+  accessCards?: Record<string, ReactNode>;
 }) {
   const permissionGroupOptions = permissionGroups.map((group) => ({
     id: group.id,
@@ -27,6 +32,7 @@ export function RolesPermissionsTabs({
       <TabsContent value="roles">
         <RoleList
           roles={roleDefinitions}
+          accessCards={accessCards}
           permissionGroups={permissionGroupOptions}
         />
       </TabsContent>

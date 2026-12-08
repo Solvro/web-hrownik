@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 
+import { SubjectAccessCard } from "@/components/access/subject-access-card";
 import { SectionForm } from "@/components/sections/section-form";
 import { db } from "@/db";
 import { section } from "@/db/schema/sections";
@@ -47,6 +48,12 @@ export default async function EditSectionPage({
           description: sectionRow.description ?? "",
         }}
       />
+      <div className="max-w-4xl">
+        <SubjectAccessCard
+          subject={{ type: "section", id }}
+          permissions={permissions}
+        />
+      </div>
     </div>
   );
 }

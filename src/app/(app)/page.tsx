@@ -1,13 +1,21 @@
+import { TriangleAlert } from "lucide-react";
 import { inArray } from "drizzle-orm";
 
-import { appNavItems } from "@/components/app-nav-items";
+import {
+  appNavItems,
+  integrationSettingsHref,
+} from "@/components/app-nav-items";
 import { DashboardCards } from "@/components/dashboard/dashboard-cards";
 import { db } from "@/db";
 import { member } from "@/db/schema/members";
 import { project } from "@/db/schema/projects";
 import { section } from "@/db/schema/sections";
+import {
+  getVisibleDiscrepancyCounts,
+  listIntegrationProviders,
+} from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
-import { filterNavItems, getMemberPermissions } from "@/lib/permissions";
+import { can, filterNavItems, getMemberPermissions } from "@/lib/permissions";
 
 export default async function DashboardPage() {
   const currentMember = await getCurrentMember();
@@ -50,6 +58,25 @@ export default async function DashboardPage() {
     ["/sections", { value: sectionCount, description: "Wszystkie sekcje" }],
     ["/projects", { value: projectCount, description: "Wszystkie projekty" }],
   ]);
+  const integrations = listIntegrationProviders();
+  const discrepancyCounts =
+    permissions !== null && can(permissions, "integrations", "read")
+      ? await getVisibleDiscrepancyCounts(permissions)
+      : null;
+  const attention =
+    discrepancyCounts === null || integrations.length === 0
+      ? []
+      : [
+          {
+            href: integrationSettingsHref(integrations[0].key),
+            label: "Rozbieżności w dostępach",
+            icon: TriangleAlert,
+            summary: {
+              value: discrepancyCounts.total,
+              description: integrations.map(({ label }) => label).join(", "),
+            },
+          },
+        ];
 
   return (
     <div className="space-y-6">
@@ -62,6 +89,7 @@ export default async function DashboardPage() {
         </p>
       </div>
       <DashboardCards
+        attention={attention}
         cards={navItems.map((item) => ({
           ...item,
           summary: summaries.get(item.href),

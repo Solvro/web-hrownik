@@ -20,12 +20,28 @@ interface DashboardCardItem {
 
 const numberFormat = new Intl.NumberFormat("pl-PL");
 
-export function DashboardCards({ cards }: { cards: DashboardCardItem[] }) {
+export function DashboardCards({
+  cards,
+  attention = [],
+}: {
+  cards: DashboardCardItem[];
+  attention?: DashboardCardItem[];
+}) {
   const overview = cards.filter(({ summary }) => summary !== undefined);
   const settings = cards.filter(({ summary }) => summary === undefined);
 
   return (
     <div className="@container/dashboard space-y-6">
+      {attention.length > 0 ? (
+        <nav
+          aria-label="Wymaga uwagi"
+          className="grid gap-4 @lg/dashboard:grid-cols-2 @5xl/dashboard:grid-cols-4"
+        >
+          {attention.map((item) => (
+            <DashboardCard key={item.href} {...item} />
+          ))}
+        </nav>
+      ) : null}
       <nav
         aria-label="Przegląd koła"
         className={cn(

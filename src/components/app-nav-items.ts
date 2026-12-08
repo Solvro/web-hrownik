@@ -10,6 +10,16 @@ import {
 
 import type { PermissionResourceKey } from "@/lib/permissions/catalog";
 
+/** Settings page of a platform, e.g. `/settings/google-drive`. */
+export function integrationSettingsHref(provider: string): string {
+  return `/settings/${provider.replaceAll("_", "-")}`;
+}
+
+export interface IntegrationNavItem {
+  href: string;
+  label: string;
+}
+
 export const appNavItems: {
   href: string;
   label: string;

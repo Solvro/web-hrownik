@@ -6,6 +6,7 @@ import { MembersTable } from "@/components/members/members-table";
 import { Button } from "@/components/ui/button";
 import { db } from "@/db";
 import { member } from "@/db/schema/members";
+import { getVisibleDiscrepancyCounts } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
 import { can, getMemberPermissions } from "@/lib/permissions";
 
@@ -22,6 +23,11 @@ export default async function MembersPage() {
       roleAssignments: { with: { roleDefinition: true, section: true } },
     },
   });
+
+  const discrepancyCounts =
+    permissions === null
+      ? null
+      : await getVisibleDiscrepancyCounts(permissions);
 
   return (
     <div className="flex flex-1 flex-col gap-6">
@@ -46,6 +52,7 @@ export default async function MembersPage() {
       </div>
 
       <MembersTable
+        accessDiscrepancies={discrepancyCounts?.byMember}
         members={members.map((memberRow) => ({
           id: memberRow.id,
           fullName: memberRow.fullName,
