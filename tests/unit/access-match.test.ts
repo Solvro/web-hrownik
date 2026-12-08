@@ -6,6 +6,7 @@ import {
   findMatchCandidates,
 } from "@/lib/access/match";
 import type { MatchHint } from "@/lib/access/types";
+import { normalizeDiscord } from "@/lib/member-import/normalize";
 
 const members: MatchableMember[] = [
   {
@@ -74,5 +75,34 @@ describe("findAuthoritativeMatch", () => {
     ["no member", [hint("email", "nobody@example.com", true)], null],
   ])("%s", (_name, hints, expected) => {
     expect(findAuthoritativeMatch(hints, members)).toBe(expected);
+  });
+});
+
+describe("discord profile links", () => {
+  it("normalise to an id that links authoritatively", () => {
+    const id = normalizeDiscord("https://discord.com/users/123456789012345678");
+    const candidates: MatchableMember[] = [
+      {
+        id: "m",
+        fullName: "Jan",
+        githubUsername: null,
+        discordHandle: id,
+        emails: [],
+      },
+    ];
+
+    expect(
+      findAuthoritativeMatch(
+        [hint("discordHandle", "123456789012345678", true)],
+        candidates,
+      ),
+    ).toBe("m");
+    // The same digits as a mere username only propose the member.
+    expect(
+      findAuthoritativeMatch(
+        [hint("discordHandle", "123456789012345678")],
+        candidates,
+      ),
+    ).toBeNull();
   });
 });

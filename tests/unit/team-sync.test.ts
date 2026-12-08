@@ -20,8 +20,8 @@ describe("team sync", () => {
   });
 
   it("only touches GitHub; Discord roles follow the confirmed diff", async () => {
-    const target = { githubTeamSlug: "frontend", discordRoleId: "123" };
-    const member = { githubUsername: "jan", discordHandleHint: "jan#1" };
+    const target = { githubTeamSlug: "frontend" };
+    const member = { githubUsername: "jan" };
 
     await grantTeamAccess(target, member);
     await revokeTeamAccess(target, member);

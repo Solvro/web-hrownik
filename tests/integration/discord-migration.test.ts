@@ -104,4 +104,70 @@ describe("discord role id migration", () => {
         .toSorted(),
     ).toEqual([SNOWFLAKE, OTHER]);
   });
+
+  it("shares one role between a team and a role, and keeps what exists", async () => {
+    const { rules, targets } = await withRollback(async (tx) => {
+      await tx.execute(sql`ALTER TABLE team ADD COLUMN discord_role_id text`);
+      await tx.execute(
+        sql`ALTER TABLE role_definition ADD COLUMN discord_role_id text`,
+      );
+      const [projectRow] = await tx
+        .insert(project)
+        .values({ name: "Migracja 2", slug: `migracja2-${Date.now()}` })
+        .returning();
+      const [teamRow] = await tx
+        .insert(team)
+        .values({ projectId: projectRow.id, name: "Mobile" })
+        .returning();
+      const [roleRow] = await tx
+        .insert(roleDefinition)
+        .values({ scope: "section", name: "Rola wspólna" })
+        .returning();
+      await tx.execute(
+        sql`UPDATE team SET discord_role_id = ${SNOWFLAKE} WHERE id = ${teamRow.id}`,
+      );
+      await tx.execute(
+        sql`UPDATE role_definition SET discord_role_id = ${SNOWFLAKE} WHERE id = ${roleRow.id}`,
+      );
+      // Already configured by hand: the same rule and a scanned target.
+      await tx.insert(accessRule).values({
+        provider: "discord",
+        subjectType: "team",
+        subjectId: teamRow.id,
+        targetKind: "discord_role",
+        targetId: SNOWFLAKE,
+        targetLabel: "Ręczna reguła",
+      });
+      await tx.insert(accessTarget).values({
+        provider: "discord",
+        kind: "discord_role",
+        externalId: SNOWFLAKE,
+        label: "Zachowana nazwa",
+      });
+
+      for (const statement of customBlock()) {
+        await tx.execute(sql.raw(statement));
+      }
+
+      return {
+        rules: await tx
+          .select()
+          .from(accessRule)
+          .where(eq(accessRule.targetId, SNOWFLAKE)),
+        targets: await tx
+          .select()
+          .from(accessTarget)
+          .where(eq(accessTarget.externalId, SNOWFLAKE)),
+      };
+    });
+
+    expect(rules.map(({ subjectType }) => subjectType).toSorted()).toEqual([
+      "role_definition",
+      "team",
+    ]);
+    expect(
+      rules.find(({ subjectType }) => subjectType === "team")?.targetLabel,
+    ).toBe("Ręczna reguła");
+    expect(targets.map(({ label }) => label)).toEqual(["Zachowana nazwa"]);
+  });
 });
