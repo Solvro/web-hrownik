@@ -1,5 +1,5 @@
 {
-  "id": "f9a1d94f-85a7-4dd2-8498-d8c7172de076",
+  "id": "eaaa364b-cc40-46e6-aa13-7981e4320c1e",
   "prevId": "98cd4413-069c-4679-bcbe-e0b048621908",
   "version": "7",
   "dialect": "postgresql",
@@ -3264,7 +3264,7 @@
     "public.access_link_request_status": {
       "name": "access_link_request_status",
       "schema": "public",
-      "values": ["pending", "approved", "rejected"]
+      "values": ["pending", "approved", "rejected", "superseded"]
     },
     "public.access_operation_kind": {
       "name": "access_operation_kind",

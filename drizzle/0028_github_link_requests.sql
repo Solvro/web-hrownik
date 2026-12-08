@@ -1,4 +1,4 @@
-CREATE TYPE "public"."access_link_request_status" AS ENUM('pending', 'approved', 'rejected');--> statement-breakpoint
+CREATE TYPE "public"."access_link_request_status" AS ENUM('pending', 'approved', 'rejected', 'superseded');--> statement-breakpoint
 CREATE TABLE "access_link_request" (
 	"id" text PRIMARY KEY NOT NULL,
 	"member_id" text NOT NULL,
