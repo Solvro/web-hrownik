@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { db } from "@/db";
+import { loadGithubMemberWarnings } from "@/lib/access/providers/github-warnings";
 import {
   getGithubUserProfile,
   isGithubConfigured,
@@ -8,7 +9,7 @@ import {
 
 export async function GET() {
   if (!isGithubConfigured()) {
-    return NextResponse.json({ invalidIds: [] });
+    return NextResponse.json({ invalidIds: [], warnings: {} });
   }
 
   const allMembers = await db.query.member.findMany({
@@ -34,5 +35,8 @@ export async function GET() {
     )
     .map((r) => r.value.id);
 
-  return NextResponse.json({ invalidIds });
+  return NextResponse.json({
+    invalidIds,
+    warnings: await loadGithubMemberWarnings(),
+  });
 }

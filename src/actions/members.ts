@@ -12,6 +12,7 @@ import {
   commitWithAccessChanges,
   previewAccessChanges,
 } from "@/lib/access/operations";
+import { resolveGithubAccount } from "@/lib/access/providers/github-identity";
 import type { CommittedWithRedirect } from "@/lib/access/redirect";
 import { redirectUnlessResultsMatter } from "@/lib/access/redirect";
 import { getCurrentMember } from "@/lib/current-member";
@@ -84,8 +85,13 @@ async function prepareCreateMember(input: MemberFormValues) {
     db,
     values.roleAssignments,
   );
+  // Resolved up front: the mutation runs in a transaction (twice, for the preview).
+  const githubAccount = await resolveGithubAccount(
+    values.githubUsername ?? null,
+  );
   const mutate = async (tx: Transaction) =>
     createMemberRecord(tx, {
+      githubAccount,
       values: {
         fullName: values.fullName,
         parentId: emptyToNull(values.parentId),
@@ -140,20 +146,12 @@ export async function createMember(
     },
   );
 
-  const automationResult = await runOnboardingAutomations({
-    member: { githubUsername: created.githubUsername },
-    sendGithubInvite: values.sendGithubInvite ?? true,
-  });
-
-  const resultParameters = new URLSearchParams();
-  if (automationResult.githubInviteSent) {
-    resultParameters.set("githubInvited", "1");
-  }
+  await runOnboardingAutomations();
 
   revalidatePath(`/members/${created.id}`);
   revalidatePath("/members");
 
-  return { id: created.id, query: resultParameters.toString(), executions };
+  return { id: created.id, query: "", executions };
 }
 
 async function prepareUpdateMember(

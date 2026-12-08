@@ -3,6 +3,8 @@ import { eq } from "drizzle-orm";
 import type { DatabaseExecutor, Transaction } from "@/db";
 import { member, memberEmail } from "@/db/schema/members";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
+import type { ResolvedGithubAccount } from "@/lib/access/providers/github-identity";
+import { linkResolvedGithubAccount } from "@/lib/access/providers/github-identity";
 import { reattributeActivityForMember } from "@/lib/integrations/github-activity";
 import { setMemberHrNote } from "@/lib/member-hr-notes";
 import type { EmailKind } from "@/lib/schemas/members";
@@ -23,6 +25,8 @@ export interface CreateMemberRecordInput {
   hrNotes?: string | null;
   emails: { email: string; kind: EmailKind }[];
   roleAssignments: NewMemberRoleAssignment[];
+  /** The GitHub account the login resolved to, linked so the org invite can be planned. */
+  githubAccount?: ResolvedGithubAccount | null;
 }
 
 /**
@@ -58,6 +62,10 @@ export async function createMemberRecord(
         memberId: created.id,
       })),
     );
+  }
+
+  if (input.githubAccount != null) {
+    await linkResolvedGithubAccount(tx, created.id, input.githubAccount);
   }
 
   if (created.githubUsername !== null) {

@@ -4,7 +4,6 @@ import { and, eq, ilike, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Transaction } from "@/db";
 import { db } from "@/db";
 import { accessRule, accessTarget, externalAccount } from "@/db/schema/access";
-import { githubExternalContributor } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
 import {
   getGithubOrgName,
@@ -519,7 +518,7 @@ function orgMembershipOf(
 /**
  * Writes what a scan learned that isn't part of the generic snapshot: login
  * changes (audit only — `member.github_username` follows when the board
- * accepts) and accounts the board already marked as external contributors.
+ * accepts).
  */
 async function persistGithubScan(
   tx: Transaction,
@@ -562,25 +561,6 @@ async function persistGithubScan(
         detail: `Zmiana loginu GitHub: ${rename.from} → ${rename.to}.`,
       });
     }
-  }
-
-  const contributors = await tx.select().from(githubExternalContributor);
-  const contributorLogins = new Set(
-    contributors.map(({ githubLogin }) => normalizeGithubLogin(githubLogin)),
-  );
-  const contributorIds = accounts
-    .filter(
-      (account) =>
-        account.disposition === "unmatched" &&
-        account.handle !== null &&
-        contributorLogins.has(normalizeGithubLogin(account.handle)),
-    )
-    .map(({ id }) => id);
-  if (contributorIds.length > 0) {
-    await tx
-      .update(externalAccount)
-      .set({ disposition: "ignored", ignoreReason: "zewnętrzny kontrybutor" })
-      .where(inArray(externalAccount.id, contributorIds));
   }
 }
 

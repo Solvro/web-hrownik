@@ -22,6 +22,7 @@ import { githubActivityEvent } from "@/db/schema/github";
 import { member, memberHrNote } from "@/db/schema/members";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
+import { loadGithubMemberWarnings } from "@/lib/access/providers/github-warnings";
 import { getMemberAccess, listIntegrationProviders } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
 import {
@@ -38,14 +39,11 @@ const RECENT_ACTIVITY_PREVIEW_LIMIT = 5;
 
 export default async function MemberProfilePage({
   params,
-  searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ githubInvited?: string }>;
 }) {
   const hasAccessProviders = listIntegrationProviders().length > 0;
   const { id } = await params;
-  const { githubInvited } = await searchParams;
 
   const profile = await db.query.member.findFirst({
     where: eq(member.id, id),
@@ -60,6 +58,9 @@ export default async function MemberProfilePage({
   if (profile === undefined) {
     notFound();
   }
+
+  const allGithubWarnings = await loadGithubMemberWarnings();
+  const githubWarnings = allGithubWarnings[id] ?? [];
 
   const roleAssignments = await db.query.roleAssignment.findMany({
     where: eq(roleAssignment.memberId, id),
@@ -142,10 +143,12 @@ export default async function MemberProfilePage({
 
   return (
     <div className="max-w-5xl space-y-8">
-      {githubInvited === "1" ? (
-        <div className="bg-muted/50 space-y-1 rounded-md border p-3 text-sm">
-          <p className="font-medium">Onboarding — akcje do wykonania</p>
-          <p>Zaproszenie do organizacji GitHub zostało wysłane.</p>
+      {githubWarnings.length > 0 ? (
+        <div className="space-y-1 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
+          <p className="font-medium">GitHub</p>
+          {githubWarnings.map((warning) => (
+            <p key={warning}>{warning}</p>
+          ))}
         </div>
       ) : null}
 

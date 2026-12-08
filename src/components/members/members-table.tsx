@@ -91,6 +91,9 @@ export function MembersTable({
   const [invalidGithubIds, setInvalidGithubIds] = useState<
     Set<string> | undefined
   >();
+  const [githubWarnings, setGithubWarnings] = useState<
+    Record<string, string[]>
+  >({});
 
   useEffect(() => {
     if (searchParameters.has("pageSize")) {
@@ -106,10 +109,12 @@ export function MembersTable({
     async function fetchInvalidIds() {
       try {
         const response = await fetch("/api/members/github-validation");
-        const { invalidIds } = await (response.json() as Promise<{
+        const { invalidIds, warnings } = await (response.json() as Promise<{
           invalidIds: string[];
+          warnings?: Record<string, string[]>;
         }>);
         setInvalidGithubIds(new Set(invalidIds));
+        setGithubWarnings(warnings ?? {});
       } catch {
         /* ignore */
       }
@@ -188,7 +193,8 @@ export function MembersTable({
         const matchesStatus = status === "all" || memberRow.status === status;
         const matchesGithub =
           githubFilter === "all" ||
-          (invalidGithubIds?.has(memberRow.id) ?? false);
+          (invalidGithubIds?.has(memberRow.id) ?? false) ||
+          memberRow.id in githubWarnings;
         const matchesAccess =
           accessFilter === "all" ||
           (accessDiscrepancies?.[memberRow.id] ?? 0) > 0;
@@ -223,6 +229,7 @@ export function MembersTable({
     status,
     githubFilter,
     invalidGithubIds,
+    githubWarnings,
     accessFilter,
     accessDiscrepancies,
   ]);
@@ -427,6 +434,21 @@ export function MembersTable({
                         >
                           {memberRow.githubUsername}
                         </a>
+                        {!githubUsernameInvalid &&
+                        memberRow.id in githubWarnings ? (
+                          <TooltipProvider>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <TriangleAlert className="size-4 shrink-0 cursor-help text-warning" />
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                {githubWarnings[memberRow.id].map((warning) => (
+                                  <p key={warning}>{warning}</p>
+                                ))}
+                              </TooltipContent>
+                            </Tooltip>
+                          </TooltipProvider>
+                        ) : null}
                         {githubUsernameInvalid ? (
                           <TooltipProvider>
                             <Tooltip>

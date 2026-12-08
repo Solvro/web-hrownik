@@ -4,10 +4,12 @@ import type { DatabaseExecutor } from "@/db";
 import { db } from "@/db";
 import { externalAccount } from "@/db/schema/access";
 import { member } from "@/db/schema/members";
+import { isGithubConfigured } from "@/lib/integrations/github";
 import {
   githubLoginEquals,
   normalizeGithubLogin,
 } from "@/lib/integrations/github-members";
+import { getGithubUserByLogin } from "@/lib/integrations/github-org";
 import { accessIdSchema } from "@/lib/schemas/access";
 
 import { recordAccessEvent } from "../audit";
@@ -215,4 +217,96 @@ export async function acceptLoginRename(
     triggeredByMemberId: actorMemberId,
   });
   return { memberId: account.memberId, login };
+}
+
+export interface ResolvedGithubAccount {
+  externalId: string;
+  handle: string;
+  avatarUrl: string;
+}
+
+/**
+ * Looks a login up on GitHub for linking a member whose account isn't in
+ * the inventory yet. Soft: null when GitHub is unavailable or the login
+ * doesn't exist, so saving the member never depends on GitHub.
+ */
+export async function resolveGithubAccount(
+  login: string | null,
+): Promise<ResolvedGithubAccount | null> {
+  const trimmed = login?.trim() ?? "";
+  if (trimmed === "" || !isGithubConfigured()) {
+    return null;
+  }
+  try {
+    const user = await getGithubUserByLogin(trimmed);
+    return user === null
+      ? null
+      : {
+          externalId: String(user.id),
+          handle: user.login,
+          avatarUrl: user.avatarUrl,
+        };
+  } catch (error) {
+    console.warn("[github] could not resolve a member login:", error);
+    return null;
+  }
+}
+
+/**
+ * Links a freshly created member to the account their login resolved to
+ * (the same `matched` link a scan would make), so the diff can already plan
+ * the organization invite. Skips when the account belongs to someone else
+ * or another member holds the same login: those are for the board.
+ */
+export async function linkResolvedGithubAccount(
+  executor: DatabaseExecutor,
+  memberId: string,
+  account: ResolvedGithubAccount,
+): Promise<void> {
+  const existing = await executor.query.externalAccount.findFirst({
+    where: and(
+      eq(externalAccount.provider, "github"),
+      eq(externalAccount.externalId, account.externalId),
+    ),
+  });
+  if (existing?.memberId != null || existing?.disposition === "ignored") {
+    return;
+  }
+  const sameLogin = await executor
+    .select({ id: member.id })
+    .from(member)
+    .where(
+      and(
+        ne(member.id, memberId),
+        githubLoginEquals(member.githubUsername, account.handle),
+      ),
+    )
+    .limit(1);
+  if (sameLogin.length > 0) {
+    return;
+  }
+  const link = {
+    memberId,
+    disposition: "linked" as const,
+    linkSource: "matched" as const,
+  };
+  await (existing === undefined
+    ? executor.insert(externalAccount).values({
+        provider: "github",
+        externalId: account.externalId,
+        handle: account.handle,
+        avatarUrl: account.avatarUrl,
+        matchHints: [
+          {
+            field: "githubUsername",
+            value: account.handle,
+            authoritative: true,
+          },
+        ],
+        ...link,
+      })
+    : executor
+        .update(externalAccount)
+        .set(link)
+        .where(eq(externalAccount.id, existing.id)));
 }

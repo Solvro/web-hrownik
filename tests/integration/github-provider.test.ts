@@ -3,8 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   acceptGithubLoginRename,
+  commitContributorLink,
+  ignoreGithubContributor,
   lookupGithubAccountForLink,
+  previewContributorLink,
 } from "@/actions/github";
+import { createMember, previewCreateMember } from "@/actions/members";
 import { db } from "@/db";
 import {
   accessEvent,
@@ -12,22 +16,20 @@ import {
   externalAccount,
   externalMembership,
 } from "@/db/schema/access";
-import {
-  githubActivityEvent,
-  githubExternalContributor,
-  projectRepository,
-} from "@/db/schema/github";
+import { githubActivityEvent, projectRepository } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
 import { project } from "@/db/schema/projects";
 import { getDiscrepancies } from "@/lib/access/discrepancies";
 import { githubAccessProvider } from "@/lib/access/providers/github";
 import { listGithubLoginRenames } from "@/lib/access/providers/github-identity";
+import { loadGithubMemberWarnings } from "@/lib/access/providers/github-warnings";
 import {
   getAccessProvider,
   registerAccessProvider,
 } from "@/lib/access/providers/registry";
 import { runAccessScan } from "@/lib/access/scan";
 import type { TargetRef } from "@/lib/access/types";
+import { inviteMemberToOrg } from "@/lib/integrations/github";
 import * as githubOrg from "@/lib/integrations/github-org";
 import { GithubRateLimitError } from "@/lib/integrations/github-rate-limit";
 
@@ -67,6 +69,7 @@ vi.mock("@/lib/integrations/github", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/integrations/github")>()),
   isGithubConfigured: () => true,
   getGithubOrgName: () => "Solvro",
+  inviteMemberToOrg: vi.fn(),
 }));
 
 let actingMemberId: string | null = null;
@@ -92,14 +95,53 @@ async function memberWithLogin(
   return created.id;
 }
 
-describe("gitHub provider scan and identity", () => {
+async function insertActivity(login: string): Promise<string> {
+  const [projectRow] = await db
+    .insert(project)
+    .values({ name: "Activity", slug: `activity-${String(Date.now())}` })
+    .returning();
+  const [repo] = await db
+    .insert(projectRepository)
+    .values({
+      projectId: projectRow.id,
+      githubRepoFullName: `Solvro/${projectRow.slug}`,
+      githubRepoId: String(Date.now()),
+    })
+    .returning();
+  const [event] = await db
+    .insert(githubActivityEvent)
+    .values({
+      projectRepositoryId: repo.id,
+      projectId: projectRow.id,
+      memberId: null,
+      githubLogin: login,
+      type: "commit",
+      externalId: "abc",
+      occurredAt: new Date(),
+      url: "https://github.com/Solvro/x/commit/abc",
+    })
+    .returning();
+  return event.id;
+}
+
+function form() {
+  return {
+    fullName: "Nowa Osoba",
+    status: "new" as const,
+    emails: [{ email: "nowa@example.com", kind: "login" as const }],
+    roleAssignments: [],
+    githubUsername: "Newbie",
+    sendDiscordInvite: false,
+  };
+}
+
+describe("provider scan and identity on GitHub", () => {
   let world: FakeOrgWorld;
 
   beforeEach(async () => {
     await resetMembersAndSections();
     await resetAccessTables();
     actingMemberId = null;
-    await db.delete(githubExternalContributor);
     world = createWorld();
     installFakeGithubOrg(world, vi.mocked(githubOrg));
     registerAccessProvider(githubAccessProvider);
@@ -285,19 +327,135 @@ describe("gitHub provider scan and identity", () => {
       expect(await lookupGithubAccountForLink("nobody")).toBeNull();
     });
 
-    it("marks known external contributors as ignored", async () => {
+    it("ignores a contributor, with an audit entry, for the board only", async () => {
       addUser(world, 30, "Outsider");
-      world.outsideCollaborators.add(30);
-      await db
-        .insert(githubExternalContributor)
-        .values({ githubLogin: "outsider" });
 
-      await scanGithub();
+      actingMemberId = await createMemberWithoutGrants();
+      await expect(
+        ignoreGithubContributor("outsider", { reason: "gość" }),
+      ).rejects.toThrow("Tylko zarząd");
+      actingMemberId = null;
+
+      await ignoreGithubContributor("outsider", {
+        reason: "zewnętrzny kontrybutor",
+      });
 
       expect(await accountOf("30")).toMatchObject({
         disposition: "ignored",
         ignoreReason: "zewnętrzny kontrybutor",
+        handle: "Outsider",
       });
+      const events = await db.query.accessEvent.findMany({
+        where: eq(accessEvent.action, "ignore"),
+      });
+      expect(events).toHaveLength(1);
+    });
+
+    it("links a contributor: login, account and past activity", async () => {
+      addUser(world, 31, "Contributor");
+      const memberId = await memberWithLogin("Jan Kowalski", null);
+      const activity = await insertActivity("contributor");
+
+      const preview = await previewContributorLink("contributor", memberId);
+      expect(preview.providers.map(({ key }) => key)).toContain("github");
+      await commitContributorLink("contributor", memberId, {});
+
+      const updated = await db.query.member.findFirst({
+        where: eq(member.id, memberId),
+      });
+      expect(updated?.githubUsername).toBe("Contributor");
+      expect(await accountOf("31")).toMatchObject({
+        memberId,
+        disposition: "linked",
+        linkSource: "manual",
+      });
+      const event = await db.query.githubActivityEvent.findFirst({
+        where: eq(githubActivityEvent.id, activity),
+      });
+      expect(event?.memberId).toBe(memberId);
+
+      actingMemberId = await createMemberWithoutGrants();
+      await expect(
+        previewContributorLink("contributor", memberId),
+      ).rejects.toThrow("Tylko zarząd");
+    });
+  });
+
+  describe("member warnings", () => {
+    it("reports login mismatch, missing membership and invitation problems", async () => {
+      addMember(world, 1, "present");
+      addUser(world, 2, "waiting");
+      invite(world, 2);
+      addUser(world, 3, "failed");
+      world.failedInvitations.push({
+        id: 9,
+        userId: 3,
+        reason: "Invite expired",
+      });
+      addUser(world, 4, "absent");
+      addMember(world, 5, "renamed-now");
+      const present = await memberWithLogin("Obecny", "present");
+      const waiting = await memberWithLogin("Czeka", "waiting");
+      const failed = await memberWithLogin("Nieudane", "failed");
+      const absent = await memberWithLogin("Nieobecny", "absent");
+      const renamed = await memberWithLogin("Zmieniony", "renamed-now");
+      await scanGithub();
+      await db
+        .update(member)
+        .set({ githubUsername: "old-name" })
+        .where(eq(member.id, renamed));
+
+      const warnings = await loadGithubMemberWarnings();
+
+      expect(warnings[present]).toBeUndefined();
+      expect(warnings[waiting]).toEqual([
+        "Zaproszenie do organizacji czeka na akceptację",
+      ]);
+      expect(warnings[failed][0]).toContain("nie powiodło się");
+      expect(warnings[absent]).toEqual(["Nie ma go w organizacji GitHub"]);
+      expect(warnings[renamed][0]).toContain("@renamed-now");
+    });
+  });
+
+  describe("member creation", () => {
+    it("plans the organization invite in the diff and never invites directly", async () => {
+      addUser(world, 11, "newbie");
+      await insertRule(ORG_TARGET, {
+        subjectType: "member_status",
+        statuses: ["new", "active"],
+      });
+
+      const preview = await previewCreateMember(form());
+      const github = preview.providers.find(({ key }) => key === "github");
+      expect(github?.operations.map(({ kind }) => kind)).toEqual(["invite"]);
+      expect(world.writes).toEqual([]);
+
+      const { id, executions } = await createMember(form(), {
+        github: { apply: true, fingerprint: github?.fingerprint ?? "" },
+      });
+
+      expect(executions[0].operations.map(({ status }) => status)).toEqual([
+        "succeeded",
+      ]);
+      expect(world.invitations.map(({ userId }) => userId)).toEqual([11]);
+      expect(await accountOf("11")).toMatchObject({
+        memberId: id,
+        linkSource: "matched",
+      });
+      expect(inviteMemberToOrg).not.toHaveBeenCalled();
+    });
+
+    it("saves the member without an invite when the box is unchecked", async () => {
+      addUser(world, 11, "newbie");
+      await insertRule(ORG_TARGET, {
+        subjectType: "member_status",
+        statuses: ["new"],
+      });
+
+      await createMember(form(), {});
+
+      expect(world.writes).toEqual([]);
+      expect(inviteMemberToOrg).not.toHaveBeenCalled();
     });
   });
 

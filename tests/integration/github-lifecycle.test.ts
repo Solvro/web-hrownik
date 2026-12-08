@@ -9,7 +9,6 @@ import {
   accessOperation,
   externalMembership,
 } from "@/db/schema/access";
-import { githubExternalContributor } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
 import { getDiscrepancies } from "@/lib/access/discrepancies";
 import {
@@ -132,7 +131,6 @@ describe("access lifecycle on GitHub", () => {
   beforeEach(async () => {
     await resetMembersAndSections();
     await resetAccessTables();
-    await db.delete(githubExternalContributor);
     world = createWorld();
     installFakeGithubOrg(world, vi.mocked(githubOrg));
     registerAccessProvider(githubAccessProvider);

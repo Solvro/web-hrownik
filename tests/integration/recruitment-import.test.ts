@@ -410,12 +410,7 @@ describe("committing a recruitment import", () => {
     const summary = await commit(reviewedRows(await analyzeOk()));
 
     expect(summary).toMatchObject({ created: 7, skipped: 0, errors: 0 });
-    expect(
-      summary.rows.every(
-        (r) =>
-          r.outcome === "created" && r.onboarding?.githubInviteSent === false,
-      ),
-    ).toBe(true);
+    expect(summary.rows.every((r) => r.outcome === "created")).toBe(true);
 
     const members = await importedMembers();
     expect(members.map((m) => m.fullName).toSorted(byText)).toEqual([
