@@ -56,9 +56,7 @@ export async function loadGithubMemberWarnings(): Promise<
     if (org?.state === "invited") {
       found.push("Zaproszenie do organizacji czeka na akceptację");
     } else if (org?.state === "invite_failed") {
-      found.push(
-        `Zaproszenie do organizacji nie powiodło się${org.detail === null ? "" : `: ${org.detail}`}`,
-      );
+      found.push("Zaproszenie do organizacji nie powiodło się");
     } else if (org === undefined && IN_ORG_STATUSES.has(row.status)) {
       found.push("Nie ma go w organizacji GitHub");
     }

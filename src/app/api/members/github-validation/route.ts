@@ -2,12 +2,21 @@ import { NextResponse } from "next/server";
 
 import { db } from "@/db";
 import { loadGithubMemberWarnings } from "@/lib/access/providers/github-warnings";
+import { getCurrentMember } from "@/lib/current-member";
 import {
   getGithubUserProfile,
   isGithubConfigured,
 } from "@/lib/integrations/github";
+import { can, getMemberPermissions } from "@/lib/permissions";
 
 export async function GET() {
+  // The members list is open to every signed-in member; warnings are not.
+  const currentMember = await getCurrentMember();
+  if (currentMember === null) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const permissions = await getMemberPermissions(currentMember.id);
+
   if (!isGithubConfigured()) {
     return NextResponse.json({ invalidIds: [], warnings: {} });
   }
@@ -37,6 +46,8 @@ export async function GET() {
 
   return NextResponse.json({
     invalidIds,
-    warnings: await loadGithubMemberWarnings(),
+    warnings: can(permissions, "integrations", "read")
+      ? await loadGithubMemberWarnings()
+      : {},
   });
 }
