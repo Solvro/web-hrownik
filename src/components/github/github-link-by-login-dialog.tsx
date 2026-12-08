@@ -7,9 +7,12 @@ import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import * as z from "zod";
 
-import { commitAccountLink, previewAccountLink } from "@/actions/access";
 import type { GithubAccountLookup } from "@/actions/github";
-import { lookupGithubAccountForLink } from "@/actions/github";
+import {
+  commitContributorLink,
+  lookupGithubAccountForLink,
+  previewContributorLink,
+} from "@/actions/github";
 import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { Avatar, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -76,11 +79,13 @@ export function GithubLinkByLoginDialog({
       return;
     }
     try {
-      const input = { newAccount: lookup.newAccount };
+      // Same path as linking a contributor: also sets the member's login,
+      // checks it against other members and re-attributes past activity.
+      const { handle } = lookup.newAccount;
       const saved = await confirmAccess.run({
-        preview: async () => previewAccountLink(input, memberId),
+        preview: async () => previewContributorLink(handle, memberId),
         commit: async (approved) =>
-          commitAccountLink(input, memberId, approved),
+          commitContributorLink(handle, memberId, approved),
         confirmLabel: "Powiąż",
       });
       if (saved !== null) {

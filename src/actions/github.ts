@@ -299,6 +299,16 @@ export async function ignoreGithubContributor(
     if (existing?.memberId != null) {
       throw new Error("To konto jest już powiązane z członkiem.");
     }
+    const holder = await tx
+      .select({ id: member.id })
+      .from(member)
+      .where(githubLoginEquals(member.githubUsername, user.login))
+      .limit(1);
+    if (holder.length > 0) {
+      throw new Error(
+        "Ten login jest zapisany w profilu członka. Powiąż konto z nim zamiast je ignorować.",
+      );
+    }
     const values = {
       handle: user.login,
       displayName: user.name,

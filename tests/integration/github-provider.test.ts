@@ -379,6 +379,20 @@ describe("provider scan and identity on GitHub", () => {
         previewContributorLink("contributor", memberId),
       ).rejects.toThrow("Tylko zarząd");
     });
+
+    it("refuses a login that another member's profile holds", async () => {
+      addUser(world, 32, "Taken");
+      await memberWithLogin("Anna Nowak", "taken");
+      const memberId = await memberWithLogin("Jan Kowalski", null);
+
+      await expect(previewContributorLink("Taken", memberId)).rejects.toThrow(
+        "już zapisany u innego członka",
+      );
+      await expect(
+        ignoreGithubContributor("Taken", { reason: "zewnętrzny kontrybutor" }),
+      ).rejects.toThrow("zapisany w profilu członka");
+      await expect(accountOf("32")).rejects.toThrow("No account");
+    });
   });
 
   describe("member warnings", () => {
