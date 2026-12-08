@@ -268,24 +268,49 @@ async function loadAvatars(
   );
 }
 
+/**
+ * Names for what the returned operations (applicable or blocked) refer to,
+ * and nothing else, so a preview doesn't leak unrelated targets or members.
+ */
 function previewLabels<T>(
   planned: PlannedChange<T>,
   avatars: Record<string, string>,
 ): AccessPreviewLabels {
-  const targets: Record<string, string> = {};
+  const known: Record<string, string> = {};
   for (const rule of planned.rules) {
     if (rule.targetLabel !== null) {
-      targets[targetKey(rule.target)] = rule.targetLabel;
+      known[targetKey(rule.target)] = rule.targetLabel;
     }
   }
   for (const snapshot of planned.snapshots) {
     for (const state of snapshot.targets) {
-      targets[targetKey(state.target)] = state.label;
+      known[targetKey(state.target)] = state.label;
     }
   }
-  const members: Record<string, string> = {};
+  const names = new Map<string, string>();
   for (const facts of [...planned.factsBefore, ...planned.factsAfter]) {
-    members[facts.memberId] = facts.fullName;
+    names.set(facts.memberId, facts.fullName);
+  }
+
+  const targets: Record<string, string> = {};
+  const members: Record<string, string> = {};
+  for (const { operations } of planned.plans) {
+    for (const operation of operations) {
+      for (const ref of [operation.target, operation.grantee]) {
+        if (ref === null) {
+          continue;
+        }
+        const key = targetKey(ref);
+        if (key in known) {
+          targets[key] = known[key];
+        }
+      }
+      const name =
+        operation.memberId === null ? undefined : names.get(operation.memberId);
+      if (operation.memberId !== null && name !== undefined) {
+        members[operation.memberId] = name;
+      }
+    }
   }
   return { targets, members, avatars };
 }
