@@ -10,6 +10,7 @@ import {
   normalizeGithubLogin,
 } from "@/lib/integrations/github-members";
 import { getGithubUserByLogin } from "@/lib/integrations/github-org";
+import { GithubRateLimitError } from "@/lib/integrations/github-rate-limit";
 import { accessIdSchema } from "@/lib/schemas/access";
 
 import { recordAccessEvent } from "../audit";
@@ -225,30 +226,58 @@ export interface ResolvedGithubAccount {
   avatarUrl: string;
 }
 
+export interface GithubAccountResolution {
+  account: ResolvedGithubAccount | null;
+  /** GitHub could not be asked (as opposed to "no such login"). */
+  unavailable: boolean;
+}
+
+function isTransientGithubError(error: unknown): boolean {
+  const status =
+    typeof error === "object" && error !== null && "status" in error
+      ? (error as { status: unknown }).status
+      : undefined;
+  return (
+    !(error instanceof GithubRateLimitError) &&
+    (typeof status !== "number" || status >= 500)
+  );
+}
+
 /**
  * Looks a login up on GitHub for linking a member whose account isn't in
- * the inventory yet. Soft: null when GitHub is unavailable or the login
- * doesn't exist, so saving the member never depends on GitHub.
+ * the inventory yet. Soft: saving the member never depends on GitHub, so a
+ * failure (after one quick retry of network/5xx errors) is reported as
+ * `unavailable` instead of thrown.
  */
 export async function resolveGithubAccount(
   login: string | null,
-): Promise<ResolvedGithubAccount | null> {
+): Promise<GithubAccountResolution> {
   const trimmed = login?.trim() ?? "";
   if (trimmed === "" || !isGithubConfigured()) {
-    return null;
+    return { account: null, unavailable: false };
   }
-  try {
-    const user = await getGithubUserByLogin(trimmed);
-    return user === null
-      ? null
-      : {
-          externalId: String(user.id),
-          handle: user.login,
-          avatarUrl: user.avatarUrl,
-        };
-  } catch (error) {
-    console.warn("[github] could not resolve a member login:", error);
-    return null;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const user = await getGithubUserByLogin(trimmed);
+      return {
+        account:
+          user === null
+            ? null
+            : {
+                externalId: String(user.id),
+                handle: user.login,
+                avatarUrl: user.avatarUrl,
+              },
+        unavailable: false,
+      };
+    } catch (error) {
+      if (attempt === 0 && isTransientGithubError(error)) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        continue;
+      }
+      console.warn("[github] could not resolve a member login:", error);
+      return { account: null, unavailable: true };
+    }
   }
 }
 

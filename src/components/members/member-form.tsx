@@ -152,9 +152,8 @@ export function MemberForm({
         if (result === null) {
           return;
         }
-        const query = result.query === "" ? "" : `?${result.query}`;
         startTransition(() => {
-          router.push(`/members/${result.id}${query}`);
+          router.push(`/members/${result.id}`);
         });
       } else if (memberId !== undefined) {
         const result = await confirmAccess.run({

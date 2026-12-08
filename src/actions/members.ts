@@ -86,9 +86,8 @@ async function prepareCreateMember(input: MemberFormValues) {
     values.roleAssignments,
   );
   // Resolved up front: the mutation runs in a transaction (twice, for the preview).
-  const githubAccount = await resolveGithubAccount(
-    values.githubUsername ?? null,
-  );
+  const { account: githubAccount, unavailable: githubUnavailable } =
+    await resolveGithubAccount(values.githubUsername ?? null);
   const mutate = async (tx: Transaction) =>
     createMemberRecord(tx, {
       githubAccount,
@@ -117,6 +116,7 @@ async function prepareCreateMember(input: MemberFormValues) {
     permissions,
     values,
     mutate,
+    githubUnavailable,
     createdMemberIds: (created: { id: string }) => [created.id],
   };
 }
@@ -125,9 +125,20 @@ async function prepareCreateMember(input: MemberFormValues) {
 export async function previewCreateMember(
   input: MemberFormValues,
 ): Promise<AccessPreview> {
-  const { permissions, mutate, createdMemberIds } =
+  const { permissions, mutate, createdMemberIds, githubUnavailable } =
     await prepareCreateMember(input);
-  return previewAccessChanges(mutate, { createdMemberIds, permissions });
+  const preview = await previewAccessChanges(mutate, {
+    createdMemberIds,
+    permissions,
+  });
+  return githubUnavailable
+    ? {
+        ...preview,
+        notes: [
+          "Nie udało się sprawdzić konta GitHub — zaproszenie nie zostanie zaplanowane.",
+        ],
+      }
+    : preview;
 }
 
 export async function createMember(
@@ -151,7 +162,7 @@ export async function createMember(
   revalidatePath(`/members/${created.id}`);
   revalidatePath("/members");
 
-  return { id: created.id, query: "", executions };
+  return { id: created.id, executions };
 }
 
 async function prepareUpdateMember(

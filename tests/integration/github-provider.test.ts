@@ -32,7 +32,6 @@ import {
 } from "@/lib/access/providers/registry";
 import { runAccessScan } from "@/lib/access/scan";
 import type { TargetRef } from "@/lib/access/types";
-import { inviteMemberToOrg } from "@/lib/integrations/github";
 import * as githubOrg from "@/lib/integrations/github-org";
 import { GithubRateLimitError } from "@/lib/integrations/github-rate-limit";
 
@@ -72,7 +71,6 @@ vi.mock("@/lib/integrations/github", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/integrations/github")>()),
   isGithubConfigured: () => true,
   getGithubOrgName: () => "Solvro",
-  inviteMemberToOrg: vi.fn(),
 }));
 
 let actingMemberId: string | null = null;
@@ -477,7 +475,27 @@ describe("provider scan and identity on GitHub", () => {
         memberId: id,
         linkSource: "matched",
       });
-      expect(inviteMemberToOrg).not.toHaveBeenCalled();
+    });
+
+    it("retries a flaky lookup once and notes a failed one in the preview", async () => {
+      addUser(world, 11, "newbie");
+      const lookup = vi.mocked(githubOrg.getGithubUserByLogin);
+      const working = lookup.getMockImplementation();
+      lookup.mockClear();
+      lookup.mockRejectedValueOnce(new Error("socket hang up"));
+      expect((await previewCreateMember(form())).notes).toBeUndefined();
+      expect(lookup).toHaveBeenCalledTimes(2);
+
+      lookup.mockRejectedValue(
+        Object.assign(new Error("bad"), { status: 502 }),
+      );
+      const preview = await previewCreateMember(form());
+      expect(preview.notes?.[0]).toContain(
+        "Nie udało się sprawdzić konta GitHub",
+      );
+      if (working !== undefined) {
+        lookup.mockImplementation(working);
+      }
     });
 
     it("saves the member without an invite when the box is unchecked", async () => {
@@ -490,7 +508,6 @@ describe("provider scan and identity on GitHub", () => {
       await createMember(form(), {});
 
       expect(world.writes).toEqual([]);
-      expect(inviteMemberToOrg).not.toHaveBeenCalled();
     });
   });
 
