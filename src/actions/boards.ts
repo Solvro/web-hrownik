@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { boardSettings, boardTerm } from "@/db/schema/boards";
 import { getCurrentMember } from "@/lib/current-member";
+import { parseFormDate } from "@/lib/members/role-assignments";
 import { can, getMemberPermissions } from "@/lib/permissions";
 import type { BoardTermFormValues } from "@/lib/schemas/boards";
 import { boardTermFormSchema } from "@/lib/schemas/boards";
@@ -29,8 +30,8 @@ export async function createBoardTerm(input: BoardTermFormValues) {
     .insert(boardTerm)
     .values({
       name: values.name,
-      startsAt: parseDate(values.startsAt),
-      endsAt: parseDate(values.endsAt),
+      startsAt: parseFormDate(values.startsAt),
+      endsAt: parseFormDate(values.endsAt),
       description: emptyToNull(values.description),
     })
     .returning();
@@ -76,8 +77,8 @@ export async function updateBoardTerm(
     .update(boardTerm)
     .set({
       name: values.name,
-      startsAt: parseDate(values.startsAt),
-      endsAt: parseDate(values.endsAt),
+      startsAt: parseFormDate(values.startsAt),
+      endsAt: parseFormDate(values.endsAt),
       description: emptyToNull(values.description),
       updatedAt: new Date(),
     })
@@ -85,13 +86,6 @@ export async function updateBoardTerm(
 
   revalidatePath("/boards");
   revalidatePath("/members");
-}
-
-function parseDate(value: string | undefined): Date | null {
-  if (value === undefined || value === "") {
-    return null;
-  }
-  return new Date(`${value}T00:00:00`);
 }
 
 function emptyToNull(value: string | undefined): string | null {

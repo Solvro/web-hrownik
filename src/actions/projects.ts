@@ -21,6 +21,7 @@ import { getCurrentMember } from "@/lib/current-member";
 import { syncRepositories } from "@/lib/integrations/github-activity";
 import type { SyncResult } from "@/lib/integrations/github-activity";
 import { requireOrgRepos } from "@/lib/integrations/github-repositories";
+import { parseFormDate } from "@/lib/members/role-assignments";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import type {
   ProjectRepositoryChange,
@@ -82,7 +83,7 @@ export async function createProject(input: ProjectFormValues) {
         values.status === "completed"
           ? emptyToNull(values.reportDriveUrl)
           : null,
-      startedAt: parseDate(values.startedAt) ?? new Date(),
+      startedAt: parseFormDate(values.startedAt) ?? new Date(),
       leaderboardLimit: values.leaderboardLimit,
       leaderboardIncludeExternal: values.leaderboardIncludeExternal,
       leaderboardIncludeBots: values.leaderboardIncludeBots,
@@ -404,11 +405,11 @@ async function prepareUpdateTeamMemberDetails(
   }
   const permissions = await assertCanManageProject(membership.team.projectId);
 
-  const joinedAt = parseDate(input.joinedAt);
+  const joinedAt = parseFormDate(input.joinedAt);
   if (joinedAt === null) {
     throw new Error("Podaj datę dołączenia do zespołu.");
   }
-  const leftAt = parseDate(input.leftAt);
+  const leftAt = parseFormDate(input.leftAt);
   return {
     permissions,
     membership,
@@ -723,11 +724,4 @@ async function assertCanManageProject(projectId: string) {
 
 function emptyToNull(value: string | undefined): string | null {
   return value === undefined || value === "" ? null : value;
-}
-
-function parseDate(value: string | undefined): Date | null {
-  if (value === undefined || value === "") {
-    return null;
-  }
-  return new Date(`${value}T00:00:00`);
 }
