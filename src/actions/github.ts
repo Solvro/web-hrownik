@@ -23,7 +23,6 @@ import {
 } from "@/lib/access/operations";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
 import { acceptLoginRename } from "@/lib/access/providers/github-identity";
-import { insertAccessRule } from "@/lib/access/rules";
 import { getCurrentMember } from "@/lib/current-member";
 import { reattributeActivityForMember } from "@/lib/integrations/github-activity";
 import { githubLoginEquals } from "@/lib/integrations/github-members";

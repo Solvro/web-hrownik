@@ -46,12 +46,10 @@ export default async function GithubTeamsPage() {
         <GithubTeamsTree roots={roots} />
       </section>
       {canEdit ? (
-        <>
-          <section className="space-y-3">
-            <h2 className="text-lg font-medium">Zespoły projektów</h2>
-            <MissingProjectTeams setups={setups} />
-          </section>
-        </>
+        <section className="space-y-3">
+          <h2 className="text-lg font-medium">Zespoły projektów</h2>
+          <MissingProjectTeams setups={setups} />
+        </section>
       ) : null}
       <section className="space-y-3">
         <h2 className="text-lg font-medium">Mapowania</h2>

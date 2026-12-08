@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import * as z from "zod";
@@ -329,7 +329,7 @@ export async function addTeamMember(
   roleDefinitionId: string,
   approved: AccessApprovals = {},
 ) {
-  const { permissions, teamRow, memberRow, memberIds, mutate } =
+  const { permissions, teamRow, memberIds, mutate } =
     await prepareAddTeamMember(teamId, memberId, roleDefinitionId);
   const { executions } = await commitWithAccessChanges(mutate, {
     memberIds,
@@ -374,17 +374,14 @@ export async function assignProjectMemberToTeam(
   input: z.input<typeof assignProjectMemberToTeamSchema>,
   approved: AccessApprovals = {},
 ) {
-  const { permissions, values, memberRow, memberIds, mutate } =
+  const { permissions, values, memberIds, mutate } =
     await prepareAssignProjectMemberToTeam(input);
-  const { result: teamRow, executions } = await commitWithAccessChanges(
-    mutate,
-    {
-      memberIds,
-      permissions,
-      approved: accessApprovalsSchema.parse(approved),
-      origin: "team.member.add",
-    },
-  );
+  const { executions } = await commitWithAccessChanges(mutate, {
+    memberIds,
+    permissions,
+    approved: accessApprovalsSchema.parse(approved),
+    origin: "team.member.add",
+  });
 
   revalidatePath(`/projects/${values.projectId}`);
   revalidatePath(`/projects/${values.projectId}/activity`);
@@ -437,7 +434,7 @@ export async function updateTeamMemberDetails(
   input: { roleDefinitionId: string; joinedAt: string; leftAt: string },
   approved: AccessApprovals = {},
 ) {
-  const { permissions, membership, leftAt, memberIds, mutate } =
+  const { permissions, membership, memberIds, mutate } =
     await prepareUpdateTeamMemberDetails(teamMemberId, input);
   const { executions } = await commitWithAccessChanges(mutate, {
     memberIds,
@@ -749,12 +746,6 @@ export async function deleteProject(
   const { permissions, memberIds, mutate } =
     await prepareDeleteProject(projectId);
 
-  const teams = await db.query.team.findMany({
-    where: eq(team.projectId, projectId),
-    with: {
-      members: { where: isNull(teamMember.leftAt), with: { member: true } },
-    },
-  });
   const { executions } = await commitWithAccessChanges(mutate, {
     memberIds,
     permissions,

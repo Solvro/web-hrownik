@@ -353,26 +353,23 @@ describe("gitHub teams and repositories", () => {
         .where(eq(member.id, memberId));
       addUser(world, 99, "outsider");
       await scanGithub();
+      const role = await db.query.roleDefinition.findFirst({
+        where: (table, { eq: equals }) => equals(table.name, "programista"),
+      });
       const leader: MemberPermissions = {
         memberId: "leader",
         grants: new Set(),
         leadProjectIds: [projectRow.id],
       };
-      const join = async (tx: Transaction) => {
+      const addToTeam = async (tx: Transaction) => {
         await tx.insert(teamMember).values({
           teamId: teamRow.id,
           memberId,
-          roleDefinitionId:
-            (
-              await tx.query.roleDefinition.findFirst({
-                where: (table, { eq: equals }) =>
-                  equals(table.name, "programista"),
-              })
-            )?.id ?? "",
+          roleDefinitionId: role?.id ?? "",
         });
       };
 
-      const preview = await previewAccessChanges(join, {
+      const preview = await previewAccessChanges(addToTeam, {
         memberIds: [memberId],
         permissions: leader,
       });
@@ -388,7 +385,7 @@ describe("gitHub teams and repositories", () => {
         ]),
       ).toEqual([["add", "sends_invite", "board", "unauthorized"]]);
 
-      await commitWithAccessChanges(join, {
+      await commitWithAccessChanges(addToTeam, {
         memberIds: [memberId],
         permissions: leader,
         approved: {
@@ -426,14 +423,14 @@ describe("gitHub teams and repositories", () => {
       const role = await db.query.roleDefinition.findFirst({
         where: (table, { eq: equals }) => equals(table.name, "programista"),
       });
-      const join = async (tx: Transaction) => {
+      const addToTeam = async (tx: Transaction) => {
         await tx.insert(teamMember).values({
           teamId: teamRow.id,
           memberId,
           roleDefinitionId: role?.id ?? "",
         });
       };
-      const preview = await previewAccessChanges(join, {
+      const preview = await previewAccessChanges(addToTeam, {
         memberIds: [memberId],
         permissions: leader,
       });

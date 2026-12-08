@@ -152,10 +152,9 @@ export interface TeamGithubChip {
 export async function loadTeamGithubChips(
   projectId: string,
 ): Promise<Record<string, TeamGithubChip>> {
-  const [projectRow] = await db
-    .select()
-    .from(project)
-    .where(eq(project.id, projectId));
+  const projectRow = await db.query.project.findFirst({
+    where: eq(project.id, projectId),
+  });
   const teams = await db
     .select({ id: team.id, name: team.name })
     .from(team)
@@ -191,7 +190,7 @@ export async function loadTeamGithubChips(
   const byExternalId = new Map(targets.map((row) => [row.externalId, row]));
   const plan = planProjectTeams(projectRow, teams);
   return Object.fromEntries(
-    teams.map(({ id }) => {
+    teams.map(({ id }): [string, TeamGithubChip] => {
       const rule = rules.find(({ subjectId }) => subjectId === id);
       const conventionName =
         plan.find(({ teamId }) => teamId === id)?.name ?? "";
@@ -204,7 +203,7 @@ export async function loadTeamGithubChips(
             targetId: null,
             label: null,
             conventionName,
-          } satisfies TeamGithubChip,
+          },
         ];
       }
       const target = byExternalId.get(rule.targetId);
@@ -222,7 +221,7 @@ export async function loadTeamGithubChips(
           targetId: rule.targetId,
           label: target?.label ?? rule.targetLabel,
           conventionName,
-        } satisfies TeamGithubChip,
+        },
       ];
     }),
   );

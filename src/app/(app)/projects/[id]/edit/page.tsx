@@ -12,6 +12,7 @@ import { githubActivityEvent } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
 import { project, projectStatus } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
+import type { TeamGithubChip } from "@/lib/access/github-teams-view";
 import { loadTeamGithubChips } from "@/lib/access/github-teams-view";
 import {
   listAccessTargets,
@@ -68,12 +69,12 @@ export default async function EditProjectPage({
   const githubConfigured = listIntegrationProviders().some(
     ({ key }) => key === "github",
   );
-  const [githubChips, githubTargets] = githubConfigured
-    ? await Promise.all([
-        loadTeamGithubChips(projectRow.id),
-        listAccessTargets("github"),
-      ])
-    : [{}, []];
+  const githubChips: Record<string, TeamGithubChip> = githubConfigured
+    ? await loadTeamGithubChips(projectRow.id)
+    : {};
+  const githubTargets = githubConfigured
+    ? await listAccessTargets("github")
+    : [];
   const [
     allMembers,
     projectRoleDefinitions,
