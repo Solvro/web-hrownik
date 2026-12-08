@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import { accessTarget } from "@/db/schema/access";
+import { getGithubOrgName } from "@/lib/integrations/github";
 import {
   GithubTargetMissingError,
   cancelOrgInvitation,
@@ -138,8 +139,12 @@ function teamRole(operation: ExecutableOperation): TeamRole {
   return operation.level === "maintainer" ? "maintainer" : "member";
 }
 
-export function orgTargetOf(operation: ExecutableOperation): TargetRef {
-  return { ...operation.target, kind: "github_org" };
+function orgTarget(): TargetRef {
+  const org = getGithubOrgName();
+  if (org === null) {
+    throw new Error("Integracja GitHub nie jest skonfigurowana.");
+  }
+  return { provider: "github", kind: "github_org", id: org };
 }
 
 async function pendingInvitation(
@@ -229,7 +234,7 @@ async function grantTeam(operation: ExecutableOperation): Promise<Success> {
       level: role,
       expiresAt: invitation.expiresAt ?? null,
     },
-    memberships: [{ target: orgTargetOf(operation), update: invitation }],
+    memberships: [{ target: orgTarget(), update: invitation }],
   };
 }
 
