@@ -99,37 +99,6 @@ async function resolveOrgOctokit(config: GithubConfig): Promise<Octokit> {
   return octokit;
 }
 
-export async function inviteMemberToOrg(githubUsername: string): Promise<void> {
-  const config = getGithubConfig();
-  if (config === null) {
-    console.warn(
-      `GitHub integration not configured, skipping org invite for ${githubUsername}`,
-    );
-    return;
-  }
-
-  // Looked up here rather than via github-org.ts, which imports this module.
-  const octokit = await getOrgOctokit(config);
-  let inviteeId: number;
-  try {
-    const { data } = await octokit.rest.users.getByUsername({
-      username: githubUsername,
-    });
-    inviteeId = data.id;
-  } catch (error) {
-    if (isNotFound(error)) {
-      throw new Error(`GitHub user ${githubUsername} does not exist`, {
-        cause: error,
-      });
-    }
-    throw error;
-  }
-  await octokit.rest.orgs.createInvitation({
-    org: config.org,
-    invitee_id: inviteeId,
-  });
-}
-
 export async function addMemberToTeam(
   teamSlug: string,
   githubUsername: string,
