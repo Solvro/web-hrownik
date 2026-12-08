@@ -134,7 +134,7 @@ export async function createMember(
   input: MemberFormValues,
   approved: AccessApprovals = {},
 ) {
-  const { permissions, values, mutate, createdMemberIds } =
+  const { permissions, mutate, createdMemberIds } =
     await prepareCreateMember(input);
   const { result: created, executions } = await commitWithAccessChanges(
     mutate,
