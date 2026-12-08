@@ -53,8 +53,9 @@ async function readTeamRole(
   try {
     const live = await getTeamMembership(event.team.slug, event.member.login);
     return live?.role ?? "member";
-  } catch {
+  } catch (error) {
     // The scan reconciles the level.
+    console.warn("[github] could not read the team role:", error);
     return "member";
   }
 }

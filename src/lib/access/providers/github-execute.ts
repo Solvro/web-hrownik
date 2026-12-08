@@ -115,6 +115,31 @@ async function currentLogin(
   return user?.login ?? null;
 }
 
+/**
+ * Runs a team call with the stored slug. A rename since the last scan makes
+ * GitHub answer "no such team", so the slug is re-read by id and the call
+ * retried once.
+ */
+async function withTeamSlug<T>(
+  teamId: string,
+  run: (slug: string) => Promise<T>,
+): Promise<T> {
+  const slug = await teamSlug(teamId);
+  try {
+    return await run(slug);
+  } catch (error) {
+    if (!(error instanceof GithubTargetMissingError) || error.kind !== "team") {
+      throw error;
+    }
+    const teams = await listOrgTeams();
+    const live = teams.find(({ id }) => String(id) === teamId);
+    if (live === undefined || live.slug === slug) {
+      throw error;
+    }
+    return run(live.slug);
+  }
+}
+
 async function teamSlug(teamId: string): Promise<string> {
   const stored = await db.query.accessTarget.findFirst({
     where: and(
@@ -187,9 +212,14 @@ async function invite(operation: ExecutableOperation): Promise<Success> {
   }
   // The invitation (or membership) existed already: record what is true.
   const login = await currentLogin(operation);
-  const membership =
-    login === null ? null : await getOrgMembershipDetails(login);
-  if (membership?.state === "pending" && login !== null) {
+  if (login === null) {
+    throw new GithubTargetMissingError(
+      "user",
+      operation.account?.handle ?? "?",
+    );
+  }
+  const membership = await getOrgMembershipDetails(login);
+  if (membership?.state === "pending") {
     return {
       status: "succeeded",
       detail: "Zaproszenie już czekało na akceptację.",
@@ -212,10 +242,8 @@ async function grantTeam(operation: ExecutableOperation): Promise<Success> {
     );
   }
   const role = teamRole(operation);
-  const result = await setTeamMembership(
-    await teamSlug(operation.target.id),
-    login,
-    role,
+  const result = await withTeamSlug(operation.target.id, async (slug) =>
+    setTeamMembership(slug, login, role),
   );
   if (result.state === "active") {
     return {
@@ -269,11 +297,22 @@ async function cancelInvite(operation: ExecutableOperation): Promise<Success> {
     return { status: "succeeded" };
   }
   // No invitation id on record (e.g. created by a team grant): DELETE of the
-  // membership also withdraws a pending invitation.
+  // membership also withdraws a pending invitation, but would remove someone
+  // who accepted in the meantime, so only a still-pending one is touched.
   const login = await currentLogin(operation);
-  if (login !== null) {
-    await removeOrgMember(login);
+  const membership =
+    login === null ? null : await getOrgMembershipDetails(login);
+  if (login === null || membership === null) {
+    return { status: "succeeded", detail: "Zaproszenia już nie ma." };
   }
+  if (membership.state !== "pending") {
+    return {
+      status: "succeeded",
+      detail: "Zaproszenie zostało już przyjęte.",
+      membership: { state: "member" },
+    };
+  }
+  await removeOrgMember(login);
   return { status: "succeeded" };
 }
 
@@ -282,7 +321,9 @@ async function removeFromTeam(
 ): Promise<Success> {
   const login = await currentLogin(operation);
   if (login !== null) {
-    await removeTeamMembership(await teamSlug(operation.target.id), login);
+    await withTeamSlug(operation.target.id, async (slug) =>
+      removeTeamMembership(slug, login),
+    );
   }
   return { status: "succeeded" };
 }
@@ -332,7 +373,12 @@ export async function readGithubLiveState(
   try {
     const login = await currentLogin(operation);
     switch (operation.kind) {
-      case "cancel_invite":
+      case "cancel_invite": {
+        // Accepted in the meantime counts as done; the next scan shows the member.
+        const membership =
+          login === null ? null : await getOrgMembershipDetails(login);
+        return membership?.state === "pending" ? "not_applied" : "applied";
+      }
       case "remove_from_platform": {
         return login === null || (await getOrgMembershipDetails(login)) === null
           ? "applied"
@@ -340,9 +386,8 @@ export async function readGithubLiveState(
       }
       case "remove": {
         return login === null ||
-          (await getTeamMembership(
-            await teamSlug(operation.target.id),
-            login,
+          (await withTeamSlug(operation.target.id, async (slug) =>
+            getTeamMembership(slug, login),
           )) === null
           ? "applied"
           : "not_applied";
@@ -352,9 +397,8 @@ export async function readGithubLiveState(
         if (login === null) {
           return "unknown";
         }
-        const current = await getTeamMembership(
-          await teamSlug(operation.target.id),
-          login,
+        const current = await withTeamSlug(operation.target.id, async (slug) =>
+          getTeamMembership(slug, login),
         );
         return current?.state === "active" &&
           current.role === teamRole(operation)

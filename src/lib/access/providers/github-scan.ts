@@ -18,6 +18,8 @@ import type {
 } from "./types";
 
 export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** GitHub keeps failed invitations indefinitely; old ones are noise. */
+export const FAILED_INVITATION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Invitations of people known only by e-mail have no GitHub id to key on. */
 export function emailAccountId(email: string): string {
@@ -78,6 +80,8 @@ export interface GithubScanInput {
   memberLogins: readonly string[];
   /** The app may change team membership (Members: write). */
   canManageTeams: boolean;
+  /** For ageing out failed invitations; defaults to the current time. */
+  now?: Date;
 }
 
 export function orgTarget(org: string): ScannedTarget {
@@ -252,8 +256,14 @@ export function buildGithubScan(input: GithubScanInput): ScanResult {
     orgMembership(externalId, "invited", expiry);
   }
 
+  const now = input.now ?? new Date();
   for (const failed of input.failedInvitations) {
-    if (failed.inviteeLogin === null) {
+    if (
+      failed.inviteeLogin === null ||
+      (failed.failedAt !== null &&
+        now.getTime() - failed.failedAt.getTime() >
+          FAILED_INVITATION_MAX_AGE_MS)
+    ) {
       continue;
     }
     const externalId = resolve(failed.inviteeLogin);

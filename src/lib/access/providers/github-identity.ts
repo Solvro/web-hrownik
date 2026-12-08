@@ -8,6 +8,7 @@ import {
   githubLoginEquals,
   normalizeGithubLogin,
 } from "@/lib/integrations/github-members";
+import { accessIdSchema } from "@/lib/schemas/access";
 
 import { recordAccessEvent } from "../audit";
 import type { Discrepancy } from "../types";
@@ -161,7 +162,7 @@ export async function acceptLoginRename(
   actorMemberId: string | null,
 ): Promise<{ memberId: string; login: string }> {
   const account = await executor.query.externalAccount.findFirst({
-    where: eq(externalAccount.id, accountId),
+    where: eq(externalAccount.id, accessIdSchema.parse(accountId)),
   });
   if (
     account?.provider !== "github" ||
@@ -180,6 +181,9 @@ export async function acceptLoginRename(
         githubLoginEquals(member.githubUsername, login),
       ),
     )
+    // Locks conflicting rows, so a concurrent edit can't slip in between
+    // this check and the update.
+    .for("update")
     .limit(1);
   if (clash.length > 0) {
     throw new Error(

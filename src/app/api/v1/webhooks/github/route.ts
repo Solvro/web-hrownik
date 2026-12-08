@@ -38,7 +38,13 @@ export async function POST(request: Request) {
   const event = request.headers.get("x-github-event") ?? "";
   const payload: unknown = JSON.parse(rawBody);
 
-  await handleGithubWebhook(event, payload);
+  try {
+    await handleGithubWebhook(event, payload);
+  } catch (error) {
+    // Only the event name and the error: payloads can hold personal data.
+    console.error(`[github-webhook] ${event} handler failed:`, error);
+    return NextResponse.json({ error: "Handler failed" }, { status: 500 });
+  }
 
   return NextResponse.json({ ok: true });
 }

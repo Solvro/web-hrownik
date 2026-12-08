@@ -620,6 +620,7 @@ export async function setTeamMembership(
 export async function getTeamMembership(
   teamSlug: string,
   login: string,
+  options: { teamKnown?: boolean } = {},
 ): Promise<{ state: "active" | "pending"; role: TeamRole } | null> {
   const client = await requireOrgClient();
   try {
@@ -633,7 +634,11 @@ export async function getTeamMembership(
     };
   } catch (error) {
     if (isStatus(error, 404)) {
-      await assertTeamExists(client, teamSlug, error);
+      // Not being in the team is normal; the extra lookup is only for
+      // callers that can't be sure the team exists.
+      if (options.teamKnown !== true) {
+        await assertTeamExists(client, teamSlug, error);
+      }
       return null;
     }
     throw error;
@@ -837,6 +842,8 @@ export interface GithubUserById {
   id: number;
   login: string;
   avatarUrl: string;
+  /** `User`, `Bot`, … — set by lookups that read the full profile. */
+  type?: string;
 }
 
 /** Null when the account no longer exists. */
@@ -852,6 +859,7 @@ export async function getGithubUserById(
       id: Number(data.id),
       login: data.login,
       avatarUrl: data.avatar_url,
+      type: data.type,
     };
   } catch (error) {
     if (isStatus(error, 404)) {

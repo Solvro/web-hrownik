@@ -1,3 +1,4 @@
+import { RequestError } from "@octokit/request-error";
 import { and, eq, ilike, inArray, isNotNull, isNull } from "drizzle-orm";
 
 import type { Transaction } from "@/db";
@@ -12,6 +13,7 @@ import {
 import { normalizeGithubLogin } from "@/lib/integrations/github-members";
 import type { GithubUserById } from "@/lib/integrations/github-org";
 import {
+  GithubTargetMissingError,
   getGithubUserById,
   getGithubUserByLogin,
   getInstallationHealth,
@@ -49,6 +51,7 @@ import type {
   ScannedTarget,
 } from "./types";
 
+const LOOKUP_CONCURRENCY = 5;
 const KN_SOLVRO_TEAM = "KN Solvro";
 
 function requireOrg(): string {
@@ -163,26 +166,94 @@ async function pendingTeamMemberships(
     expiresAt: Date | null;
   }[],
   teams: readonly { id: string; slug: string }[],
+  options: { teamKnown: boolean },
 ): Promise<ScannedMembership[]> {
-  const memberships: ScannedMembership[] = [];
-  for (const invitee of invitees) {
-    for (const team of teams) {
-      const state = await getTeamMembership(team.slug, invitee.login);
-      if (state !== null) {
-        memberships.push({
-          accountExternalId: invitee.externalId,
-          targetKind: "github_team",
-          targetId: team.id,
-          state: state.state === "pending" ? "invited" : "member",
-          level: state.role,
-          externalRef: null,
-          expiresAt: state.state === "pending" ? invitee.expiresAt : null,
-          detail: null,
+  const lookups = invitees.flatMap((invitee) =>
+    teams.map((team) => ({ invitee, team })),
+  );
+  const found = await mapWithLimit(
+    lookups,
+    LOOKUP_CONCURRENCY,
+    async ({ invitee, team }) => {
+      try {
+        const state = await getTeamMembership(team.slug, invitee.login, {
+          teamKnown: options.teamKnown,
         });
+        return state === null
+          ? []
+          : [
+              {
+                accountExternalId: invitee.externalId,
+                targetKind: "github_team" as const,
+                targetId: team.id,
+                state:
+                  state.state === "pending"
+                    ? ("invited" as const)
+                    : ("member" as const),
+                level: state.role,
+                externalRef: null,
+                expiresAt: state.state === "pending" ? invitee.expiresAt : null,
+                detail: null,
+              },
+            ];
+      } catch (error) {
+        // A team deleted since the catalogue was stored is not a scan failure.
+        if (
+          error instanceof GithubTargetMissingError &&
+          error.kind === "team"
+        ) {
+          return [];
+        }
+        throw error;
       }
+    },
+  );
+  return found.flat();
+}
+
+async function mapWithLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      results[index] = await run(items[index]);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, worker),
+  );
+  return results;
+}
+
+/**
+ * Immediate members of every listed team. A team the REST list returned
+ * but GraphQL can't resolve is retried once, then fails the scan: publishing
+ * it as deleted would suggest re-adding everyone.
+ */
+async function listTeamMembersReliably(
+  teams: readonly { id: number; nodeId: string; name: string }[],
+) {
+  const members = await listTeamImmediateMembers([...teams]);
+  const missing = teams.filter(({ id }) => members.get(id) === null);
+  if (missing.length > 0) {
+    const retried = await listTeamImmediateMembers(missing);
+    for (const team of missing) {
+      const list = retried.get(team.id) ?? null;
+      if (list === null) {
+        throw new Error(
+          `GitHub nie zwrócił członków zespołu „${team.name}”. Spróbuj ponownie za chwilę.`,
+        );
+      }
+      members.set(team.id, list);
     }
   }
-  return memberships;
+  return members;
 }
 
 async function scanAll(): Promise<ScanResult> {
@@ -203,11 +274,16 @@ async function scanAll(): Promise<ScanResult> {
     listOutsideCollaborators(),
     listOrgTeams(),
     // Missing permissions only make team targets read-only; they don't fail the scan.
-    getInstallationHealth().catch(() => null),
+    getInstallationHealth().catch((error: unknown) =>
+      error instanceof RequestError &&
+      (error.status === 401 || error.status === 403)
+        ? "denied"
+        : null,
+    ),
     loadUnlinkedMemberLogins(),
     loadStoredHandles(),
   ]);
-  const teamMembers = await listTeamImmediateMembers(teams);
+  const teamMembers = await listTeamMembersReliably(teams);
 
   // Everything the lists don't identify by id has to be looked up by login.
   const known = new Set<string>([
@@ -243,7 +319,8 @@ async function scanAll(): Promise<ScanResult> {
     teamMembers,
     resolvedLogins: resolver.cache,
     memberLogins,
-    canManageTeams: health === null ? true : canManageMembers(health),
+    canManageTeams:
+      health === null ? true : health !== "denied" && canManageMembers(health),
   });
   const handles = new Map(
     result.accounts.map(({ externalId, handle }) => [externalId, handle]),
@@ -263,10 +340,16 @@ async function scanAll(): Promise<ScanResult> {
         ]
       : [];
   });
-  const pendingTeams = await pendingTeamMemberships(
-    invitees,
-    await loadManagedTeams(),
-  );
+  // Live slugs only: the stored catalogue may still list a deleted team.
+  const referenced = await loadReferencedTeamIds();
+  const managedLive = teams
+    .filter(
+      (team) => referenced.has(String(team.id)) || team.name === KN_SOLVRO_TEAM,
+    )
+    .map((team) => ({ id: String(team.id), slug: team.slug }));
+  const pendingTeams = await pendingTeamMemberships(invitees, managedLive, {
+    teamKnown: true,
+  });
   const extra: GithubScanExtra = {
     renames: findRenames(result.accounts, storedHandles),
   };
@@ -277,14 +360,18 @@ async function scanAll(): Promise<ScanResult> {
   };
 }
 
-/** Teams whose membership matters for planning: those referenced by rules plus "KN Solvro". */
-async function loadManagedTeams(): Promise<
-  { id: string; slug: string; label: string }[]
-> {
-  const referenced = db
+async function loadReferencedTeamIds(): Promise<Set<string>> {
+  const rows = await db
     .select({ id: accessRule.targetId })
     .from(accessRule)
     .where(eq(accessRule.targetKind, "github_team"));
+  return new Set(rows.map(({ id }) => id));
+}
+
+/** Stored teams whose membership matters for planning: those referenced by rules plus "KN Solvro". */
+async function loadManagedTeams(): Promise<
+  { id: string; slug: string; label: string }[]
+> {
   const rows = await db
     .select()
     .from(accessTarget)
@@ -295,8 +382,7 @@ async function loadManagedTeams(): Promise<
         isNull(accessTarget.deletedAt),
       ),
     );
-  const referencedRows = await referenced;
-  const referencedIds = new Set(referencedRows.map(({ id }) => id));
+  const referencedIds = await loadReferencedTeamIds();
   return rows.flatMap((row) => {
     const slug: unknown = row.metadata.slug;
     return typeof slug === "string" &&
@@ -357,6 +443,7 @@ async function scanAccounts(
     const orgState = await getOrgMembershipDetails(user.login);
     accounts.push(
       userAccount(user, {
+        isBot: user.type === "Bot",
         isOwner: orgState?.role === "admin" && orgState.state === "active",
       }),
     );
@@ -386,26 +473,19 @@ async function scanAccounts(
             },
           ],
           teams,
+          { teamKnown: false },
         )),
       );
       continue;
     }
-    memberships.push(orgMembershipOf(externalId, org, "member"));
-    for (const team of teams) {
-      const teamState = await getTeamMembership(team.slug, user.login);
-      if (teamState?.state === "active") {
-        memberships.push({
-          accountExternalId: externalId,
-          targetKind: "github_team",
-          targetId: team.id,
-          state: "member",
-          level: teamState.role,
-          externalRef: null,
-          expiresAt: null,
-          detail: null,
-        });
-      }
-    }
+    memberships.push(
+      orgMembershipOf(externalId, org, "member"),
+      ...(await pendingTeamMemberships(
+        [{ externalId, login: user.login, expiresAt: null }],
+        teams,
+        { teamKnown: false },
+      )),
+    );
   }
   const extra: GithubScanExtra = { renames: findRenames(accounts, stored) };
   return {
@@ -488,17 +568,19 @@ async function persistGithubScan(
   const contributorLogins = new Set(
     contributors.map(({ githubLogin }) => normalizeGithubLogin(githubLogin)),
   );
-  for (const account of accounts) {
-    if (
-      account.disposition === "unmatched" &&
-      account.handle !== null &&
-      contributorLogins.has(normalizeGithubLogin(account.handle))
-    ) {
-      await tx
-        .update(externalAccount)
-        .set({ disposition: "ignored", ignoreReason: "zewnętrzny kontrybutor" })
-        .where(eq(externalAccount.id, account.id));
-    }
+  const contributorIds = accounts
+    .filter(
+      (account) =>
+        account.disposition === "unmatched" &&
+        account.handle !== null &&
+        contributorLogins.has(normalizeGithubLogin(account.handle)),
+    )
+    .map(({ id }) => id);
+  if (contributorIds.length > 0) {
+    await tx
+      .update(externalAccount)
+      .set({ disposition: "ignored", ignoreReason: "zewnętrzny kontrybutor" })
+      .where(inArray(externalAccount.id, contributorIds));
   }
 }
 
