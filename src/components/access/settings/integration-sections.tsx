@@ -130,10 +130,10 @@ export async function IntegrationRulesSection({
     return <NoAccess />;
   }
   const [rules, targets, subjects, delegations] = await Promise.all([
-    listAccessRules(provider),
+    listAccessRules(permissions, provider),
     listAccessTargets(provider),
     loadSubjectOptions(),
-    listTargetDelegations(provider),
+    listTargetDelegations(permissions, provider),
   ]);
   return (
     <AccessRulesTable
@@ -158,7 +158,7 @@ export async function IntegrationExceptionsSection({
     return <NoAccess />;
   }
   const [exceptions, targets, members] = await Promise.all([
-    listAccessExceptions(provider),
+    listAccessExceptions(permissions, provider),
     listAccessTargets(provider),
     memberOptions(),
   ]);
@@ -189,8 +189,8 @@ export async function IntegrationHistorySection({
   }
   const currentPage = Math.max(1, Math.floor(page));
   const [operations, events] = await Promise.all([
-    listOpenOperations(provider),
-    listAccessEvents({
+    listOpenOperations(permissions, provider),
+    listAccessEvents(permissions, {
       provider,
       page: currentPage,
       pageSize: HISTORY_PAGE_SIZE,

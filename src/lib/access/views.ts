@@ -14,10 +14,10 @@ import { project, team } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
 import type { MemberPermissions } from "@/lib/permissions";
-import { can } from "@/lib/permissions";
+import { can, canManageProject } from "@/lib/permissions";
 
 import type { DelegationStatus } from "./authorization";
-import { explainDelegation } from "./authorization";
+import { computeDelegations, explainDelegation } from "./authorization";
 import { targetKey } from "./catalog";
 import { getVisibleDiscrepancies } from "./discrepancies";
 import { computeExpectedAccess } from "./expected";
@@ -192,6 +192,10 @@ export interface MemberAccessProvider {
 /**
  * The member's access per configured platform: linked account, every
  * expected or held target with its state, and open discrepancies.
+ *
+ * Authorization: `integrations:read` and the member themselves see all of
+ * it; project leaders only see targets delegated to projects they manage
+ * (no account, no exception reasons); everyone else gets nothing.
  */
 export async function getMemberAccess(
   memberId: string,
@@ -201,6 +205,15 @@ export async function getMemberAccess(
   if (providers.length === 0) {
     return [];
   }
+  const full =
+    can(permissions, "integrations", "read") ||
+    permissions.memberId === memberId;
+  if (!full && permissions.leadProjectIds.length === 0) {
+    return [];
+  }
+  const delegatedToLeader = full
+    ? null
+    : await leaderDelegatedTargets(permissions);
   const [facts, rules, accounts, exceptions, labels, discrepancies] =
     await Promise.all([
       loadMemberFacts(db, [memberId]),
@@ -227,7 +240,7 @@ export async function getMemberAccess(
   const expected =
     facts.length === 0 ? [] : computeExpectedAccess(facts[0], rules);
 
-  return providers.map(({ key, label }) => {
+  const result = providers.map(({ key, label }) => {
     const account = accounts.find((row) => row.provider === key) ?? null;
     const targets = new Map<string, MemberAccessTarget>();
     const entry = (target: TargetRef) => {
@@ -258,7 +271,7 @@ export async function getMemberAccess(
         id: membership.targetId,
       }).actual = { state: membership.state, level: membership.accessLevel };
     }
-    for (const exception of exceptions) {
+    for (const exception of full ? exceptions : []) {
       if (exception.provider !== key) {
         continue;
       }
@@ -273,11 +286,16 @@ export async function getMemberAccess(
         target.exception = { kind: exception.kind, reason: exception.reason };
       }
     }
+    const visibleTargets = [...targets.values()].filter(
+      (item) =>
+        delegatedToLeader === null ||
+        delegatedToLeader.has(targetKey(item.target)),
+    );
     return {
       key,
       label,
       account:
-        account === null
+        account === null || !full
           ? null
           : {
               id: account.id,
@@ -286,14 +304,51 @@ export async function getMemberAccess(
               avatarUrl: account.avatarUrl,
               linkSource: account.linkSource,
             },
-      targets: [...targets.values()].toSorted((a, b) =>
+      targets: visibleTargets.toSorted((a, b) =>
         a.label.localeCompare(b.label, "pl"),
       ),
-      discrepancies: discrepancies.filter(
-        (discrepancy) => discrepancy.provider === key,
-      ),
+      discrepancies: discrepancies
+        .filter(
+          (discrepancy) =>
+            discrepancy.provider === key &&
+            (delegatedToLeader === null ||
+              (discrepancy.target !== null &&
+                delegatedToLeader.has(targetKey(discrepancy.target)))),
+        )
+        .map((discrepancy) =>
+          full ? discrepancy : { ...discrepancy, account: null },
+        ),
     };
   });
+  return full ? result : result.filter(({ targets }) => targets.length > 0);
+}
+
+/** Keys of the targets delegated to a project the actor manages. */
+async function leaderDelegatedTargets(
+  permissions: MemberPermissions,
+): Promise<Set<string>> {
+  const [rules, teamProjects] = await Promise.all([
+    loadAccessRules(db),
+    loadTeamProjects(db),
+  ]);
+  const keys = new Set<string>();
+  for (const provider of listIntegrationProviders()) {
+    const impl = getAccessProvider(provider.key);
+    const snapshot = await loadProviderSnapshot(db, provider.key);
+    const delegations = computeDelegations({
+      rules: rules.filter((rule) => rule.provider === provider.key),
+      targets: snapshot.targets,
+      teamProjects,
+      hasElevatedPermissions: (target) =>
+        impl?.targetHasElevatedPermissions?.(target) ?? false,
+    });
+    for (const [key, projectId] of delegations) {
+      if (canManageProject(permissions, projectId)) {
+        keys.add(key);
+      }
+    }
+  }
+  return keys;
 }
 
 export interface SubjectOption {
@@ -364,9 +419,13 @@ export interface AccessTargetRow {
 
 /** Rules of one platform, optionally only those about one subject. */
 export async function listAccessRules(
+  permissions: MemberPermissions,
   provider: AccessProviderKey | null,
   subject?: { type: AccessSubjectType; id: string },
 ): Promise<AccessRuleRow[]> {
+  if (!can(permissions, "integrations", "read")) {
+    return [];
+  }
   const [rules, labels] = await Promise.all([
     db
       .select()
@@ -489,8 +548,12 @@ export interface AccessExceptionRow {
 }
 
 export async function listAccessExceptions(
+  permissions: MemberPermissions,
   provider: AccessProviderKey,
 ): Promise<AccessExceptionRow[]> {
+  if (!can(permissions, "integrations", "read")) {
+    return [];
+  }
   const [rows, labels] = await Promise.all([
     db.query.accessException.findMany({
       where: eq(accessException.provider, provider),
@@ -531,12 +594,18 @@ export interface AccessEventRow {
 }
 
 /** One page of the audit log, newest first. */
-export async function listAccessEvents(filters: {
-  provider?: AccessProviderKey;
-  memberId?: string;
-  page: number;
-  pageSize: number;
-}): Promise<{ rows: AccessEventRow[]; total: number }> {
+export async function listAccessEvents(
+  permissions: MemberPermissions,
+  filters: {
+    provider?: AccessProviderKey;
+    memberId?: string;
+    page: number;
+    pageSize: number;
+  },
+): Promise<{ rows: AccessEventRow[]; total: number }> {
+  if (!can(permissions, "integrations", "read")) {
+    return { rows: [], total: 0 };
+  }
   const where = and(
     filters.provider === undefined
       ? undefined
@@ -616,9 +685,13 @@ export interface OpenOperationRow {
 
 /** Operations waiting for a retry or failed for good. */
 export async function listOpenOperations(
+  permissions: MemberPermissions,
   provider: AccessProviderKey,
   memberId?: string,
 ): Promise<OpenOperationRow[]> {
+  if (!can(permissions, "integrations", "read")) {
+    return [];
+  }
   const [rows, labels] = await Promise.all([
     db.query.accessOperation.findMany({
       where: and(
@@ -668,10 +741,11 @@ export interface TargetDelegationRow {
 
 /** For each target with rules: whether (and to which project) it is delegated, or why not. */
 export async function listTargetDelegations(
+  permissions: MemberPermissions,
   providerKey: AccessProviderKey,
 ): Promise<TargetDelegationRow[]> {
   const provider = getAccessProvider(providerKey);
-  if (provider === null) {
+  if (provider === null || !can(permissions, "integrations", "read")) {
     return [];
   }
   const [rules, snapshot, teamProjects, labels, projects] = await Promise.all([

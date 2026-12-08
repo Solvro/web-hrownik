@@ -30,7 +30,7 @@ export async function SubjectAccessCard({
   const sections = await Promise.all(
     providers.map(async (provider) => ({
       provider,
-      rules: await listAccessRules(provider.key, subject),
+      rules: await listAccessRules(permissions, provider.key, subject),
       targets: await listAccessTargets(provider.key),
     })),
   );

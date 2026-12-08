@@ -117,6 +117,7 @@ export default async function MemberProfilePage({
     permissions === null ? [] : await getMemberAccess(id, permissions);
   const canActOnAccess =
     permissions !== null &&
+    memberAccess.length > 0 &&
     (can(permissions, "integrations", "write") ||
       permissions.leadProjectIds.length > 0);
 
