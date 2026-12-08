@@ -61,7 +61,6 @@ import type {
   MemberFormValues,
   MemberImportCommitInput,
 } from "@/lib/schemas/members";
-import { revokeTeamAccess } from "@/lib/team-sync";
 import { emptyToNull } from "@/lib/utils";
 
 async function requireMembersWrite(deniedMessage: string) {
@@ -310,10 +309,6 @@ export async function deleteMember(
     approved: accessApprovalsSchema.parse(approved),
     origin: "member.delete",
   });
-  // Legacy team sync, only once the deletion is committed.
-  for (const membership of activeMemberships) {
-    await revokeTeamAccess(membership.team, memberRow);
-  }
   revalidatePath("/members");
   return redirectUnlessResultsMatter("/members", executions);
 }

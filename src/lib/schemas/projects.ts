@@ -35,19 +35,8 @@ export const projectFormSchema = z.object({
 
 export type ProjectFormValues = z.infer<typeof projectFormSchema>;
 
-const emptyToNull = (value: string) => (value === "" ? null : value);
-
 export const teamFormSchema = z.object({
   name: z.string().trim().min(1, "Podaj nazwę zespołu").max(160),
-  githubTeamSlug: z
-    .string()
-    .trim()
-    .max(100)
-    .regex(
-      /^$|^[a-z0-9_][a-z0-9_-]*$/,
-      "Tylko małe litery, cyfry, myślniki i podkreślenia, np. frontend-team",
-    )
-    .transform(emptyToNull),
 });
 
 export type TeamFormInput = z.input<typeof teamFormSchema>;

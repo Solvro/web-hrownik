@@ -7,11 +7,7 @@ import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import * as z from "zod";
 
-import {
-  acceptTeamMappingProposal,
-  createGithubTeam,
-  createMissingProjectTeams,
-} from "@/actions/github";
+import { createGithubTeam, createMissingProjectTeams } from "@/actions/github";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -31,10 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type {
-  MappingProposal,
-  ProjectTeamSetup,
-} from "@/lib/access/github-teams-view";
+import type { ProjectTeamSetup } from "@/lib/access/github-teams-view";
 import { showActionError } from "@/lib/show-action-error";
 
 const NO_PARENT = "none";
@@ -232,51 +225,5 @@ export function MissingProjectTeams({
         </DialogContent>
       </Dialog>
     </>
-  );
-}
-
-/** Mappings proposed from legacy team slugs, to review one by one. */
-export function MappingProposals({
-  proposals,
-}: {
-  proposals: MappingProposal[];
-}) {
-  const router = useRouter();
-  if (proposals.length === 0) {
-    return <p className="text-muted-foreground text-sm">Brak propozycji.</p>;
-  }
-
-  async function accept(proposal: MappingProposal) {
-    try {
-      await acceptTeamMappingProposal(proposal);
-      toast.success("Mapowanie dodane");
-      router.refresh();
-    } catch (error) {
-      showActionError(error);
-    }
-  }
-
-  return (
-    <ul className="divide-y rounded-md border text-sm">
-      {proposals.map((proposal) => (
-        <li
-          key={`${proposal.subjectType}-${proposal.subjectId}-${proposal.githubTeamId}`}
-          className="flex items-center justify-between gap-2 p-2"
-        >
-          <span>
-            {proposal.subjectLabel} →{" "}
-            <strong>{proposal.githubTeamLabel}</strong>
-          </span>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => void accept(proposal)}
-          >
-            Dodaj mapowanie
-          </Button>
-        </li>
-      ))}
-    </ul>
   );
 }

@@ -455,30 +455,3 @@ export async function createMissingProjectTeams(projectId: string) {
   }
   revalidatePath("/settings/github/teams");
 }
-
-/** Accepts a mapping proposed from a legacy team slug as an access rule. */
-export async function acceptTeamMappingProposal(input: {
-  subjectType: "team" | "role_definition";
-  subjectId: string;
-  githubTeamId: string;
-  githubTeamLabel: string;
-}) {
-  const permissions = await requireIntegrationsWrite();
-  await db.transaction(async (tx) => {
-    await insertAccessRule(
-      tx,
-      {
-        provider: "github",
-        subjectType: input.subjectType,
-        subjectId: accessIdSchema.parse(input.subjectId),
-        statuses: null,
-        targetKind: "github_team",
-        targetId: accessIdSchema.parse(input.githubTeamId),
-        targetLabel: input.githubTeamLabel,
-        accessLevel: "member",
-      },
-      permissions.memberId,
-    );
-  });
-  revalidatePath("/settings/github/teams");
-}

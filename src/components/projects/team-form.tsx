@@ -7,7 +7,6 @@ import { Controller, useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import {
   Field,
-  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -20,7 +19,6 @@ import { showActionError } from "@/lib/show-action-error";
 
 const emptyValues: TeamFormInput = {
   name: "",
-  githubTeamSlug: "",
 };
 
 export function TeamForm({
@@ -45,18 +43,8 @@ export function TeamForm({
 
   async function handleSubmit(values: TeamFormValues) {
     try {
-      await onSubmit({
-        name: values.name,
-        githubTeamSlug: values.githubTeamSlug ?? "",
-      });
-      form.reset(
-        resetOnSuccess
-          ? emptyValues
-          : {
-              name: values.name,
-              githubTeamSlug: values.githubTeamSlug ?? "",
-            },
-      );
+      await onSubmit({ name: values.name });
+      form.reset(resetOnSuccess ? emptyValues : { name: values.name });
     } catch (error) {
       showActionError(error);
     }
@@ -84,32 +72,6 @@ export function TeamForm({
                   placeholder="np. frontend"
                   aria-invalid={fieldState.invalid}
                 />
-                {fieldState.invalid ? (
-                  <FieldError errors={[fieldState.error]} />
-                ) : null}
-              </Field>
-            )}
-          />
-          <Controller
-            name="githubTeamSlug"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor={`${idPrefix}-${field.name}`}>
-                  Identyfikator zespołu na GitHubie (opcjonalnie)
-                </FieldLabel>
-                <Input
-                  {...field}
-                  id={`${idPrefix}-${field.name}`}
-                  placeholder="np. frontend-team"
-                  aria-invalid={fieldState.invalid}
-                />
-                <FieldDescription>
-                  Końcówka adresu zespołu:
-                  github.com/orgs/…/teams/&lt;identyfikator&gt;. Nowi członkowie
-                  zespołu zostaną automatycznie dodani do tego zespołu na
-                  GitHubie. Obecnych członków trzeba dodać ręcznie.
-                </FieldDescription>
                 {fieldState.invalid ? (
                   <FieldError errors={[fieldState.error]} />
                 ) : null}

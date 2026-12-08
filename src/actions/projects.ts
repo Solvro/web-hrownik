@@ -45,7 +45,6 @@ import { teamRepositoryPermissionSchema } from "@/lib/schemas/github";
 import type { TeamRepositoryPermission } from "@/lib/schemas/github";
 import { projectFormSchema, teamFormSchema } from "@/lib/schemas/projects";
 import type { ProjectFormValues, TeamFormInput } from "@/lib/schemas/projects";
-import { grantTeamAccess, revokeTeamAccess } from "@/lib/team-sync";
 
 const assignProjectMemberToTeamSchema = z.object({
   projectId: z.string().trim().min(1),
@@ -338,7 +337,6 @@ export async function addTeamMember(
     approved: accessApprovalsSchema.parse(approved),
     origin: "team.member.add",
   });
-  await grantTeamAccess(teamRow, memberRow);
   revalidatePath(`/projects/${teamRow.projectId}`);
   return { executions };
 }
@@ -387,7 +385,6 @@ export async function assignProjectMemberToTeam(
       origin: "team.member.add",
     },
   );
-  await grantTeamAccess(teamRow, memberRow);
 
   revalidatePath(`/projects/${values.projectId}`);
   revalidatePath(`/projects/${values.projectId}/activity`);
@@ -449,13 +446,6 @@ export async function updateTeamMemberDetails(
     origin: "team.member.update",
   });
 
-  if (membership.leftAt === null && leftAt !== null) {
-    await revokeTeamAccess(membership.team, membership.member);
-  }
-  if (membership.leftAt !== null && leftAt === null) {
-    await grantTeamAccess(membership.team, membership.member);
-  }
-
   revalidatePath(`/projects/${membership.team.projectId}`);
   return { executions };
 }
@@ -497,7 +487,6 @@ export async function removeTeamMember(
     approved: accessApprovalsSchema.parse(approved),
     origin: "team.member.remove",
   });
-  await revokeTeamAccess(membership.team, membership.member);
   revalidatePath(`/projects/${membership.team.projectId}`);
   return { executions };
 }
@@ -712,12 +701,6 @@ export async function deleteProject(
     approved: accessApprovalsSchema.parse(approved),
     origin: "project.delete",
   });
-  // Legacy team sync, only once the deletion is committed.
-  for (const teamRow of teams) {
-    for (const membership of teamRow.members) {
-      await revokeTeamAccess(teamRow, membership.member);
-    }
-  }
 
   revalidatePath("/projects");
   return redirectUnlessResultsMatter("/projects", executions);

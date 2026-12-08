@@ -1,13 +1,11 @@
 import { IntegrationRulesSection } from "@/components/access/settings/integration-sections";
 import {
   CreateTeamDialog,
-  MappingProposals,
   MissingProjectTeams,
 } from "@/components/github/github-team-tools";
 import { GithubTeamsTree } from "@/components/github/github-teams-tree";
 import {
   loadGithubTeamTree,
-  loadMappingProposals,
   loadProjectTeamSetups,
 } from "@/lib/access/github-teams-view";
 import type { GithubTeamNode } from "@/lib/access/github-teams-view";
@@ -33,9 +31,8 @@ export default async function GithubTeamsPage() {
     );
   }
   const canEdit = can(permissions, "integrations", "write");
-  const [roots, proposals, setups] = await Promise.all([
+  const [roots, setups] = await Promise.all([
     loadGithubTeamTree(),
-    loadMappingProposals(),
     loadProjectTeamSetups(),
   ]);
   return (
@@ -53,14 +50,6 @@ export default async function GithubTeamsPage() {
           <section className="space-y-3">
             <h2 className="text-lg font-medium">Zespoły projektów</h2>
             <MissingProjectTeams setups={setups} />
-          </section>
-          <section className="space-y-3">
-            <h2 className="text-lg font-medium">Proponowane mapowania</h2>
-            <p className="text-muted-foreground text-sm">
-              Na podstawie dotychczasowych nazw zespołów GitHub zapisanych w
-              zespołach i rolach.
-            </p>
-            <MappingProposals proposals={proposals} />
           </section>
         </>
       ) : null}

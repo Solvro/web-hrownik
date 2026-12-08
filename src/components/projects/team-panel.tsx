@@ -65,7 +65,6 @@ function toDateInput(date: Date | null): string {
 export function TeamPanel({
   teamId,
   teamName,
-  githubTeamSlug,
   members,
   availableMembers,
   repositories,
@@ -79,7 +78,6 @@ export function TeamPanel({
 }: {
   teamId: string;
   teamName: string;
-  githubTeamSlug: string | null;
   members: TeamMemberRow[];
   availableMembers: AvailableMember[];
   repositories: { id: string; name: string }[];
@@ -247,10 +245,7 @@ export function TeamPanel({
       {canManage ? (
         <div className="space-y-2">
           <TeamForm
-            defaultValues={{
-              name: teamName,
-              githubTeamSlug: githubTeamSlug ?? "",
-            }}
+            defaultValues={{ name: teamName }}
             submitLabel="Zapisz zespół"
             onSubmit={async (values) => updateTeam(teamId, values)}
           />

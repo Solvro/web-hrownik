@@ -99,46 +99,6 @@ async function resolveOrgOctokit(config: GithubConfig): Promise<Octokit> {
   return octokit;
 }
 
-export async function addMemberToTeam(
-  teamSlug: string,
-  githubUsername: string,
-): Promise<void> {
-  const config = getGithubConfig();
-  if (config === null) {
-    console.warn(
-      `GitHub integration not configured, skipping team add for ${githubUsername}`,
-    );
-    return;
-  }
-
-  const octokit = await getOrgOctokit(config);
-  await octokit.rest.teams.addOrUpdateMembershipForUserInOrg({
-    org: config.org,
-    team_slug: teamSlug,
-    username: githubUsername,
-  });
-}
-
-export async function removeMemberFromTeam(
-  teamSlug: string,
-  githubUsername: string,
-): Promise<void> {
-  const config = getGithubConfig();
-  if (config === null) {
-    console.warn(
-      `GitHub integration not configured, skipping team removal for ${githubUsername}`,
-    );
-    return;
-  }
-
-  const octokit = await getOrgOctokit(config);
-  await octokit.rest.teams.removeMembershipForUserInOrg({
-    org: config.org,
-    team_slug: teamSlug,
-    username: githubUsername,
-  });
-}
-
 export interface OrgRepo {
   id: number;
   fullName: string;
