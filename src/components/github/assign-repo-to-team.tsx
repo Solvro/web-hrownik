@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 
-import { assignRepoToTeam } from "@/actions/projects";
+import { assignRepoToTeam, previewAssignRepoToTeam } from "@/actions/projects";
+import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -34,6 +35,7 @@ export function AssignRepoToTeam({
   const [permission, setPermission] =
     useState<TeamRepositoryPermission>("push");
   const [pending, setPending] = useState(false);
+  const confirmAccess = useAccessConfirmedSubmit();
   const [assigned, setAssigned] = useState(false);
 
   async function handleAssign() {
@@ -42,8 +44,15 @@ export function AssignRepoToTeam({
     }
     setPending(true);
     try {
-      await assignRepoToTeam(repoId, selectedTeamId, permission);
-      setAssigned(true);
+      const saved = await confirmAccess.run({
+        preview: async () =>
+          previewAssignRepoToTeam(repoId, selectedTeamId, permission),
+        commit: async (approved) =>
+          assignRepoToTeam(repoId, selectedTeamId, permission, approved),
+      });
+      if (saved !== null) {
+        setAssigned(true);
+      }
     } catch (error_) {
       showActionError(error_);
     } finally {
@@ -57,6 +66,7 @@ export function AssignRepoToTeam({
 
   return (
     <div className="flex items-center gap-2">
+      {confirmAccess.dialog}
       <Select value={selectedTeamId} onValueChange={setSelectedTeamId}>
         <SelectTrigger className="h-8 w-44">
           <SelectValue placeholder="Wybierz zespół" />

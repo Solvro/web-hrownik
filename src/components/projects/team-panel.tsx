@@ -10,6 +10,7 @@ import {
   previewDeleteTeam,
   previewRemoveTeamMember,
   previewUpdateTeamMemberDetails,
+  previewUpdateTeamRepositories,
   removeTeamMember,
   updateTeam,
   updateTeamMemberDetails,
@@ -184,7 +185,15 @@ export function TeamPanel({
   async function handleRepositoryChange(nextRepositoryIds: string[]) {
     setPending(true);
     try {
-      await updateTeamRepositories(teamId, nextRepositoryIds);
+      const saved = await runConfirmed({
+        preview: async () =>
+          previewUpdateTeamRepositories(teamId, nextRepositoryIds),
+        commit: async (approved) =>
+          updateTeamRepositories(teamId, nextRepositoryIds, approved),
+      });
+      if (saved === null) {
+        router.refresh();
+      }
     } catch (error_) {
       showActionError(error_);
     } finally {

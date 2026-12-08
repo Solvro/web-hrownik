@@ -35,6 +35,7 @@ import {
   collectRepoSnapshot,
   isRepoPermissionStillNeeded,
   listRepoDiscrepancies,
+  listRepoMismatchOperations,
   persistTeamRepos,
 } from "./github-repos";
 import type { TeamRepoRow } from "./github-repos";
@@ -719,6 +720,7 @@ export const githubAccessProvider: AccessProvider = {
     ...(await listGithubIdentityDiscrepancies(context)),
     ...(await listRepoDiscrepancies(context)),
   ],
+  listTargetOperations: listRepoMismatchOperations,
   isOperationStillNeeded: async (operation) =>
     isRepoPermissionStillNeeded(operation),
 };

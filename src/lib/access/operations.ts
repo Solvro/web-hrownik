@@ -17,7 +17,12 @@ import { executeBatch } from "./executor";
 import { computeExpectedAccessForMembers } from "./expected";
 import { loadMemberFacts } from "./facts";
 import { STALE_PREVIEW_MESSAGE } from "./messages";
-import { fingerprintPlan, isExecutable, planOperations } from "./plan";
+import {
+  fingerprintPlan,
+  isExecutable,
+  planOperations,
+  requirementFor,
+} from "./plan";
 import { getAccessProvider, listAccessProviders } from "./providers/registry";
 import type { AccessProvider } from "./providers/types";
 import { retryOnSerializationFailure } from "./retry";
@@ -153,6 +158,17 @@ export async function withRollback<T>(
   return outcome.value as T;
 }
 
+/** Identity of a target operation, to tell new ones from already pending. */
+function operationKey(operation: PlannedOperation): string {
+  return JSON.stringify([
+    operation.kind,
+    targetKey(operation.target),
+    operation.grantee === null ? null : targetKey(operation.grantee),
+    operation.level,
+    operation.previousLevel,
+  ]);
+}
+
 async function planChange<T>(
   tx: Transaction,
   mutate: AccessMutation<T>,
@@ -168,6 +184,17 @@ async function planChange<T>(
     snapshotsBefore.set(
       provider.key,
       await loadProviderSnapshot(tx, provider.key),
+    );
+  }
+
+  const targetOperationsBefore = new Map<AccessProviderKey, Set<string>>();
+  for (const provider of providers) {
+    const targets = snapshotsBefore.get(provider.key)?.targets ?? [];
+    const operations =
+      (await provider.listTargetOperations?.(tx, targets)) ?? [];
+    targetOperationsBefore.set(
+      provider.key,
+      new Set(operations.map((operation) => operationKey(operation))),
     );
   }
 
@@ -199,16 +226,28 @@ async function planChange<T>(
       teamProjects,
       now,
     );
+    const knownBefore = targetOperationsBefore.get(provider.key);
+    const targetOperations = (
+      (await provider.listTargetOperations?.(tx, snapshot.targets)) ?? []
+    )
+      .filter((operation) => knownBefore?.has(operationKey(operation)) !== true)
+      .map((operation) => ({
+        ...operation,
+        requires: requirementFor(context, operation),
+      }));
     plans.push({
       provider,
-      operations: planOperations({
-        ...context,
-        scope: "delta",
-        memberIds,
-        before,
-        after,
-        accountsBefore: snapshotsBefore.get(provider.key)?.accounts,
-      }),
+      operations: [
+        ...planOperations({
+          ...context,
+          scope: "delta",
+          memberIds,
+          before,
+          after,
+          accountsBefore: snapshotsBefore.get(provider.key)?.accounts,
+        }),
+        ...targetOperations,
+      ],
     });
   }
 

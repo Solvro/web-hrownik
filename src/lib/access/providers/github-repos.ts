@@ -17,7 +17,12 @@ import {
 import type { RepoPermission } from "@/lib/integrations/github-org";
 
 import { ACCESS_LEVELS, targetKey } from "../catalog";
-import type { Discrepancy, PlannedOperation, TargetRef } from "../types";
+import type {
+  Discrepancy,
+  PlannedOperation,
+  TargetRef,
+  TargetState,
+} from "../types";
 import { userAccount } from "./github-scan";
 import type {
   ProviderDiscrepancyContext,
@@ -298,17 +303,16 @@ function permissionOperation(
   };
 }
 
-/** Provider-specific discrepancies of repositories, from the stored snapshot. */
-export async function listRepoDiscrepancies(
-  context: ProviderDiscrepancyContext,
+/** Repository permission mismatches of the stored snapshot, as discrepancies. */
+async function listRepoMismatchDiscrepancies(
+  executor: DatabaseExecutor,
+  targets: readonly TargetState[],
 ): Promise<Discrepancy[]> {
   const [expected, snapshot] = await Promise.all([
-    loadExpectedRepoPermissions(),
-    db.select().from(githubTeamRepoPermission),
+    loadExpectedRepoPermissions(executor),
+    executor.select().from(githubTeamRepoPermission),
   ]);
-  const teams = context.targets.filter(
-    ({ target }) => target.kind === "github_team",
-  );
+  const teams = targets.filter(({ target }) => target.kind === "github_team");
   const parents = new Map(
     teams.map((state) => [state.target.id, state.parentExternalId]),
   );
@@ -320,7 +324,7 @@ export async function listRepoDiscrepancies(
   const labels = new Map(teams.map((state) => [state.target.id, state.label]));
   // Set by the scan that could read repository permissions; without it an
   // empty snapshot would make every assigned repository look unshared.
-  const snapshotKnown = context.targets.some(
+  const snapshotKnown = targets.some(
     ({ target, metadata }) =>
       target.kind === "github_org" && metadata.repoPermissions === true,
   );
@@ -365,6 +369,29 @@ export async function listRepoDiscrepancies(
     }
   }
 
+  return discrepancies;
+}
+
+/**
+ * Operations fixing repository permissions of the stored snapshot, for
+ * previewing a mutation (computed inside its transaction).
+ */
+export async function listRepoMismatchOperations(
+  executor: DatabaseExecutor,
+  targets: readonly TargetState[],
+): Promise<PlannedOperation[]> {
+  const discrepancies = await listRepoMismatchDiscrepancies(executor, targets);
+  return discrepancies.flatMap(({ operations }) => operations);
+}
+
+/** Provider-specific discrepancies of repositories, from the stored snapshot. */
+export async function listRepoDiscrepancies(
+  context: ProviderDiscrepancyContext,
+): Promise<Discrepancy[]> {
+  const discrepancies = await listRepoMismatchDiscrepancies(
+    db,
+    context.targets,
+  );
   const accountsById = new Map(context.accounts.map((a) => [a.id, a]));
   for (const fact of context.memberships) {
     const account = accountsById.get(fact.accountId);

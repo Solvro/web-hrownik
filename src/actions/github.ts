@@ -75,7 +75,7 @@ export async function linkRepoToProject(
   revalidatePath(`/settings/github/repositories`);
 }
 
-export async function linkRepoToProjectAndTeam(
+async function prepareLinkRepoToProjectAndTeam(
   githubRepoFullName: string,
   projectId: string,
   teamId: string,
@@ -109,7 +109,7 @@ export async function linkRepoToProjectAndTeam(
   const [orgRepo] = await requireOrgRepos([githubRepoFullName]);
   const githubRepoId = String(orgRepo.id);
 
-  await db.transaction(async (tx) => {
+  const mutate = async (tx: Transaction) => {
     const [created] = await tx
       .insert(projectRepository)
       .values({
@@ -123,11 +123,46 @@ export async function linkRepoToProjectAndTeam(
       teamId,
       projectRepositoryId: created.id,
     });
+  };
+  return { permissions, mutate };
+}
+
+/** GitHub repository permissions linking the repository to a team would set. */
+export async function previewLinkRepoToProjectAndTeam(
+  githubRepoFullName: string,
+  projectId: string,
+  teamId: string,
+): Promise<AccessPreview> {
+  const { permissions, mutate } = await prepareLinkRepoToProjectAndTeam(
+    githubRepoFullName,
+    projectId,
+    teamId,
+  );
+  return previewAccessChanges(mutate, { memberIds: [], permissions });
+}
+
+export async function linkRepoToProjectAndTeam(
+  githubRepoFullName: string,
+  projectId: string,
+  teamId: string,
+  approved: AccessApprovals = {},
+) {
+  const { permissions, mutate } = await prepareLinkRepoToProjectAndTeam(
+    githubRepoFullName,
+    projectId,
+    teamId,
+  );
+  const { executions } = await commitWithAccessChanges(mutate, {
+    memberIds: [],
+    permissions,
+    approved: accessApprovalsSchema.parse(approved),
+    origin: "repository.link",
   });
 
   revalidatePath("/settings/github");
   revalidatePath(`/settings/github/repositories`);
   revalidatePath(`/settings/github/project-repos`);
+  return { executions };
 }
 
 async function requireIntegrationsWrite() {
