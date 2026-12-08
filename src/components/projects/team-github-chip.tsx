@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { toast } from "sonner";
 
 import {
   createAccessRule,
@@ -101,7 +102,7 @@ export function TeamGithubChipControl({
   async function map(target: { externalId: string; label: string }) {
     const input = ruleFor(teamId, target);
     const { ruleId } = chip;
-    await (ruleId === null
+    return await (ruleId === null
       ? confirmAccess.run({
           preview: async () => previewCreateAccessRule(input),
           commit: async (approved) => createAccessRule(input, approved),
@@ -117,7 +118,10 @@ export function TeamGithubChipControl({
   async function createAndMap() {
     const created = await createConventionTeam(teamId);
     setConfirmingCreate(false);
-    await map({ externalId: created.id, label: created.label });
+    const mapped = await map({ externalId: created.id, label: created.label });
+    if (mapped === null) {
+      toast.warning("Zespół utworzony, ale nie przypisany");
+    }
   }
 
   async function unlink() {

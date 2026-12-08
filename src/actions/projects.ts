@@ -571,6 +571,15 @@ async function prepareAssignRepoToTeam(
     throw new Error("Nie znaleziono repozytorium.");
   }
   const permissions = await assertCanManageProject(repo.projectId);
+  const teamRow = await db.query.team.findFirst({ where: eq(team.id, teamId) });
+  if (teamRow === undefined) {
+    throw new Error("Nie znaleziono zespołu.");
+  }
+  if (teamRow.projectId !== repo.projectId) {
+    throw new Error(
+      "Zespół i repozytorium muszą należeć do tego samego projektu.",
+    );
+  }
   const mutate = async (tx: Transaction) => {
     await tx
       .insert(teamRepository)
@@ -579,7 +588,10 @@ async function prepareAssignRepoToTeam(
         projectRepositoryId,
         permission: parsedPermission,
       })
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: [teamRepository.teamId, teamRepository.projectRepositoryId],
+        set: { permission: parsedPermission },
+      });
   };
   return { repo, permissions, mutate };
 }

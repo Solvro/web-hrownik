@@ -5,8 +5,10 @@ import { useCallback, useRef, useState } from "react";
 
 import {
   addTeamMember,
+  assignRepoToTeam,
   deleteTeam,
   previewAddTeamMember,
+  previewAssignRepoToTeam,
   previewDeleteTeam,
   previewRemoveTeamMember,
   previewUpdateTeamMemberDetails,
@@ -42,6 +44,11 @@ import {
 } from "@/components/ui/select";
 import type { TeamGithubChip } from "@/lib/access/github-teams-view";
 import type { AccessTargetRow } from "@/lib/access/views";
+import {
+  teamRepositoryPermissionLabels,
+  teamRepositoryPermissionOptions,
+} from "@/lib/schemas/github";
+import type { TeamRepositoryPermission } from "@/lib/schemas/github";
 import { showActionError } from "@/lib/show-action-error";
 
 interface TeamMemberRow {
@@ -73,6 +80,7 @@ export function TeamPanel({
   availableMembers,
   repositories,
   selectedRepositoryIds,
+  repositoryPermissions = {},
   canManage,
   hasAccessProviders = true,
   githubChip,
@@ -89,6 +97,7 @@ export function TeamPanel({
   availableMembers: AvailableMember[];
   repositories: { id: string; name: string }[];
   selectedRepositoryIds: string[];
+  repositoryPermissions?: Record<string, TeamRepositoryPermission>;
   canManage: boolean;
   hasAccessProviders?: boolean;
   githubChip?: TeamGithubChip;
@@ -199,6 +208,28 @@ export function TeamPanel({
           previewUpdateTeamRepositories(teamId, nextRepositoryIds),
         commit: async (approved) =>
           updateTeamRepositories(teamId, nextRepositoryIds, approved),
+      });
+      if (saved === null) {
+        router.refresh();
+      }
+    } catch (error_) {
+      showActionError(error_);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function handlePermissionChange(
+    projectRepositoryId: string,
+    permission: TeamRepositoryPermission,
+  ) {
+    setPending(true);
+    try {
+      const saved = await runConfirmed({
+        preview: async () =>
+          previewAssignRepoToTeam(projectRepositoryId, teamId, permission),
+        commit: async (approved) =>
+          assignRepoToTeam(projectRepositoryId, teamId, permission, approved),
       });
       if (saved === null) {
         router.refresh();
@@ -416,7 +447,45 @@ export function TeamPanel({
             onChange={(value) => void handleRepositoryChange(value)}
             placeholder="Wybierz repozytoria"
           />
-        ) : selectedRepositoryIds.length === 0 ? (
+        ) : null}
+        {canManage && selectedRepositoryIds.length > 0 ? (
+          <ul className="space-y-1">
+            {repositories
+              .filter((repo) => selectedRepositoryIds.includes(repo.id))
+              .map((repo) => (
+                <li
+                  key={repo.id}
+                  className="flex items-center justify-between gap-2 text-sm"
+                >
+                  <span className="truncate">{repo.name}</span>
+                  <Select
+                    value={repositoryPermissions[repo.id] ?? "push"}
+                    disabled={pending}
+                    onValueChange={(value) => {
+                      void handlePermissionChange(
+                        repo.id,
+                        value as TeamRepositoryPermission,
+                      );
+                    }}
+                  >
+                    <SelectTrigger
+                      className="h-7 w-44"
+                      aria-label={`Uprawnienie do ${repo.name}`}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {teamRepositoryPermissionOptions.map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {teamRepositoryPermissionLabels[option]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </li>
+              ))}
+          </ul>
+        ) : canManage ? null : selectedRepositoryIds.length === 0 ? (
           <p className="text-muted-foreground text-sm">
             Brak przypisanych repozytoriów
           </p>

@@ -256,6 +256,12 @@ export default async function EditProjectPage({
                   selectedRepositoryIds={teamRow.repositories.map(
                     (repo) => repo.projectRepositoryId,
                   )}
+                  repositoryPermissions={Object.fromEntries(
+                    teamRow.repositories.map((repo) => [
+                      repo.projectRepositoryId,
+                      repo.permission,
+                    ]),
+                  )}
                   availableMembers={availableMembersTyped}
                   projectStartedAt={projectStartDate ?? undefined}
                   projectEndedAt={

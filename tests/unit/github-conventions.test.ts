@@ -14,17 +14,12 @@ describe("project team conventions", () => {
     ]);
 
     expect(
-      plan.map(({ kind, name, parentName, repoPermission }) => [
-        kind,
-        name,
-        parentName,
-        repoPermission,
-      ]),
+      plan.map(({ kind, name, parentName }) => [kind, name, parentName]),
     ).toEqual([
-      ["project", "topwr", null, null],
-      ["team", "topwr-front-end", "topwr", "push"],
-      ["team", "topwr-zolty-ui-ux", "topwr", "push"],
-      ["leads", "topwr-leads", "topwr", "maintain"],
+      ["project", "topwr", null],
+      ["team", "topwr-front-end", "topwr"],
+      ["team", "topwr-zolty-ui-ux", "topwr"],
+      ["leads", "topwr-leads", "topwr"],
     ]);
   });
 

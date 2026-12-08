@@ -1,9 +1,9 @@
 /**
  * GitHub team naming for projects. A project gets a parent team `<slug>`
  * (mentions and grouping, no repository permissions), one sub-team
- * `<slug>-<team>` per HRownik team (default `push`) and `<slug>-leads` for
- * the leaders (default `maintain`). Sub-teams inherit the parent's access;
- * `admin` is never granted.
+ * `<slug>-<team>` per HRownik team and `<slug>-leads` for the leaders.
+ * Repository permissions are set per team assignment (`team_repository`),
+ * never by naming convention; `admin` is never granted.
  */
 
 export type ProjectTeamKind = "project" | "team" | "leads";
@@ -14,8 +14,6 @@ export interface ProjectTeamPlan {
   name: string;
   /** Name of the parent team in this plan, null for the project team. */
   parentName: string | null;
-  /** Default permission on the project's repositories; null grants none. */
-  repoPermission: "push" | "maintain" | null;
   /** The HRownik team a sub-team mirrors. */
   teamId: string | null;
 }
@@ -42,21 +40,18 @@ export function planProjectTeams(
       kind: "project",
       name: parent,
       parentName: null,
-      repoPermission: null,
       teamId: null,
     },
     ...teams.map((team): ProjectTeamPlan => ({
       kind: "team",
       name: `${parent}-${toTeamSlug(team.name)}`,
       parentName: parent,
-      repoPermission: "push",
       teamId: team.id,
     })),
     {
       kind: "leads",
       name: `${parent}-leads`,
       parentName: parent,
-      repoPermission: "maintain",
       teamId: null,
     },
   ];

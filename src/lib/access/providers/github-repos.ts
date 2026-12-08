@@ -3,7 +3,11 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import type { DatabaseExecutor, Transaction } from "@/db";
 import { db } from "@/db";
-import { accessRule, externalMembership } from "@/db/schema/access";
+import {
+  accessRule,
+  accessTarget,
+  externalMembership,
+} from "@/db/schema/access";
 import {
   githubTeamRepoPermission,
   projectRepository,
@@ -206,7 +210,12 @@ export interface ExpectedRepoPermission {
   permission: string;
 }
 
-export interface RepoMismatch extends ExpectedRepoPermission {
+export interface RepoMismatch extends Omit<
+  ExpectedRepoPermission,
+  "permission"
+> {
+  /** null = the team should no longer have the repository. */
+  permission: string | null;
   actual: string | null;
   /** What the team's own assignment says (differs from `actual` when inherited). */
   own: string | null;
@@ -244,6 +253,39 @@ export function findRepoMismatches(input: {
 }
 
 /**
+ * Explicit assignments of mapped teams on project repositories that HRownik
+ * no longer expects. Inheritance needs no handling: only a team's own rows
+ * are in the snapshot. Exceptions are account-scoped, so none apply here.
+ */
+export function findStaleAssignments(input: {
+  expected: readonly ExpectedRepoPermission[];
+  actual: readonly TeamRepoRow[];
+  mappedTeams: ReadonlySet<string>;
+  repoNames: ReadonlyMap<string, string>;
+}): RepoMismatch[] {
+  const wanted = new Set(
+    input.expected.map(({ teamId, repoId }) => `${teamId}|${repoId}`),
+  );
+  return input.actual.flatMap((row) => {
+    const repoName = input.repoNames.get(row.repoId);
+    return repoName === undefined ||
+      !input.mappedTeams.has(row.teamId) ||
+      wanted.has(`${row.teamId}|${row.repoId}`)
+      ? []
+      : [
+          {
+            teamId: row.teamId,
+            repoId: row.repoId,
+            repoName,
+            permission: null,
+            actual: row.permission,
+            own: row.permission,
+          },
+        ];
+  });
+}
+
+/**
  * Expected permissions: every HRownik team assigned a repository, through
  * the GitHub teams its `team` rules map to. Repositories match by numeric id.
  */
@@ -271,7 +313,41 @@ export async function loadExpectedRepoPermissions(
         eq(accessRule.targetKind, "github_team"),
       ),
     );
-  return rows;
+  // Two HRownik teams can map to one GitHub team: it needs the highest level.
+  const best = new Map<string, ExpectedRepoPermission>();
+  for (const row of rows) {
+    const key = `${row.teamId}|${row.repoId}`;
+    const known = best.get(key);
+    if (known === undefined || rank(row.permission) > rank(known.permission)) {
+      best.set(key, row);
+    }
+  }
+  return [...best.values()];
+}
+
+/** GitHub teams mapped by a `team` rule, with the project repositories they may be cleaned of. */
+async function loadRemovalScope(executor: DatabaseExecutor) {
+  const [mapped, repos] = await Promise.all([
+    executor
+      .selectDistinct({ teamId: accessRule.targetId })
+      .from(accessRule)
+      .where(
+        and(
+          eq(accessRule.subjectType, "team"),
+          eq(accessRule.targetKind, "github_team"),
+        ),
+      ),
+    executor
+      .select({
+        id: projectRepository.githubRepoId,
+        name: projectRepository.githubRepoFullName,
+      })
+      .from(projectRepository),
+  ]);
+  return {
+    mappedTeams: new Set(mapped.map(({ teamId }) => teamId)),
+    repoNames: new Map(repos.map(({ id, name }) => [id, name])),
+  };
 }
 
 function repoTarget(repoId: string): TargetRef {
@@ -286,6 +362,7 @@ function permissionOperation(
   mismatch: RepoMismatch,
   teamLabel: string,
 ): PlannedOperation {
+  const removal = mismatch.permission === null;
   return {
     provider: "github",
     kind: "set_target_permission",
@@ -298,7 +375,9 @@ function permissionOperation(
     precondition: null,
     requires: "board",
     reasons: [
-      `Zespół ${teamLabel} powinien mieć dostęp do ${mismatch.repoName}.`,
+      removal
+        ? `Zespół ${teamLabel} nie ma już przypisanego repozytorium ${mismatch.repoName}.`
+        : `Zespół ${teamLabel} powinien mieć dostęp do ${mismatch.repoName}.`,
     ],
   };
 }
@@ -308,10 +387,14 @@ async function listRepoMismatchDiscrepancies(
   executor: DatabaseExecutor,
   targets: readonly TargetState[],
 ): Promise<Discrepancy[]> {
-  const [expected, snapshot] = await Promise.all([
+  const [expected, snapshot, scope] = await Promise.all([
     loadExpectedRepoPermissions(executor),
     executor.select().from(githubTeamRepoPermission),
+    loadRemovalScope(executor),
   ]);
+  if (expected.length === 0 && snapshot.length === 0) {
+    return [];
+  }
   const teams = targets.filter(({ target }) => target.kind === "github_team");
   const parents = new Map(
     teams.map((state) => [state.target.id, state.parentExternalId]),
@@ -331,15 +414,22 @@ async function listRepoMismatchDiscrepancies(
   const discrepancies: Discrepancy[] = [];
 
   if (snapshotKnown) {
-    const mismatches = findRepoMismatches({
-      expected: expected.filter(({ teamId }) => live.has(teamId)),
-      actual: snapshot.map((row) => ({
-        teamId: row.teamId,
-        repoId: row.repoId,
-        permission: row.permission as RepoPermission,
-      })),
-      parents,
-    });
+    const actual = snapshot.map((row) => ({
+      teamId: row.teamId,
+      repoId: row.repoId,
+      permission: row.permission as RepoPermission,
+    }));
+    const liveExpected = expected.filter(({ teamId }) => live.has(teamId));
+    const mismatches = [
+      ...findRepoMismatches({ expected: liveExpected, actual, parents }),
+      ...findStaleAssignments({
+        // Deleted teams count as expecting nothing: their rows are moot.
+        expected,
+        actual: actual.filter(({ teamId }) => live.has(teamId)),
+        mappedTeams: scope.mappedTeams,
+        repoNames: scope.repoNames,
+      }),
+    ];
     for (const mismatch of mismatches) {
       const operation = permissionOperation(
         mismatch,
@@ -352,7 +442,10 @@ async function listRepoMismatchDiscrepancies(
         memberId: null,
         account: null,
         target: repoTarget(mismatch.repoId),
-        expected: { level: mismatch.permission, reasons: [] },
+        expected:
+          mismatch.permission === null
+            ? null
+            : { level: mismatch.permission, reasons: [] },
         actual: null,
         operations: [operation],
         delegatedProjectId: null,
@@ -488,21 +581,45 @@ export async function isRepoPermissionStillNeeded(
       );
     return collaborators.length > 0;
   }
-  const [expected, snapshot] = await Promise.all([
+  const teamId = operation.grantee.id;
+  const [expected, snapshot, teams] = await Promise.all([
     loadExpectedRepoPermissions(),
+    db.select().from(githubTeamRepoPermission),
     db
-      .select()
-      .from(githubTeamRepoPermission)
-      .where(inArray(githubTeamRepoPermission.teamId, [operation.grantee.id])),
+      .select({
+        id: accessTarget.externalId,
+        parent: accessTarget.parentExternalId,
+      })
+      .from(accessTarget)
+      .where(
+        and(
+          eq(accessTarget.provider, "github"),
+          eq(accessTarget.kind, "github_team"),
+        ),
+      ),
   ]);
   const wanted = expected.find(
-    (row) =>
-      row.teamId === operation.grantee?.id &&
-      row.repoId === operation.target.id,
+    (row) => row.teamId === teamId && row.repoId === operation.target.id,
   );
+  const own = snapshot.find(
+    (row) => row.teamId === teamId && row.repoId === operation.target.id,
+  );
+  if (operation.level === null) {
+    // Removal: needed only while the team still holds it and isn't expected to.
+    return wanted === undefined && own !== undefined;
+  }
   if (wanted === undefined) {
     return false;
   }
-  const current = snapshot.find((row) => row.repoId === operation.target.id);
-  return current?.permission !== wanted.permission;
+  return (
+    findRepoMismatches({
+      expected: [wanted],
+      actual: snapshot.map((row) => ({
+        teamId: row.teamId,
+        repoId: row.repoId,
+        permission: row.permission as RepoPermission,
+      })),
+      parents: new Map(teams.map(({ id, parent }) => [id, parent])),
+    }).length > 0
+  );
 }

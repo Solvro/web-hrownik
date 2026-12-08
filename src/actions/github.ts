@@ -508,6 +508,19 @@ export async function createConventionTeam(
   if (teamRow === undefined) {
     throw new Error("Nie znaleziono zespołu.");
   }
+  const siblings = await db.query.team.findMany({
+    where: eq(projectTeam.projectId, teamRow.projectId),
+  });
+  const slug = toTeamSlug(teamRow.name);
+  if (
+    siblings.some(
+      (row) => row.id !== teamRow.id && toTeamSlug(row.name) === slug,
+    )
+  ) {
+    throw new Error(
+      "Inny zespół tego projektu ma tę samą nazwę po przekształceniu na adres GitHuba. Zmień nazwę zespołu.",
+    );
+  }
   const plan = planProjectTeams(teamRow.project, [teamRow]).filter(
     ({ kind }) => kind !== "leads",
   );
