@@ -1,3 +1,4 @@
+import { RequestError } from "@octokit/request-error";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -122,6 +123,32 @@ async function assignRepo(
   return repo;
 }
 
+async function setupAssigned(permission: "pull" | "push" | "maintain") {
+  addTeam(world, 7, "App Backend");
+  const projectRow = await createProject("app");
+  const teamRow = await createTeam(projectRow.id, "Backend");
+  await insertRule(githubTeam("7"), {
+    subjectType: "team",
+    subjectId: teamRow.id,
+    level: "member",
+  });
+  const repo = await assignRepo(
+    projectRow.id,
+    teamRow.id,
+    "Solvro/app",
+    42,
+    permission,
+  );
+  world.teamRepos.set(7, new Map([["Solvro/app", permission]]));
+  await scanGithub();
+  const board = await getMemberPermissions(await getAdminMemberId());
+  return { projectRow, teamRow, repo, board };
+}
+
+const unassignAll = async (tx: Transaction) => {
+  await tx.delete(teamRepository);
+};
+
 describe("gitHub teams and repositories", () => {
   beforeEach(async () => {
     await resetMembersAndSections();
@@ -222,6 +249,111 @@ describe("gitHub teams and repositories", () => {
 
       await db.delete(teamRepository);
 
+      expect(await discrepancyKinds()).not.toContain(
+        "repo_permission_mismatch",
+      );
+    });
+
+    it("previews a changed permission level of an assigned repository", async () => {
+      const { teamRow, repo, board } = await setupAssigned("push");
+      const change = async (tx: Transaction) => {
+        await tx
+          .update(teamRepository)
+          .set({ permission: "maintain" })
+          .where(eq(teamRepository.teamId, teamRow.id));
+      };
+      const preview = await previewAccessChanges(change, {
+        memberIds: [],
+        permissions: board,
+      });
+      expect(preview.providers[0].operations).toEqual([
+        expect.objectContaining({
+          kind: "set_target_permission",
+          level: "maintain",
+          previousLevel: "push",
+        }),
+      ]);
+      expect(repo.githubRepoId).toBe("42");
+    });
+
+    it("previews a removal after the repository is unassigned and applies it", async () => {
+      const { board } = await setupAssigned("push");
+      const preview = await previewAccessChanges(unassignAll, {
+        memberIds: [],
+        permissions: board,
+      });
+      expect(preview.providers[0].operations).toEqual([
+        expect.objectContaining({
+          kind: "set_target_permission",
+          level: null,
+          previousLevel: "push",
+          grantee: { provider: "github", kind: "github_team", id: "7" },
+        }),
+      ]);
+      const { executions } = await commitWithAccessChanges(unassignAll, {
+        memberIds: [],
+        permissions: board,
+        approved: {
+          github: {
+            apply: true,
+            fingerprint: preview.providers[0].fingerprint,
+          },
+        },
+        origin: "team.repositories.update",
+      });
+      expect(executions).toHaveLength(1);
+      expect(world.teamRepos.get(7)?.has("Solvro/app")).toBe(false);
+    });
+
+    it("expects the highest level when two HRownik teams share a GitHub team", async () => {
+      addTeam(world, 7, "App Shared");
+      const projectRow = await createProject("app");
+      const first = await createTeam(projectRow.id, "One");
+      const second = await createTeam(projectRow.id, "Two");
+      for (const row of [first, second]) {
+        await insertRule(githubTeam("7"), {
+          subjectType: "team",
+          subjectId: row.id,
+          level: "member",
+        });
+      }
+      await assignRepo(projectRow.id, first.id, "Solvro/app", 42, "pull");
+      const [repo] = await db.select().from(projectRepository);
+      await db.insert(teamRepository).values({
+        teamId: second.id,
+        projectRepositoryId: repo.id,
+        permission: "maintain",
+      });
+      await scanGithub();
+
+      const all = await getDiscrepancies({ provider: "github" });
+      const mismatches = all.filter(
+        ({ kind }) => kind === "repo_permission_mismatch",
+      );
+      expect(mismatches).toHaveLength(1);
+      expect(mismatches[0].operations[0]).toMatchObject({ level: "maintain" });
+    });
+
+    it("reports no mismatch when team repositories could not be read", async () => {
+      addTeam(world, 7, "App Backend");
+      const projectRow = await createProject("app");
+      const teamRow = await createTeam(projectRow.id, "Backend");
+      await insertRule(githubTeam("7"), {
+        subjectType: "team",
+        subjectId: teamRow.id,
+        level: "member",
+      });
+      await assignRepo(projectRow.id, teamRow.id, "Solvro/app", 42);
+      vi.mocked(githubOrg.listTeamRepos).mockRejectedValue(
+        new RequestError("denied", 403, {
+          request: {
+            method: "GET",
+            url: "https://api.github.com",
+            headers: {},
+          },
+        }),
+      );
+      await scanGithub();
       expect(await discrepancyKinds()).not.toContain(
         "repo_permission_mismatch",
       );

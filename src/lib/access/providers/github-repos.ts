@@ -1,5 +1,5 @@
 import { RequestError } from "@octokit/request-error";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { DatabaseExecutor, Transaction } from "@/db";
 import { db } from "@/db";

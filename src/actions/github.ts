@@ -511,10 +511,10 @@ export async function createConventionTeam(
   const siblings = await db.query.team.findMany({
     where: eq(projectTeam.projectId, teamRow.projectId),
   });
-  const slug = toTeamSlug(teamRow.name);
+  const ownSlug = toTeamSlug(teamRow.name);
   if (
     siblings.some(
-      (row) => row.id !== teamRow.id && toTeamSlug(row.name) === slug,
+      (row) => row.id !== teamRow.id && toTeamSlug(row.name) === ownSlug,
     )
   ) {
     throw new Error(
