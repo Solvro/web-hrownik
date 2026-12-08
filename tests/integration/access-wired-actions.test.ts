@@ -30,6 +30,7 @@ import {
 } from "@/actions/projects";
 import {
   assignRole,
+  deleteRoleDefinition,
   endRoleAssignment,
   previewAssignRole,
   previewEndRoleAssignment,
@@ -65,9 +66,14 @@ import {
 } from "./access-helpers";
 import { resetMembersAndSections } from "./helpers";
 
+const actor = vi.hoisted(() => ({ memberId: null as string | null }));
 vi.mock("@/lib/current-member", async () => {
   const { getAdminMemberId: adminId } = await import("./helpers");
-  return { getCurrentMember: async () => ({ id: await adminId() }) };
+  return {
+    getCurrentMember: async () => ({
+      id: actor.memberId ?? (await adminId()),
+    }),
+  };
 });
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -155,6 +161,7 @@ describe("actions changing expected access", () => {
 
   beforeEach(async () => {
     redirects.paths = [];
+    actor.memberId = null;
     sections = await resetMembersAndSections();
     await db.delete(project);
     await resetAccessTables();
@@ -249,6 +256,33 @@ describe("actions changing expected access", () => {
 
       expect(await membershipsOf(janAccountId)).toEqual([]);
       expect(await getDiscrepancies({ memberId: janId })).toEqual([]);
+    });
+  });
+
+  describe("updateMember by a non-board member", () => {
+    it("edits only the self-editable fields and leaves access untouched", async () => {
+      actor.memberId = janId;
+      const input = { status: "inactive" as const, studyField: "Informatyka" };
+
+      const preview = await previewUpdateMember(janId, input);
+      expect(operationsOf(preview)).toEqual([]);
+
+      const { executions } = await updateMember(janId, input);
+
+      expect(executions).toEqual([]);
+      const row = await db.query.member.findFirst({
+        where: eq(member.id, janId),
+      });
+      expect(row?.status).toBe("active");
+      expect(row?.studyField).toBe("Informatyka");
+      expect(await membershipsOf(janAccountId)).not.toEqual([]);
+    });
+
+    it("refuses editing someone else", async () => {
+      actor.memberId = await createTestMember("Obca", "active");
+      await expect(
+        updateMember(janId, { studyField: "Informatyka" }),
+      ).rejects.toThrow("Brak uprawnień do edycji tego profilu.");
     });
   });
 
@@ -475,6 +509,30 @@ describe("actions changing expected access", () => {
       ]);
       expect(await membershipsOf(janAccountId)).toHaveLength(4);
     });
+  });
+
+  it("deletes a role definition together with its access rules", async () => {
+    const [role] = await db
+      .insert(roleDefinition)
+      .values({ scope: "section", name: "Tymczasowa rola" })
+      .returning();
+    await insertRule(discordRole("tymczasowa"), {
+      subjectType: "role_definition",
+      subjectId: role.id,
+    });
+
+    await deleteRoleDefinition(role.id);
+
+    expect(
+      await db.query.roleDefinition.findFirst({
+        where: eq(roleDefinition.id, role.id),
+      }),
+    ).toBeUndefined();
+    expect(
+      await db.query.accessRule.findMany({
+        where: eq(accessRule.subjectId, role.id),
+      }),
+    ).toEqual([]);
   });
 
   it("deletes a section with its rules, keeping roles still granted otherwise", async () => {
