@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, ne } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, ne } from "drizzle-orm";
 
 import type { DatabaseExecutor } from "@/db";
 import { db } from "@/db";
@@ -263,15 +263,6 @@ export async function linkResolvedGithubAccount(
   memberId: string,
   account: ResolvedGithubAccount,
 ): Promise<void> {
-  const existing = await executor.query.externalAccount.findFirst({
-    where: and(
-      eq(externalAccount.provider, "github"),
-      eq(externalAccount.externalId, account.externalId),
-    ),
-  });
-  if (existing?.memberId != null || existing?.disposition === "ignored") {
-    return;
-  }
   const sameLogin = await executor
     .select({ id: member.id })
     .from(member)
@@ -290,23 +281,35 @@ export async function linkResolvedGithubAccount(
     disposition: "linked" as const,
     linkSource: "matched" as const,
   };
-  await (existing === undefined
-    ? executor.insert(externalAccount).values({
-        provider: "github",
-        externalId: account.externalId,
-        handle: account.handle,
-        avatarUrl: account.avatarUrl,
-        matchHints: [
-          {
-            field: "githubUsername",
-            value: account.handle,
-            authoritative: true,
-          },
-        ],
-        ...link,
-      })
-    : executor
-        .update(externalAccount)
-        .set(link)
-        .where(eq(externalAccount.id, existing.id)));
+  // A concurrent scan may insert the same account: never fail on the race.
+  const inserted = await executor
+    .insert(externalAccount)
+    .values({
+      provider: "github",
+      externalId: account.externalId,
+      handle: account.handle,
+      avatarUrl: account.avatarUrl,
+      matchHints: [
+        { field: "githubUsername", value: account.handle, authoritative: true },
+      ],
+      ...link,
+    })
+    .onConflictDoNothing({
+      target: [externalAccount.provider, externalAccount.externalId],
+    })
+    .returning({ id: externalAccount.id });
+  if (inserted.length > 0) {
+    return;
+  }
+  await executor
+    .update(externalAccount)
+    .set(link)
+    .where(
+      and(
+        eq(externalAccount.provider, "github"),
+        eq(externalAccount.externalId, account.externalId),
+        isNull(externalAccount.memberId),
+        ne(externalAccount.disposition, "ignored"),
+      ),
+    );
 }

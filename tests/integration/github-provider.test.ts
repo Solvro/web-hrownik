@@ -21,7 +21,10 @@ import { member } from "@/db/schema/members";
 import { project } from "@/db/schema/projects";
 import { getDiscrepancies } from "@/lib/access/discrepancies";
 import { githubAccessProvider } from "@/lib/access/providers/github";
-import { listGithubLoginRenames } from "@/lib/access/providers/github-identity";
+import {
+  linkResolvedGithubAccount,
+  listGithubLoginRenames,
+} from "@/lib/access/providers/github-identity";
 import { loadGithubMemberWarnings } from "@/lib/access/providers/github-warnings";
 import {
   getAccessProvider,
@@ -378,6 +381,24 @@ describe("provider scan and identity on GitHub", () => {
       await expect(
         previewContributorLink("contributor", memberId),
       ).rejects.toThrow("Tylko zarząd");
+    });
+
+    it("links a resolved account once and never steals a linked one", async () => {
+      const resolved = {
+        externalId: "41",
+        handle: "Racer",
+        avatarUrl: "https://example.test/a.png",
+      };
+      const first = await memberWithLogin("Jan Kowalski", "racer");
+      const second = await memberWithLogin("Anna Nowak", null);
+
+      await linkResolvedGithubAccount(db, first, resolved);
+      await linkResolvedGithubAccount(db, second, resolved);
+
+      expect(await accountOf("41")).toMatchObject({
+        memberId: first,
+        linkSource: "matched",
+      });
     });
 
     it("refuses a login that another member's profile holds", async () => {
