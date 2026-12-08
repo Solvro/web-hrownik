@@ -2,9 +2,11 @@ import {
   DiscordApiError,
   DiscordErrorCode,
   DiscordInvalidIdError,
+  DiscordNetworkError,
   DiscordRateLimitError,
   addGuildMemberRole,
   createGuildInvite,
+  getDiscordGuild,
   getDiscordGuildId,
   getDiscordInviteChannelId,
   getGuildMember,
@@ -100,11 +102,7 @@ export function failureOf(
   if (error instanceof DiscordInvalidIdError) {
     return fail("Nieprawidłowe ID konta lub roli Discorda.");
   }
-  if (
-    error instanceof TypeError ||
-    (error instanceof DOMException &&
-      (error.name === "TimeoutError" || error.name === "AbortError"))
-  ) {
+  if (error instanceof DiscordNetworkError) {
     return fail(
       "Nie udało się połączyć z Discordem. Spróbujemy ponownie.",
       true,
@@ -171,6 +169,13 @@ async function changeRole(
     );
     return { status: "succeeded" };
   } catch (error) {
+    if (!grant && isUnknown(error, DiscordErrorCode.UNKNOWN_ROLE)) {
+      return {
+        status: "succeeded",
+        detail: "Roli nie ma już na serwerze.",
+        memberships: [{ target: operation.target, update: null }],
+      };
+    }
     if (!isUnknown(error, DiscordErrorCode.UNKNOWN_MEMBER)) {
       throw error;
     }
@@ -196,6 +201,10 @@ async function kick(operation: ExecutableOperation): Promise<OperationResult> {
   const accountId = requireAccount(operation);
   if (typeof accountId !== "string") {
     return accountId;
+  }
+  const guild = await getDiscordGuild();
+  if (accountId === guild.owner_id) {
+    return fail("Nie można usunąć właściciela serwera.");
   }
   try {
     await removeGuildMember(

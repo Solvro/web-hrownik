@@ -84,6 +84,7 @@ export default async function EditMemberPage({
         mode="edit"
         memberId={id}
         fullAccess={fullAccess}
+        isOwnProfile={currentMember?.id === id}
         sections={sections}
         roleDefinitions={roleDefinitions}
         boardTerms={boardTerms}

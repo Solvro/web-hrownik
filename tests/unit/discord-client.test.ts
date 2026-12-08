@@ -4,6 +4,7 @@ import {
   DiscordApiError,
   DiscordErrorCode,
   DiscordInvalidIdError,
+  DiscordNetworkError,
   DiscordRateLimitError,
   addGuildMemberRole,
   createGuildInvite,
@@ -109,6 +110,44 @@ describe("discord client", () => {
 
       await expect(listGuildMembers()).resolves.toHaveLength(1000);
       expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("listGuildMembers safety", () => {
+    it("throws when the cursor does not advance", async () => {
+      mockAlways(() => json(memberPage(1, 1000)));
+
+      await expect(listGuildMembers()).rejects.toThrow("does not advance");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("network failures", () => {
+    it("wraps connection failures and timeouts", async () => {
+      fetchMock.mockRejectedValueOnce(
+        new TypeError("fetch failed", { cause: new Error("ECONNRESET") }),
+      );
+      await expect(getGuildMember(USER)).rejects.toBeInstanceOf(
+        DiscordNetworkError,
+      );
+
+      fetchMock.mockRejectedValueOnce(
+        new DOMException("timed out", "TimeoutError"),
+      );
+      await expect(getGuildMember(USER)).rejects.toBeInstanceOf(
+        DiscordNetworkError,
+      );
+    });
+
+    it("lets unrelated errors through", async () => {
+      fetchMock.mockRejectedValueOnce(new TypeError("x is not a function"));
+
+      const error = await getGuildMember(USER).catch(
+        (error_: unknown) => error_,
+      );
+
+      expect(error).toBeInstanceOf(TypeError);
+      expect(error).not.toBeInstanceOf(DiscordNetworkError);
     });
   });
 

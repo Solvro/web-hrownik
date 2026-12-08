@@ -1,3 +1,7 @@
+import { and, eq } from "drizzle-orm";
+
+import { db } from "@/db";
+import { externalAccount } from "@/db/schema/access";
 import {
   addGuildMemberRole,
   removeGuildMemberRole,
@@ -13,8 +17,20 @@ interface SyncTarget {
 }
 
 interface SyncMember {
+  id: string;
   githubUsername: string | null;
-  discordHandleHint: string | null;
+}
+
+/** The member's linked Discord account; a free-text name is never an id. */
+async function linkedDiscordId(memberId: string): Promise<string | null> {
+  const account = await db.query.externalAccount.findFirst({
+    where: and(
+      eq(externalAccount.provider, "discord"),
+      eq(externalAccount.memberId, memberId),
+    ),
+    columns: { externalId: true },
+  });
+  return account?.externalId ?? null;
 }
 
 /**
@@ -37,12 +53,14 @@ export async function grantTeamAccess(
       );
     }
   }
-  if (target.discordRoleId !== null && member.discordHandleHint !== null) {
+  const discordId =
+    target.discordRoleId === null ? null : await linkedDiscordId(member.id);
+  if (target.discordRoleId !== null && discordId !== null) {
     try {
-      await addGuildMemberRole(member.discordHandleHint, target.discordRoleId);
+      await addGuildMemberRole(discordId, target.discordRoleId);
     } catch (error) {
       console.warn(
-        `Failed to grant Discord role ${target.discordRoleId} to ${member.discordHandleHint}:`,
+        `Failed to grant Discord role ${target.discordRoleId} to member ${member.id}:`,
         error,
       );
     }
@@ -63,15 +81,14 @@ export async function revokeTeamAccess(
       );
     }
   }
-  if (target.discordRoleId !== null && member.discordHandleHint !== null) {
+  const discordId =
+    target.discordRoleId === null ? null : await linkedDiscordId(member.id);
+  if (target.discordRoleId !== null && discordId !== null) {
     try {
-      await removeGuildMemberRole(
-        member.discordHandleHint,
-        target.discordRoleId,
-      );
+      await removeGuildMemberRole(discordId, target.discordRoleId);
     } catch (error) {
       console.warn(
-        `Failed to revoke Discord role ${target.discordRoleId} from ${member.discordHandleHint}:`,
+        `Failed to revoke Discord role ${target.discordRoleId} from member ${member.id}:`,
         error,
       );
     }

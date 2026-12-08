@@ -131,6 +131,24 @@ describe("executeBatch and the worker", () => {
     );
   });
 
+  it("applies membership updates reported by a failed operation", async () => {
+    provider.respond = () => ({
+      status: "failed",
+      error: "Konto nie jest już na serwerze.",
+      retryable: false,
+      // Leaving the guild takes every role with it.
+      memberships: [{ target: provider.root, update: null }],
+    });
+
+    const execution = await joinSections();
+
+    expect(execution.operations.map(({ status }) => status)).toEqual([
+      "failed",
+      "failed",
+    ]);
+    expect(await membershipsOf(accountId)).toEqual([]);
+  });
+
   it("retries a rate-limited operation from the worker", async () => {
     let limited = true;
     provider.respond = (operation) =>

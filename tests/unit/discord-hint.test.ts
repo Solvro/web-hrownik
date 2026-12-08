@@ -17,6 +17,17 @@ describe("assertDiscordHintEditable", () => {
     }).toThrow(SELF_DISCORD_EDIT_MESSAGE);
   });
 
+  it("treats spelling variants of the same name as unchanged", () => {
+    for (const next of [" Stary ", "@stary", "@STARY "]) {
+      expect(() => {
+        assertDiscordHintEditable({ ...base, next });
+      }).not.toThrow();
+    }
+    expect(() => {
+      assertDiscordHintEditable({ ...base, current: null, next: "  " });
+    }).not.toThrow();
+  });
+
   it("allows an unchanged hint and edits of other members", () => {
     expect(() => {
       assertDiscordHintEditable({ ...base, next: "stary" });

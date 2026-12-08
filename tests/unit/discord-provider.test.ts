@@ -12,6 +12,7 @@ import {
   DiscordApiError,
   DiscordErrorCode,
   DiscordInvalidIdError,
+  DiscordNetworkError,
   DiscordRateLimitError,
 } from "@/lib/integrations/discord";
 import {
@@ -336,6 +337,22 @@ describe("discord provider", () => {
       await expect(discordProvider.scan({ kind: "full" })).rejects.toThrow(
         "Server Members Intent",
       );
+    });
+
+    it("does not blame the intent for a forbidden single-member lookup", async () => {
+      failNext(
+        "getGuildMember",
+        new DiscordApiError(
+          403,
+          null,
+          `/guilds/${GUILD_ID}/members/${JAN}`,
+          "",
+        ),
+      );
+
+      await expect(
+        discordProvider.scan({ kind: "accounts", externalIds: [JAN] }),
+      ).rejects.toThrow("Bot nie ma dostępu do serwera");
     });
 
     it("explains a bot that cannot see the guild and a rate limit", async () => {
@@ -708,6 +725,39 @@ describe("discord provider", () => {
       });
     });
 
+    it("treats removing a deleted role as done and forgets it", async () => {
+      failNext(
+        "removeGuildMemberRole",
+        new DiscordApiError(404, DiscordErrorCode.UNKNOWN_ROLE, "/roles", ""),
+      );
+
+      expect(await run("remove")).toEqual({
+        status: "succeeded",
+        detail: "Roli nie ma już na serwerze.",
+        memberships: [{ target: roleTarget(FRONTEND), update: null }],
+      });
+    });
+
+    it("never kicks the server owner", async () => {
+      addMember(OWNER_ID, "owner");
+      const result = await discordProvider.execute(
+        operation({
+          kind: "remove_from_platform",
+          target: guildTarget,
+          account: {
+            accountId: null,
+            externalId: OWNER_ID,
+            handle: null,
+            displayName: null,
+          },
+        }),
+        { triggeredByMemberId: null },
+      );
+
+      expect(failed(result).retryable).toBe(false);
+      expect(fakeGuild.calls).toEqual([]);
+    });
+
     it("treats removing a role from someone who left as done", async () => {
       const result = await discordProvider.execute(
         operation({
@@ -769,10 +819,13 @@ describe("discord provider", () => {
       });
 
       it("retries network failures", async () => {
-        failNext("addGuildMemberRole", new TypeError("fetch failed"));
+        failNext(
+          "addGuildMemberRole",
+          new DiscordNetworkError("/roles", new TypeError("fetch failed")),
+        );
         failNext(
           "removeGuildMemberRole",
-          new DOMException("timeout", "TimeoutError"),
+          new DiscordNetworkError("/roles", new Error("timeout")),
         );
 
         expect(failed(await run()).retryable).toBe(true);
@@ -851,6 +904,12 @@ describe("discord provider", () => {
 
         expect(result.retryable).toBe(false);
         expect(result.error).toContain("Token bota");
+      });
+
+      it("does not treat unrelated TypeErrors as network failures", async () => {
+        failNext("addGuildMemberRole", new TypeError("x is not a function"));
+
+        await expect(run()).rejects.toThrow("x is not a function");
       });
 
       it("does not guess about unknown errors", async () => {

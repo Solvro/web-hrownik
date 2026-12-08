@@ -155,6 +155,27 @@ export class DiscordRateLimitError extends DiscordApiError {
   }
 }
 
+/** The request never got a response: DNS, connection reset, timeout. */
+export class DiscordNetworkError extends Error {
+  readonly path: string;
+
+  constructor(path: string, cause: unknown) {
+    super(`Discord API request to ${path} failed before a response`, {
+      cause,
+    });
+    this.name = "DiscordNetworkError";
+    this.path = path;
+  }
+}
+
+function isNetworkFailure(error: unknown): boolean {
+  if (error instanceof DOMException) {
+    return error.name === "TimeoutError" || error.name === "AbortError";
+  }
+  // fetch reports connection problems as TypeError("fetch failed", { cause }).
+  return error instanceof TypeError && error.message === "fetch failed";
+}
+
 export class DiscordInvalidIdError extends Error {
   constructor(label: string) {
     super(`Invalid Discord ${label}: expected a numeric snowflake id`);
@@ -176,6 +197,8 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_ATTEMPTS = 3;
 const MAX_INLINE_WAIT_MS = 10_000;
 const MEMBERS_PAGE_SIZE = 1000;
+// 1000 pages of 1000 members: a safety stop for a misbehaving cursor.
+const MAX_MEMBER_PAGES = 1000;
 const MAX_AUDIT_REASON_LENGTH = 512;
 const RETRYABLE_SERVER_STATUSES = new Set([500, 502, 503, 504]);
 
@@ -299,13 +322,20 @@ async function send(
 
   for (let attempt = 1; ; attempt++) {
     await waitForRouteReset(routeKey);
-    const response = await fetch(`${DISCORD_API_BASE}${path}`, {
-      method: options.method,
-      headers,
-      body:
-        options.body === undefined ? undefined : JSON.stringify(options.body),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    let response: Response;
+    try {
+      response = await fetch(`${DISCORD_API_BASE}${path}`, {
+        method: options.method,
+        headers,
+        body:
+          options.body === undefined ? undefined : JSON.stringify(options.body),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw isNetworkFailure(error)
+        ? new DiscordNetworkError(path, error)
+        : error;
+    }
 
     if (response.status !== 429) {
       recordRouteLimit(routeKey, response);
@@ -400,7 +430,7 @@ export async function listGuildMembers(): Promise<DiscordGuildMember[]> {
   const members: DiscordGuildMember[] = [];
   let after = "0";
 
-  for (;;) {
+  for (let pageNumber = 1; pageNumber <= MAX_MEMBER_PAGES; pageNumber++) {
     const page = await discordRequest<DiscordGuildMember[]>(
       config.botToken,
       guildPath(config, `/members?limit=${MEMBERS_PAGE_SIZE}&after=${after}`),
@@ -410,8 +440,12 @@ export async function listGuildMembers(): Promise<DiscordGuildMember[]> {
     if (page.length < MEMBERS_PAGE_SIZE || last === undefined) {
       return members;
     }
+    if (BigInt(last.user.id) <= BigInt(after)) {
+      throw new Error("Discord returned a members page that does not advance");
+    }
     after = last.user.id;
   }
+  throw new Error("Discord member list exceeded the page limit");
 }
 
 /** Returns `null` only for "Unknown Member"; other 404s are real failures. */
@@ -489,8 +523,8 @@ export async function createGuildInvite(options: {
   };
 }
 
-// The warn-and-skip behaviour below is what existing callers (team-sync,
-// onboarding) rely on; it goes away with the access-sync migration.
+// createOnboardingInvite keeps its warn-and-skip behaviour for onboarding;
+// it goes away with the access-sync migration.
 
 /** Creates a single-use onboarding invite link to hand to a new member. */
 export async function createOnboardingInvite(): Promise<string | null> {
@@ -516,13 +550,7 @@ export async function addGuildMemberRole(
 ): Promise<void> {
   assertSnowflake(discordUserId, "user id");
   assertSnowflake(roleId, "role id");
-  const config = getDiscordConfig();
-  if (config === null) {
-    console.warn(
-      `Discord integration not configured, skipping role grant for ${discordUserId}`,
-    );
-    return;
-  }
+  const config = requireDiscordConfig();
 
   await discordRequestVoid(
     config.botToken,
@@ -538,13 +566,7 @@ export async function removeGuildMemberRole(
 ): Promise<void> {
   assertSnowflake(discordUserId, "user id");
   assertSnowflake(roleId, "role id");
-  const config = getDiscordConfig();
-  if (config === null) {
-    console.warn(
-      `Discord integration not configured, skipping role revoke for ${discordUserId}`,
-    );
-    return;
-  }
+  const config = requireDiscordConfig();
 
   await discordRequestVoid(
     config.botToken,

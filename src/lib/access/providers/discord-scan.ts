@@ -169,7 +169,7 @@ function scanError(error: unknown): Error {
     if (error.status === 401) {
       return new Error("Token bota Discorda jest nieprawidłowy.");
     }
-    if (error.status === 403 && error.path.includes("/members")) {
+    if (error.status === 403 && error.path.includes("/members?")) {
       return new Error(MEMBERS_INTENT_MESSAGE);
     }
     if (error.status === 403 || error.status === 404) {

@@ -71,6 +71,7 @@ export function MemberForm({
   mode,
   memberId,
   fullAccess,
+  isOwnProfile = false,
   sections,
   roleDefinitions,
   boardTerms,
@@ -81,6 +82,8 @@ export function MemberForm({
   mode: "create" | "edit";
   memberId?: string;
   fullAccess: boolean;
+  /** Members (the board too) can't change their own Discord link. */
+  isOwnProfile?: boolean;
   sections: { id: string; name: string }[];
   roleDefinitions: RoleDefinitionOption[];
   boardTerms: { id: string; name: string }[];
@@ -336,7 +339,7 @@ export function MemberForm({
               <Input
                 {...field}
                 id={field.name}
-                disabled={!fullAccess}
+                disabled={!fullAccess || isOwnProfile}
                 aria-invalid={fieldState.invalid}
               />
               <FieldDescription>
