@@ -15,6 +15,7 @@ import { recordAccessEvent } from "@/lib/access/audit";
 import {
   missingProjectTeams,
   planProjectTeams,
+  toTeamSlug,
 } from "@/lib/access/github-conventions";
 import {
   commitWithAccessChanges,
@@ -489,4 +490,50 @@ export async function createMissingProjectTeams(projectId: string) {
     await recordTeam(created);
   }
   revalidatePath("/settings/github/teams");
+}
+
+/**
+ * Creates the GitHub team conventionally named after one HRownik team (and
+ * the project's parent team when missing) and returns it, so the caller can
+ * map it with a rule through the usual confirmed flow. An existing team of
+ * that name is reused.
+ */
+export async function createConventionTeam(
+  teamId: string,
+): Promise<{ id: string; label: string }> {
+  await requireIntegrationsWrite();
+  const teamRow = await db.query.team.findFirst({
+    where: eq(projectTeam.id, accessIdSchema.parse(teamId)),
+    with: { project: true },
+  });
+  if (teamRow === undefined) {
+    throw new Error("Nie znaleziono zespołu.");
+  }
+  const plan = planProjectTeams(teamRow.project, [teamRow]).filter(
+    ({ kind }) => kind !== "leads",
+  );
+  const live = await listOrgTeams();
+  const ids = new Map(live.map((row) => [row.slug, row]));
+  for (const item of plan) {
+    const slug = toTeamSlug(item.name);
+    if (ids.has(slug)) {
+      continue;
+    }
+    const created = await createOrgTeam({
+      name: item.name,
+      parentTeamId:
+        item.parentName === null ? undefined : ids.get(item.parentName)?.id,
+      privacy: "closed",
+    });
+    ids.set(created.slug, created);
+    await recordTeam(created);
+  }
+  const expected = plan.find(({ teamId: id }) => id === teamRow.id);
+  const found =
+    expected === undefined ? undefined : ids.get(toTeamSlug(expected.name));
+  if (found === undefined) {
+    throw new Error("Nie udało się utworzyć zespołu na GitHubie.");
+  }
+  revalidatePath("/settings/github/teams");
+  return { id: String(found.id), label: found.name };
 }

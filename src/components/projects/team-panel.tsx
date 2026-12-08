@@ -20,6 +20,7 @@ import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirm
 import { DeleteButton } from "@/components/delete-button";
 import { MultiSelect } from "@/components/multi-select";
 import { TeamForm } from "@/components/projects/team-form";
+import { TeamGithubChipControl } from "@/components/projects/team-github-chip";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import {
@@ -39,6 +40,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { TeamGithubChip } from "@/lib/access/github-teams-view";
+import type { AccessTargetRow } from "@/lib/access/views";
 import { showActionError } from "@/lib/show-action-error";
 
 interface TeamMemberRow {
@@ -72,6 +75,9 @@ export function TeamPanel({
   selectedRepositoryIds,
   canManage,
   hasAccessProviders = true,
+  githubChip,
+  githubTargets = [],
+  canEditMappings = false,
   roleDefinitions,
   projectStartedAt,
   projectEndedAt,
@@ -85,6 +91,9 @@ export function TeamPanel({
   selectedRepositoryIds: string[];
   canManage: boolean;
   hasAccessProviders?: boolean;
+  githubChip?: TeamGithubChip;
+  githubTargets?: AccessTargetRow[];
+  canEditMappings?: boolean;
   roleDefinitions: { id: string; name: string }[];
   projectStartedAt?: string;
   projectEndedAt?: string;
@@ -251,6 +260,14 @@ export function TeamPanel({
   return (
     <div className="space-y-2">
       {confirmAccess.dialog}
+      {githubChip === undefined ? null : (
+        <TeamGithubChipControl
+          teamId={teamId}
+          chip={githubChip}
+          targets={githubTargets}
+          canEdit={canEditMappings}
+        />
+      )}
       {canManage ? (
         <div className="space-y-2">
           <TeamForm
