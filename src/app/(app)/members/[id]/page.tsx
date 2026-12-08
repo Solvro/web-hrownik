@@ -144,7 +144,7 @@ export default async function MemberProfilePage({
   return (
     <div className="max-w-5xl space-y-8">
       {githubWarnings.length > 0 ? (
-        <div className="space-y-1 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
+        <div className="border-warning/40 bg-warning/10 space-y-1 rounded-md border p-3 text-sm">
           <p className="font-medium">GitHub</p>
           {githubWarnings.map((warning) => (
             <p key={warning}>{warning}</p>

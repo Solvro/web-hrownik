@@ -439,7 +439,7 @@ export function MembersTable({
                           <TooltipProvider>
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <TriangleAlert className="size-4 shrink-0 cursor-help text-warning" />
+                                <TriangleAlert className="text-warning size-4 shrink-0 cursor-help" />
                               </TooltipTrigger>
                               <TooltipContent>
                                 {githubWarnings[memberRow.id].map((warning) => (
