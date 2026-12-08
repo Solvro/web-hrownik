@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- in-memory implementations of async client functions */
-import type { Mocked } from "vitest";
+import type { MockedObject } from "vitest";
 
 import type * as GithubOrg from "@/lib/integrations/github-org";
 import { GithubTargetMissingError } from "@/lib/integrations/github-org";
@@ -41,6 +41,8 @@ export interface FakeOrgWorld {
   installation: GithubOrg.InstallationHealth;
   /** Thrown by the next write call, then dropped. */
   failNextWrite: Error[];
+  /** team id → users invited to the org together with a team membership. */
+  pendingTeamMembers: Map<number, Map<number, "member" | "maintainer">>;
   /** Everything a write call did, in order, e.g. `invite 5`. */
   writes: string[];
   /** Makes every read throw (a scan that must not publish). */
@@ -58,6 +60,7 @@ export function createWorld(org = "Solvro"): FakeOrgWorld {
     outsideCollaborators: new Set(),
     teams: [],
     teamMembers: new Map(),
+    pendingTeamMembers: new Map(),
     installation: {
       installationId: 1,
       permissions: {
@@ -127,6 +130,21 @@ export function putInTeam(
   world.teamMembers.get(teamId)?.set(userId, role);
 }
 
+/** The invitee accepts: they join the org and the teams they were invited to. */
+export function acceptInvitation(world: FakeOrgWorld, userId: number) {
+  world.invitations = world.invitations.filter(
+    (invitation) => invitation.userId !== userId,
+  );
+  world.members.set(userId, "member");
+  for (const [teamId, pending] of world.pendingTeamMembers) {
+    const role = pending.get(userId);
+    if (role !== undefined) {
+      pending.delete(userId);
+      world.teamMembers.get(teamId)?.set(userId, role);
+    }
+  }
+}
+
 export function invite(
   world: FakeOrgWorld,
   userId: number,
@@ -170,7 +188,7 @@ function inviteeLogin(world: FakeOrgWorld, invitation: WorldInvitation) {
  */
 export function installFakeGithubOrg(
   world: FakeOrgWorld,
-  client: Mocked<typeof GithubOrg>,
+  client: MockedObject<typeof GithubOrg>,
 ): void {
   const read =
     <T>(value: () => T) =>
@@ -312,7 +330,16 @@ export function installFakeGithubOrg(
       user === undefined
         ? undefined
         : world.teamMembers.get(team.id)?.get(user.id);
-    return role === undefined ? null : { state: "active" as const, role };
+    if (role !== undefined) {
+      return { state: "active" as const, role };
+    }
+    const pending =
+      user === undefined
+        ? undefined
+        : world.pendingTeamMembers.get(team.id)?.get(user.id);
+    return pending === undefined
+      ? null
+      : { state: "pending" as const, role: pending };
   });
 
   client.inviteToOrg.mockImplementation(async (userId) => {
@@ -350,7 +377,10 @@ export function installFakeGithubOrg(
     world.invitations = world.invitations.filter(
       ({ userId }) => userId !== user.id,
     );
-    for (const members of world.teamMembers.values()) {
+    for (const members of [
+      ...world.teamMembers.values(),
+      ...world.pendingTeamMembers.values(),
+    ]) {
       members.delete(user.id);
     }
     return { alreadyDone: !wasThere };
@@ -369,6 +399,11 @@ export function installFakeGithubOrg(
     if (!world.invitations.some(({ userId }) => userId === user.id)) {
       invite(world, user.id);
     }
+    const pending =
+      world.pendingTeamMembers.get(team.id) ??
+      new Map<number, "member" | "maintainer">();
+    pending.set(user.id, role);
+    world.pendingTeamMembers.set(team.id, pending);
     return { state: "pending" as const };
   });
   client.removeTeamMembership.mockImplementation(async (slug, login) => {

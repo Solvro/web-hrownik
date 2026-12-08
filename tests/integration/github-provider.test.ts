@@ -41,12 +41,8 @@ import {
   invite,
   putInTeam,
 } from "../fixtures/fake-github-org";
-import {
-  createTestMember,
-  insertRule,
-  membershipsOf,
-  resetAccessTables,
-} from "./access-helpers";
+import { insertRule, membershipsOf, resetAccessTables } from "./access-helpers";
+import { accountOf, holdingsOf, scanGithub, sorted } from "./github-helpers";
 import { getAdminMemberId, resetMembersAndSections } from "./helpers";
 
 vi.mock("@/lib/integrations/github-org", async (importOriginal) => {
@@ -87,17 +83,7 @@ async function memberWithLogin(
   return created.id;
 }
 
-async function accountOf(externalId: string) {
-  const account = await db.query.externalAccount.findFirst({
-    where: eq(externalAccount.externalId, externalId),
-  });
-  if (account === undefined) {
-    throw new Error(`No account ${externalId}`);
-  }
-  return account;
-}
-
-describe("GitHub provider scan and identity", () => {
+describe("gitHub provider scan and identity", () => {
   let world: FakeOrgWorld;
 
   beforeEach(async () => {
@@ -109,8 +95,6 @@ describe("GitHub provider scan and identity", () => {
     registerAccessProvider(githubAccessProvider);
   });
 
-  const scan = async () => runAccessScan(githubAccessProvider);
-
   it("is registered for server-side entry points", () => {
     expect(getAccessProvider("github")).toBe(githubAccessProvider);
   });
@@ -120,7 +104,7 @@ describe("GitHub provider scan and identity", () => {
       addMember(world, 10, "janK");
       const memberId = await memberWithLogin("Jan Kowalski", "JANk ");
 
-      const outcome = await scan();
+      const outcome = await scanGithub();
 
       expect(outcome.status).toBe("succeeded");
       const account = await accountOf("10");
@@ -137,7 +121,7 @@ describe("GitHub provider scan and identity", () => {
       addUser(world, 11, "newbie");
       const memberId = await memberWithLogin("Nowy Członek", "newbie");
 
-      await scan();
+      await scanGithub();
 
       const account = await accountOf("11");
       expect(account.memberId).toBe(memberId);
@@ -151,7 +135,7 @@ describe("GitHub provider scan and identity", () => {
         statuses: ["active"],
       });
 
-      await scan();
+      await scanGithub();
 
       const discrepancies = await getDiscrepancies({ provider: "github" });
       expect(
@@ -167,7 +151,7 @@ describe("GitHub provider scan and identity", () => {
       const first = await memberWithLogin("Pierwszy", "dup");
       const second = await memberWithLogin("Drugi", "DUP");
 
-      await scan();
+      await scanGithub();
 
       const account = await accountOf("12");
       expect(account).toMatchObject({
@@ -179,21 +163,21 @@ describe("GitHub provider scan and identity", () => {
         ({ kind }) => kind === "unknown_account",
       );
       expect(
-        unknown?.candidates.map(({ memberId }) => memberId).toSorted(),
-      ).toEqual([first, second].toSorted());
+        sorted(unknown?.candidates.map(({ memberId }) => memberId) ?? []),
+      ).toEqual(sorted([first, second]));
       const collisions = discrepancies.filter(
         ({ details }) => details?.reason === "login_collision",
       );
-      expect(collisions.map(({ memberId }) => memberId).toSorted()).toEqual(
-        [first, second].toSorted(),
-      );
+      expect(
+        sorted(collisions.flatMap(({ memberId }) => memberId ?? [])),
+      ).toEqual(sorted([first, second]));
       expect(collisions[0].details).toMatchObject({ login: "dup" });
     });
 
     it("follows a login change by id, audits it and proposes updating the profile", async () => {
       addMember(world, 10, "old-login");
       const memberId = await memberWithLogin("Jan Kowalski", "old-login");
-      await scan();
+      await scanGithub();
       const before = await accountOf("10");
       const [project1] = await db
         .insert(project)
@@ -218,12 +202,13 @@ describe("GitHub provider scan and identity", () => {
         url: "https://github.com/Solvro/rename/commit/abc",
       });
 
-      const user = world.users.get(10);
-      if (user === undefined) {
-        throw new Error("fixture");
-      }
-      user.login = "new-login";
-      await scan();
+      world.users.set(10, {
+        id: 10,
+        login: "new-login",
+        type: "User",
+        name: null,
+      });
+      await scanGithub();
 
       const after = await accountOf("10");
       expect(after).toMatchObject({
@@ -259,7 +244,7 @@ describe("GitHub provider scan and identity", () => {
     it("refuses to move a profile onto a login another member holds", async () => {
       addMember(world, 10, "taken");
       await memberWithLogin("Pierwszy", "old");
-      await scan();
+      await scanGithub();
       const account = await accountOf("10");
       const owner = await memberWithLogin("Drugi", "other");
       await db
@@ -297,7 +282,7 @@ describe("GitHub provider scan and identity", () => {
         .insert(githubExternalContributor)
         .values({ githubLogin: "outsider" });
 
-      await scan();
+      await scanGithub();
 
       expect(await accountOf("30")).toMatchObject({
         disposition: "ignored",
@@ -326,7 +311,7 @@ describe("GitHub provider scan and identity", () => {
         createdAt: new Date("2026-05-30T10:00:00Z"),
       });
 
-      await scan();
+      await scanGithub();
 
       expect(await accountOf("1")).toMatchObject({ isOwner: true });
       expect(await accountOf("2")).toMatchObject({ isBot: true });
@@ -348,15 +333,17 @@ describe("GitHub provider scan and identity", () => {
       const emailAccount = await accountOf("email:guest@example.com");
       expect(emailAccount.displayName).toBe("Guest@Example.com");
 
-      const unknown = (await getDiscrepancies({ provider: "github" }))
-        .filter(({ kind }) => kind === "unknown_account")
-        .map(({ account }) => account?.externalId)
-        .toSorted();
+      const discrepancies = await getDiscrepancies({ provider: "github" });
+      const unknown = discrepancies.filter(
+        ({ kind }) => kind === "unknown_account",
+      );
       // Owners and bots are protected; failed invitations hold nothing.
-      expect(unknown).toEqual(["3", "4", "email:guest@example.com"]);
-      const emailDiscrepancy = (
-        await getDiscrepancies({ provider: "github" })
-      ).find(({ account }) => account?.externalId.startsWith("email:"));
+      expect(
+        sorted(unknown.map(({ account }) => account?.externalId ?? "")),
+      ).toEqual(["3", "4", "email:guest@example.com"]);
+      const emailDiscrepancy = unknown.find(
+        ({ account }) => account?.externalId === "email:guest@example.com",
+      );
       expect(emailDiscrepancy?.operations.map(({ kind }) => kind)).toEqual([
         "cancel_invite",
       ]);
@@ -366,14 +353,13 @@ describe("GitHub provider scan and identity", () => {
       addUser(world, 6, "outside");
       world.outsideCollaborators.add(6);
 
-      await scan();
+      await scanGithub();
 
       const account = await accountOf("6");
       expect(await membershipsOf(account.id)).toEqual([]);
+      const discrepancies = await getDiscrepancies({ provider: "github" });
       expect(
-        (await getDiscrepancies({ provider: "github" })).filter(
-          ({ kind }) => kind === "unknown_account",
-        ),
+        discrepancies.filter(({ kind }) => kind === "unknown_account"),
       ).toEqual([]);
     });
 
@@ -387,29 +373,19 @@ describe("GitHub provider scan and identity", () => {
       putInTeam(world, 101, 2);
       putInTeam(world, 101, 3, "maintainer");
 
-      await scan();
+      await scanGithub();
 
-      const parent = githubTeam("100");
-      const child = githubTeam("101");
-      const memberships = async (target: TargetRef) =>
-        (
-          await db.query.externalMembership.findMany({
-            where: eq(externalMembership.targetId, target.id),
-          })
-        )
-          .map(({ externalAccountId, accessLevel }) => ({
-            externalAccountId,
-            accessLevel,
-          }))
-          .toSorted((a, b) =>
-            a.externalAccountId.localeCompare(b.externalAccountId),
-          );
-      expect(await memberships(parent)).toHaveLength(1);
-      expect(
-        (await memberships(child))
-          .map(({ accessLevel }) => accessLevel)
-          .toSorted(),
-      ).toEqual(["maintainer", "member"]);
+      const levelsOf = async (teamId: string) => {
+        const rows = await db.query.externalMembership.findMany({
+          where: eq(externalMembership.targetId, teamId),
+        });
+        return sorted(rows.map(({ accessLevel }) => accessLevel ?? ""));
+      };
+      expect(await levelsOf(githubTeam("100").id)).toEqual(["member"]);
+      expect(await levelsOf(githubTeam("101").id)).toEqual([
+        "maintainer",
+        "member",
+      ]);
       const childTarget = await db.query.accessTarget.findFirst({
         where: eq(accessTarget.externalId, "101"),
       });
@@ -431,22 +407,18 @@ describe("GitHub provider scan and identity", () => {
         statuses: ["active"],
         level: "member",
       });
-      await scan();
+      await scanGithub();
 
       world.teams = [];
       world.teamMembers.delete(100);
-      await scan();
+      await scanGithub();
 
       const target = await db.query.accessTarget.findFirst({
         where: eq(accessTarget.externalId, "100"),
       });
       expect(target?.deletedAt).not.toBeNull();
-      const account = await accountOf("1");
-      expect(
-        (await membershipsOf(account.id)).filter((key) =>
-          key.startsWith("github_team"),
-        ),
-      ).toEqual([]);
+      const held = await holdingsOf("1");
+      expect(held.filter((key) => key.startsWith("github_team"))).toEqual([]);
       const discrepancies = await getDiscrepancies({
         provider: "github",
         memberId,
@@ -465,7 +437,7 @@ describe("GitHub provider scan and identity", () => {
       world.installation.permissions.members = "read";
       addTeam(world, 100, "Team");
 
-      await scan();
+      await scanGithub();
 
       const target = await db.query.accessTarget.findFirst({
         where: eq(accessTarget.externalId, "100"),
@@ -475,11 +447,11 @@ describe("GitHub provider scan and identity", () => {
 
     it("keeps the previous snapshot when a scan fails halfway", async () => {
       addMember(world, 1, "jan");
-      await scan();
+      await scanGithub();
       const before = await db.query.externalMembership.findMany();
 
       world.readError = new Error("GitHub unavailable");
-      const outcome = await scan();
+      const outcome = await scanGithub();
 
       expect(outcome).toMatchObject({
         status: "failed",
@@ -497,7 +469,7 @@ describe("GitHub provider scan and identity", () => {
         subjectType: "member_status",
         statuses: ["active"],
       });
-      await scan();
+      await scanGithub();
       putInTeam(world, 100, 1, "maintainer");
       world.members.delete(2);
 
@@ -506,11 +478,11 @@ describe("GitHub provider scan and identity", () => {
       });
 
       expect(outcome.status).toBe("succeeded");
-      expect(await membershipsOf((await accountOf("1")).id)).toEqual([
+      expect(await holdingsOf("1")).toEqual([
         "github_org:Solvro:member",
         "github_team:100:member",
       ]);
-      expect(await membershipsOf((await accountOf("2")).id)).toEqual([]);
+      expect(await holdingsOf("2")).toEqual([]);
     });
   });
 
@@ -538,7 +510,7 @@ describe("GitHub provider scan and identity", () => {
       expect(await githubAccessProvider.defaultRules()).toHaveLength(1);
       addTeam(world, 100, "KN Solvro");
 
-      await scan();
+      await scanGithub();
 
       const rules = await githubAccessProvider.defaultRules();
       expect(
