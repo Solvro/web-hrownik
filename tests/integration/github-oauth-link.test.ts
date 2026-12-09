@@ -145,6 +145,33 @@ describe("github oauth self-linking", () => {
     ]);
   });
 
+  it("requests a swap when the profile already has a different login", async () => {
+    await db
+      .update(member)
+      .set({ githubUsername: "old-login" })
+      .where(eq(member.id, memberId));
+    mockGithub({ id: 505, login: "Brand-New" });
+    expect(await runCallback(memberId)).toBe("swap");
+    expect(await accountsOf(memberId)).toHaveLength(0);
+    const row = await db.query.member.findFirst({
+      where: eq(member.id, memberId),
+    });
+    expect(row?.githubUsername).toBe("old-login");
+    const requests = await db.select().from(accessLinkRequest);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ externalId: "505", status: "pending" });
+  });
+
+  it("links normally when the profile login matches the account", async () => {
+    await db
+      .update(member)
+      .set({ githubUsername: "JAN-K" })
+      .where(eq(member.id, memberId));
+    mockGithub({ id: 101, login: "jan-k" });
+    expect(await runCallback(memberId)).toBe("linked");
+    expect(await accountsOf(memberId)).toHaveLength(1);
+  });
+
   it("is a no-op for the account that is already linked", async () => {
     mockGithub({ id: 101, login: "jan-k" });
     await runCallback(memberId);
@@ -445,6 +472,26 @@ describe("editing the GitHub login", () => {
       .update(member)
       .set({ githubUsername: null })
       .where(eq(member.id, adminId));
+  });
+
+  it("refuses a board edit that changes the linked account's login", async () => {
+    actor.memberId = await getAdminMemberId();
+    await db.insert(externalAccount).values({
+      provider: "github",
+      externalId: "777",
+      handle: "original",
+      memberId: selfId,
+      disposition: "linked",
+      linkSource: "oauth",
+    });
+    await expect(
+      updateMember(selfId, { githubUsername: "other" }, {}),
+    ).rejects.toThrow("Powiąż po loginie");
+    await updateMember(selfId, { githubUsername: "ORIGINAL" }, {});
+    const row = await db.query.member.findFirst({
+      where: eq(member.id, selfId),
+    });
+    expect(row?.githubUsername).toBe("ORIGINAL");
   });
 
   it("lets the board change it", async () => {

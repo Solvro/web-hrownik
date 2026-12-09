@@ -125,7 +125,17 @@ export async function selfLinkGithubAccount(
         eq(externalAccount.memberId, memberId),
       ),
     });
-    if (current === undefined) {
+    const profile = await tx.query.member.findFirst({
+      columns: { githubUsername: true },
+      where: eq(member.id, memberId),
+    });
+    const profileLogin = profile?.githubUsername?.trim() ?? "";
+    // A login already on the profile that is not this account's is the same
+    // kind of change as a different linked account: the board decides.
+    const loginDiffers =
+      profileLogin !== "" &&
+      profileLogin.toLowerCase() !== identity.handle.toLowerCase();
+    if (current === undefined && !loginDiffers) {
       try {
         await tx.transaction(async (nested) =>
           linkGithubAccountToMember(nested, {
