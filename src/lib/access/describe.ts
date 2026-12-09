@@ -101,14 +101,6 @@ export function targetLabel(
   return labels.targets?.[targetKey(target)] ?? target.id;
 }
 
-/** E.g. „rola „Backend"", „serwer Discord „Solvro"". */
-export function describeTarget(
-  target: TargetRef,
-  labels: DescribeLabels = {},
-): string {
-  return `${TARGET_NOUNS[target.kind].nominative} „${targetLabel(target, labels)}"`;
-}
-
 /** „@handle" or the display name; „konto" without either. */
 export function accountName(account: AccountSnapshot | null): string {
   if (account === null) {

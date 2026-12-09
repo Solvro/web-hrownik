@@ -138,8 +138,10 @@ export function DiscrepancyTable({
             disabled={pending || selectedRows.length === 0}
             onClick={() => {
               void apply(selectedRows.map((row) => row.operations[0])).then(
-                () => {
-                  setSelected(new Set());
+                (applied) => {
+                  if (applied) {
+                    setSelected(new Set());
+                  }
                 },
               );
             }}

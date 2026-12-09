@@ -56,10 +56,6 @@ export function listIntegrationProviders(): IntegrationProvider[] {
     .map(({ key, label }) => ({ key, label }));
 }
 
-export function isIntegrationConfigured(key: AccessProviderKey): boolean {
-  return getAccessProvider(key)?.isConfigured() === true;
-}
-
 /** Target names by `targetKey`, from the catalogue and rule labels. */
 export async function loadTargetLabels(
   provider?: AccessProviderKey,

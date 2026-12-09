@@ -1,5 +1,5 @@
-import { TriangleAlert } from "lucide-react";
 import { inArray } from "drizzle-orm";
+import { TriangleAlert } from "lucide-react";
 
 import {
   appNavItems,
@@ -59,10 +59,9 @@ export default async function DashboardPage() {
     ["/projects", { value: projectCount, description: "Wszystkie projekty" }],
   ]);
   const integrations = listIntegrationProviders();
-  const discrepancyCounts =
-    permissions !== null && can(permissions, "integrations", "read")
-      ? await getVisibleDiscrepancyCounts(permissions)
-      : null;
+  const discrepancyCounts = can(permissions, "integrations", "read")
+    ? await getVisibleDiscrepancyCounts(permissions)
+    : null;
   const attention =
     discrepancyCounts === null || integrations.length === 0
       ? []
