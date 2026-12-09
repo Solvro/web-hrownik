@@ -317,11 +317,12 @@ function accountSnapshot(account: typeof externalAccount.$inferSelect) {
  */
 export async function linkExternalAccount(accountId: string, memberId: string) {
   const permissions = await requireIntegrationsWrite();
+  const parsedMemberId = accessIdSchema.parse(memberId);
   const account = await findAccount(accountId);
   const otherAccount = await db.query.externalAccount.findFirst({
     where: and(
       eq(externalAccount.provider, account.provider),
-      eq(externalAccount.memberId, accessIdSchema.parse(memberId)),
+      eq(externalAccount.memberId, parsedMemberId),
     ),
   });
   if (otherAccount !== undefined && otherAccount.id !== account.id) {
@@ -331,7 +332,7 @@ export async function linkExternalAccount(accountId: string, memberId: string) {
     linkAccountToMember(
       tx,
       { accountId: account.id },
-      memberId,
+      parsedMemberId,
       permissions.memberId,
     ),
   );
