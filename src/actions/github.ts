@@ -6,8 +6,12 @@ import * as z from "zod";
 
 import type { Transaction } from "@/db";
 import { db } from "@/db";
-import { accessTarget, externalAccount } from "@/db/schema/access";
-import { projectRepository, teamRepository } from "@/db/schema/github";
+import { accessRule, accessTarget, externalAccount } from "@/db/schema/access";
+import {
+  githubLegacyTeamSlug,
+  projectRepository,
+  teamRepository,
+} from "@/db/schema/github";
 import { member } from "@/db/schema/members";
 import { project, team as projectTeam, team } from "@/db/schema/projects";
 import { linkAccountToMember } from "@/lib/access/accounts";
@@ -17,12 +21,14 @@ import {
   planProjectTeams,
   toTeamSlug,
 } from "@/lib/access/github-conventions";
+import { loadLegacyTeamSlugs } from "@/lib/access/github-legacy-slugs";
 import {
   commitWithAccessChanges,
   previewAccessChanges,
 } from "@/lib/access/operations";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
 import { acceptLoginRename } from "@/lib/access/providers/github-identity";
+import { insertAccessRule } from "@/lib/access/rules";
 import { getCurrentMember } from "@/lib/current-member";
 import { reattributeActivityForMember } from "@/lib/integrations/github-activity";
 import { githubLoginEquals } from "@/lib/integrations/github-members";
@@ -399,7 +405,7 @@ export async function ignoreGithubContributor(
 }
 
 /** Keeps the target catalogue in step with a team created from HRownik. */
-async function recordTeam(created: OrgTeam) {
+async function recordTeam(created: OrgTeam, actorMemberId: string) {
   const values = {
     label: created.name,
     parentExternalId:
@@ -412,23 +418,34 @@ async function recordTeam(created: OrgTeam) {
     seenAt: new Date(),
     deletedAt: null,
   };
-  await db
-    .insert(accessTarget)
-    .values({
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(accessTarget)
+      .values({
+        provider: "github",
+        kind: "github_team",
+        externalId: String(created.id),
+        manageable: true,
+        ...values,
+      })
+      .onConflictDoUpdate({
+        target: [
+          accessTarget.provider,
+          accessTarget.kind,
+          accessTarget.externalId,
+        ],
+        set: values,
+      });
+    await recordAccessEvent(tx, {
       provider: "github",
-      kind: "github_team",
-      externalId: String(created.id),
-      manageable: true,
-      ...values,
-    })
-    .onConflictDoUpdate({
-      target: [
-        accessTarget.provider,
-        accessTarget.kind,
-        accessTarget.externalId,
-      ],
-      set: values,
+      action: "create_team",
+      targetKind: "github_team",
+      targetId: String(created.id),
+      subjectSnapshot: { memberName: null, account: null },
+      detail: created.name,
+      triggeredByMemberId: actorMemberId,
     });
+  });
 }
 
 /** Creates a team in the GitHub organization, optionally under a parent team. */
@@ -436,23 +453,26 @@ export async function createGithubTeam(input: {
   name: string;
   parentId: string | null;
 }) {
-  await requireIntegrationsWrite();
+  const permissions = await requireIntegrationsWrite();
   const name = z
     .string()
     .trim()
     .min(1, "Podaj nazwę zespołu")
     .max(100)
     .parse(input.name);
-  const parentId =
-    input.parentId === null || input.parentId === ""
-      ? null
-      : Number(input.parentId);
+  const parentId = z
+    .string()
+    .trim()
+    .regex(/^\d+$/, "Wybierz zespół nadrzędny z listy")
+    .nullable()
+    .transform((value) => (value === null ? null : Number(value)))
+    .parse(input.parentId === "" ? null : input.parentId);
   const created = await createOrgTeam({
     name,
     parentTeamId: parentId ?? undefined,
     privacy: "closed",
   });
-  await recordTeam(created);
+  await recordTeam(created, permissions.memberId);
   revalidatePath("/settings/github/teams");
 }
 
@@ -461,7 +481,7 @@ export async function createGithubTeam(input: {
  * of a project that don't exist yet, parents first.
  */
 export async function createMissingProjectTeams(projectId: string) {
-  await requireIntegrationsWrite();
+  const permissions = await requireIntegrationsWrite();
   const projectRow = await db.query.project.findFirst({
     where: eq(project.id, accessIdSchema.parse(projectId)),
   });
@@ -486,7 +506,7 @@ export async function createMissingProjectTeams(projectId: string) {
       privacy: "closed",
     });
     ids.set(created.slug, created.id);
-    await recordTeam(created);
+    await recordTeam(created, permissions.memberId);
   }
   revalidatePath("/settings/github/teams");
 }
@@ -500,7 +520,7 @@ export async function createMissingProjectTeams(projectId: string) {
 export async function createConventionTeam(
   teamId: string,
 ): Promise<{ id: string; label: string }> {
-  await requireIntegrationsWrite();
+  const permissions = await requireIntegrationsWrite();
   const teamRow = await db.query.team.findFirst({
     where: eq(projectTeam.id, accessIdSchema.parse(teamId)),
     with: { project: true },
@@ -538,7 +558,7 @@ export async function createConventionTeam(
       privacy: "closed",
     });
     ids.set(created.slug, created);
-    await recordTeam(created);
+    await recordTeam(created, permissions.memberId);
   }
   const expected = plan.find(({ teamId: id }) => id === teamRow.id);
   const found =
@@ -548,4 +568,86 @@ export async function createConventionTeam(
   }
   revalidatePath("/settings/github/teams");
   return { id: String(found.id), label: found.name };
+}
+
+async function prepareAcceptLegacyTeamSlug(legacyId: string) {
+  const permissions = await requireIntegrationsWrite();
+  const id = accessIdSchema.parse(legacyId);
+  const pending = await loadLegacyTeamSlugs();
+  const legacy = pending.find((row) => row.id === id);
+  if (legacy === undefined) {
+    throw new Error("Nie znaleziono proponowanego mapowania.");
+  }
+  if (legacy.target === null) {
+    throw new Error("Nie znaleziono zespołu na GitHubie.");
+  }
+  const { target } = legacy;
+  const mutate = async (tx: Transaction) => {
+    const existing = await tx
+      .select({ id: accessRule.id })
+      .from(accessRule)
+      .where(
+        and(
+          eq(accessRule.provider, "github"),
+          eq(accessRule.subjectType, legacy.subjectType),
+          eq(accessRule.subjectId, legacy.subjectId),
+          eq(accessRule.targetKind, "github_team"),
+          eq(accessRule.targetId, target.externalId),
+        ),
+      )
+      .limit(1);
+    if (existing.length === 0) {
+      await insertAccessRule(
+        tx,
+        {
+          provider: "github",
+          subjectType: legacy.subjectType,
+          subjectId: legacy.subjectId,
+          statuses: null,
+          targetKind: "github_team",
+          targetId: target.externalId,
+          targetLabel: target.label,
+          accessLevel: "member",
+        },
+        permissions.memberId,
+      );
+    }
+    await tx
+      .delete(githubLegacyTeamSlug)
+      .where(eq(githubLegacyTeamSlug.id, legacy.id));
+  };
+  return { permissions, mutate };
+}
+
+/** Access changes that mapping a legacy team slug to its GitHub team would cause. */
+export async function previewAcceptLegacyTeamSlug(
+  legacyId: string,
+): Promise<AccessPreview> {
+  const { permissions, mutate } = await prepareAcceptLegacyTeamSlug(legacyId);
+  return previewAccessChanges(mutate, { memberIds: "all", permissions });
+}
+
+/** Turns a legacy team slug into a mapping rule and forgets the slug. */
+export async function acceptLegacyTeamSlug(
+  legacyId: string,
+  approved: AccessApprovals = {},
+) {
+  const { permissions, mutate } = await prepareAcceptLegacyTeamSlug(legacyId);
+  const { executions } = await commitWithAccessChanges(mutate, {
+    memberIds: "all",
+    permissions,
+    approved: accessApprovalsSchema.parse(approved),
+    origin: "rule.create",
+  });
+  revalidatePath("/", "layout");
+  return { executions };
+}
+
+/** Forgets a legacy team slug without mapping it. */
+export async function discardLegacyTeamSlug(legacyId: string) {
+  await requireIntegrationsWrite();
+  await db
+    .delete(githubLegacyTeamSlug)
+    .where(eq(githubLegacyTeamSlug.id, accessIdSchema.parse(legacyId)));
+  revalidatePath("/settings/github/teams");
 }

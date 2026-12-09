@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { accessRule, accessTarget } from "@/db/schema/access";
+import { githubLegacyTeamSlug } from "@/db/schema/github";
 import { project, team } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
 import { withRollback } from "@/lib/access/operations";
@@ -22,7 +23,7 @@ function customBlock(): string[] {
 }
 
 describe("github team slug migration", () => {
-  it("converts slugs matching a live team case-insensitively and leaves the rest", async () => {
+  it("converts slugs matching a live team case-insensitively and keeps the rest as proposals", async () => {
     const rules = await withRollback(async (tx) => {
       await tx.execute(sql`ALTER TABLE team ADD COLUMN github_team_slug text`);
       await tx.execute(
@@ -49,19 +50,21 @@ describe("github team slug migration", () => {
         .insert(project)
         .values({ name: "Migracja", slug: `migracja-${Date.now()}` })
         .returning();
-      const [mapped, deleted, unknown] = await tx
+      const [mapped, deleted, unknown, blank] = await tx
         .insert(team)
         .values([
           { projectId: projectRow.id, name: "A" },
           { projectId: projectRow.id, name: "B" },
           { projectId: projectRow.id, name: "C" },
+          { projectId: projectRow.id, name: "D" },
         ])
         .returning();
       await tx.execute(sql`
         UPDATE team SET github_team_slug = CASE id
           WHEN ${mapped.id} THEN ' Frontend '
           WHEN ${deleted.id} THEN 'gone'
-          WHEN ${unknown.id} THEN 'nope'
+          WHEN ${unknown.id} THEN ' nope '
+          WHEN ${blank.id} THEN '  '
         END WHERE project_id = ${projectRow.id}`);
       const [roleRow] = await tx
         .insert(roleDefinition)
@@ -70,12 +73,23 @@ describe("github team slug migration", () => {
       await tx.execute(
         sql`UPDATE role_definition SET github_team_slug = 'FRONTEND' WHERE id = ${roleRow.id}`,
       );
+      const [orphanRole] = await tx
+        .insert(roleDefinition)
+        .values({ scope: "section", name: "Rola bez zespołu" })
+        .returning();
+      await tx.execute(
+        sql`UPDATE role_definition SET github_team_slug = 'Missing-Team' WHERE id = ${orphanRole.id}`,
+      );
       for (const statement of customBlock()) {
         await tx.execute(sql.raw(statement));
       }
       return {
         mapped: mapped.id,
         role: roleRow.id,
+        deleted: deleted.id,
+        unknown: unknown.id,
+        orphanRole: orphanRole.id,
+        legacy: await tx.select().from(githubLegacyTeamSlug),
         rows: await tx
           .select()
           .from(accessRule)
@@ -98,5 +112,24 @@ describe("github team slug migration", () => {
       },
       { subjectType: "team", subjectId: rules.mapped, targetId: "7001" },
     ]);
+    expect(
+      rules.legacy
+        .map(({ subjectType, subjectId, slug }) => ({
+          subjectType,
+          subjectId,
+          slug,
+        }))
+        .toSorted((a, b) => a.slug.localeCompare(b.slug)),
+    ).toEqual(
+      [
+        { subjectType: "team", subjectId: rules.deleted, slug: "gone" },
+        { subjectType: "team", subjectId: rules.unknown, slug: "nope" },
+        {
+          subjectType: "role_definition",
+          subjectId: rules.orphanRole,
+          slug: "Missing-Team",
+        },
+      ].toSorted((a, b) => a.slug.localeCompare(b.slug)),
+    );
   });
 });

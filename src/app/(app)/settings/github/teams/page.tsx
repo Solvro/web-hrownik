@@ -1,9 +1,11 @@
 import { IntegrationRulesSection } from "@/components/access/settings/integration-sections";
+import { GithubLegacySlugs } from "@/components/github/github-legacy-slugs";
 import {
   CreateTeamDialog,
   MissingProjectTeams,
 } from "@/components/github/github-team-tools";
 import { GithubTeamsTree } from "@/components/github/github-teams-tree";
+import { loadLegacyTeamSlugs } from "@/lib/access/github-legacy-slugs";
 import {
   loadGithubTeamTree,
   loadProjectTeamSetups,
@@ -31,13 +33,13 @@ export default async function GithubTeamsPage() {
     );
   }
   const canEdit = can(permissions, "integrations", "write");
-  const [roots, setups] = await Promise.all([
+  const [roots, setups, legacySlugs] = await Promise.all([
     loadGithubTeamTree(),
     loadProjectTeamSetups(),
+    canEdit ? loadLegacyTeamSlugs() : [],
   ]);
   return (
     <div className="space-y-8">
-      <h1 className="text-2xl font-semibold">GitHub: zespoły i mapowania</h1>
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-medium">Zespoły organizacji</h2>
@@ -45,6 +47,7 @@ export default async function GithubTeamsPage() {
         </div>
         <GithubTeamsTree roots={roots} />
       </section>
+      {canEdit ? <GithubLegacySlugs items={legacySlugs} /> : null}
       {canEdit ? (
         <section className="space-y-3">
           <h2 className="text-lg font-medium">Zespoły projektów</h2>

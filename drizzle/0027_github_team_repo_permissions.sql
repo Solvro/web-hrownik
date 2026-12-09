@@ -1,4 +1,12 @@
 CREATE TYPE "public"."team_repository_permission" AS ENUM('pull', 'triage', 'push', 'maintain');--> statement-breakpoint
+CREATE TABLE "github_legacy_team_slug" (
+	"id" text PRIMARY KEY NOT NULL,
+	"subject_type" "access_subject_type" NOT NULL,
+	"subject_id" text NOT NULL,
+	"slug" text NOT NULL,
+	"created_at" timestamp DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "github_team_repo_permission" (
 	"id" text PRIMARY KEY NOT NULL,
 	"team_id" text NOT NULL,
@@ -24,15 +32,16 @@ JOIN "access_target" at ON at."provider" = 'github' AND at."kind" = 'github_team
 WHERE r."github_team_slug" IS NOT NULL
 ORDER BY r."id", at."external_id"
 ON CONFLICT DO NOTHING;--> statement-breakpoint
-DO $$
-DECLARE unconverted integer;
-BEGIN
-  SELECT
-    (SELECT count(*) FROM "team" t WHERE t."github_team_slug" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "access_rule" ar WHERE ar."subject_type" = 'team' AND ar."subject_id" = t."id" AND ar."target_kind" = 'github_team'))
-    + (SELECT count(*) FROM "role_definition" r WHERE r."github_team_slug" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "access_rule" ar WHERE ar."subject_type" = 'role_definition' AND ar."subject_id" = r."id" AND ar."target_kind" = 'github_team'))
-  INTO unconverted;
-  RAISE NOTICE 'github_team_slug: % legacy slug(s) not converted into rules; recreate them on /settings/github/teams', unconverted;
-END $$;--> statement-breakpoint
+INSERT INTO "github_legacy_team_slug" ("id", "subject_type", "subject_id", "slug")
+SELECT gen_random_uuid()::text, 'team', t."id", btrim(t."github_team_slug")
+FROM "team" t
+WHERE btrim(coalesce(t."github_team_slug", '')) <> ''
+  AND NOT EXISTS (SELECT 1 FROM "access_rule" ar WHERE ar."subject_type" = 'team' AND ar."subject_id" = t."id" AND ar."target_kind" = 'github_team');--> statement-breakpoint
+INSERT INTO "github_legacy_team_slug" ("id", "subject_type", "subject_id", "slug")
+SELECT gen_random_uuid()::text, 'role_definition', r."id", btrim(r."github_team_slug")
+FROM "role_definition" r
+WHERE btrim(coalesce(r."github_team_slug", '')) <> ''
+  AND NOT EXISTS (SELECT 1 FROM "access_rule" ar WHERE ar."subject_type" = 'role_definition' AND ar."subject_id" = r."id" AND ar."target_kind" = 'github_team');--> statement-breakpoint
 -- END CUSTOM SQL
 ALTER TABLE "team" DROP COLUMN "github_team_slug";--> statement-breakpoint
 ALTER TABLE "role_definition" DROP COLUMN "github_team_slug";

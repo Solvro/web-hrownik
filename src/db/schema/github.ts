@@ -2,6 +2,7 @@ import { pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
 
 import { id } from "./columns.helpers";
 import {
+  accessSubjectTypeEnum,
   activityTypeEnum,
   repositoryGithubStatusEnum,
   teamRepositoryPermissionEnum,
@@ -112,3 +113,16 @@ export const githubTeamRepoPermission = pgTable(
     unique("github_team_repo_permission_unique").on(table.teamId, table.repoId),
   ],
 );
+
+/**
+ * Team slugs the retired `github_team_slug` columns held, kept until the
+ * board maps (or discards) them on /settings/github/teams.
+ */
+export const githubLegacyTeamSlug = pgTable("github_legacy_team_slug", {
+  id: id(),
+  subjectType: accessSubjectTypeEnum("subject_type").notNull(),
+  // team or role_definition id; not a foreign key, it points at two tables.
+  subjectId: text("subject_id").notNull(),
+  slug: text("slug").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
