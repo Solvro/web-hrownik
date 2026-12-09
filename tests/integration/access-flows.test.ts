@@ -96,10 +96,12 @@ describe("access flows", () => {
       permissions: board,
     });
     const blocker = Promise.withResolvers<boolean>();
+    const acquired = Promise.withResolvers<boolean>();
     const held = withProviderLock(provider.key, 0, async () => {
+      acquired.resolve(true);
       await blocker.promise;
     });
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await acquired.promise;
 
     // The platform is busy: the request doesn't wait long, it queues.
     const { executions } = await commitWithAccessChanges(activate(memberId), {

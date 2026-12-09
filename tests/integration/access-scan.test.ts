@@ -214,11 +214,12 @@ describe("runAccessScan", () => {
 
   it("skips while another scan or batch holds the provider lock", async () => {
     const blocker = Promise.withResolvers<boolean>();
+    const acquired = Promise.withResolvers<boolean>();
     const held = withProviderLock(provider.key, 0, async () => {
+      acquired.resolve(true);
       await blocker.promise;
     });
-    // Give the lock holder a moment to acquire it.
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await acquired.promise;
 
     const outcome = await runAccessScan(provider);
     blocker.resolve(true);
