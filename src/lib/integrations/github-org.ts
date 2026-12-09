@@ -285,18 +285,6 @@ export async function listOutsideCollaborators(): Promise<
   }));
 }
 
-export async function removeOutsideCollaborator(
-  login: string,
-): Promise<ActionResult> {
-  const { octokit, org } = await requireOrgClient();
-  return removal(async () =>
-    octokit.request("DELETE /orgs/{org}/outside_collaborators/{username}", {
-      org,
-      username: login,
-    }),
-  );
-}
-
 // --- Invitations ----------------------------------------------------------
 
 export interface OrgInvitation {

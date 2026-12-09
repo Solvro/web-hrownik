@@ -6,7 +6,6 @@ import { Suspense } from "react";
 import { ContributorsFilters } from "@/components/github/contributors-filters";
 import { ContributorsList } from "@/components/github/contributors-list";
 import type { ContributorEntry } from "@/components/github/contributors-list";
-import { GithubSettingsNav } from "@/components/github/github-settings-nav";
 import {
   ContributorsListSkeleton,
   FiltersSkeleton,
@@ -31,7 +30,6 @@ export default function ContributorsPage() {
       <h1 className="text-2xl font-semibold">
         Kontrybutorzy spoza listy członków
       </h1>
-      <GithubSettingsNav />
       <Suspense fallback={<FiltersSkeleton width="w-36" hasFilter />}>
         <ContributorsFilters />
       </Suspense>

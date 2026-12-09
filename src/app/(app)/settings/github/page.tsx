@@ -10,7 +10,6 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { IntegrationOverviewSection } from "@/components/access/settings/integration-sections";
-import { GithubSettingsNav } from "@/components/github/github-settings-nav";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/db";
 import { externalAccount } from "@/db/schema/access";
@@ -38,8 +37,6 @@ function CountShimmer({ className }: { className?: string }) {
 export default function GithubSettingsPage() {
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">GitHub</h1>
-      <GithubSettingsNav />
       <Suspense fallback={<CountShimmer className="h-32 w-full" />}>
         <IntegrationOverviewSection provider="github" />
       </Suspense>
