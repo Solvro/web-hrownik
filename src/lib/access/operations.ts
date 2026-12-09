@@ -90,6 +90,8 @@ export interface AccessPreviewLabels {
   members: Record<string, string>;
   /** By external_account.id. */
   avatars: Record<string, string>;
+  /** external_account.id of accounts that were matched automatically. */
+  matchedAccounts: string[];
 }
 
 export interface AccessPreview {
@@ -101,7 +103,7 @@ export interface AccessPreview {
 
 export const EMPTY_ACCESS_PREVIEW: AccessPreview = {
   providers: [],
-  labels: { targets: {}, members: {}, avatars: {} },
+  labels: { targets: {}, members: {}, avatars: {}, matchedAccounts: [] },
 };
 
 function configuredProviders(): AccessProvider[] {
@@ -285,7 +287,7 @@ function splitOperations(
 
 async function loadAvatars(
   plans: readonly ProviderPlan[],
-): Promise<Record<string, string>> {
+): Promise<{ avatars: Record<string, string>; matchedAccounts: string[] }> {
   const accountIds = [
     ...new Set(
       plans.flatMap(({ operations }) =>
@@ -296,17 +298,26 @@ async function loadAvatars(
     ),
   ];
   if (accountIds.length === 0) {
-    return {};
+    return { avatars: {}, matchedAccounts: [] };
   }
   const rows = await db
-    .select({ id: externalAccount.id, avatarUrl: externalAccount.avatarUrl })
+    .select({
+      id: externalAccount.id,
+      avatarUrl: externalAccount.avatarUrl,
+      linkSource: externalAccount.linkSource,
+    })
     .from(externalAccount)
     .where(inArray(externalAccount.id, accountIds));
-  return Object.fromEntries(
-    rows.flatMap(({ id, avatarUrl }) =>
-      avatarUrl === null ? [] : [[id, avatarUrl]],
+  return {
+    avatars: Object.fromEntries(
+      rows.flatMap(({ id, avatarUrl }) =>
+        avatarUrl === null ? [] : [[id, avatarUrl]],
+      ),
     ),
-  );
+    matchedAccounts: rows
+      .filter(({ linkSource }) => linkSource === "matched")
+      .map(({ id }) => id),
+  };
 }
 
 /**
@@ -315,7 +326,7 @@ async function loadAvatars(
  */
 function previewLabels<T>(
   planned: PlannedChange<T>,
-  avatars: Record<string, string>,
+  extra: Pick<AccessPreviewLabels, "avatars" | "matchedAccounts">,
 ): AccessPreviewLabels {
   const known: Record<string, string> = {};
   for (const rule of planned.rules) {
@@ -353,7 +364,7 @@ function previewLabels<T>(
       }
     }
   }
-  return { targets, members, avatars };
+  return { targets, members, ...extra };
 }
 
 /**
@@ -375,9 +386,9 @@ export async function previewAccessChanges<T>(
       SNAPSHOT_ISOLATION,
     ),
   );
-  const avatars = await loadAvatars(planned.plans);
+  const accountLabels = await loadAvatars(planned.plans);
   return {
-    labels: previewLabels(planned, avatars),
+    labels: previewLabels(planned, accountLabels),
     providers: planned.plans.map(({ provider, operations }) => {
       const { applicable, blocked } = splitOperations(
         options.permissions,
