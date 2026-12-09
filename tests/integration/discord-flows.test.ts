@@ -533,6 +533,7 @@ describe("discord flows", () => {
         }),
       );
 
+      const before = Date.now();
       const { executions } = await commit(setStatus(memberId, "honorary"), [
         memberId,
       ]);
@@ -542,9 +543,9 @@ describe("discord flows", () => {
       ]);
       const [row] = await db.select().from(accessOperation);
       expect(row.attempts).toBe(1);
-      const delay = (row.nextAttemptAt?.getTime() ?? 0) - Date.now();
-      expect(delay).toBeGreaterThan(25_000);
-      expect(delay).toBeLessThanOrEqual(30_000);
+      const nextAttemptAt = row.nextAttemptAt?.getTime() ?? 0;
+      expect(nextAttemptAt).toBeGreaterThanOrEqual(before + 30_000 - 1000);
+      expect(nextAttemptAt).toBeLessThanOrEqual(Date.now() + 30_000);
 
       await runAccessWorker();
       expect(fakeGuild.calls).toEqual([]);
