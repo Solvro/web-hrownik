@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -83,17 +83,34 @@ describe("github team slug migration", () => {
       for (const statement of customBlock()) {
         await tx.execute(sql.raw(statement));
       }
+      // Other test files may leave legacy slugs behind in the shared
+      // database, so only look at the rows this test created.
+      const subjectIds = [
+        mapped.id,
+        roleRow.id,
+        deleted.id,
+        unknown.id,
+        orphanRole.id,
+      ];
       return {
         mapped: mapped.id,
         role: roleRow.id,
         deleted: deleted.id,
         unknown: unknown.id,
         orphanRole: orphanRole.id,
-        legacy: await tx.select().from(githubLegacyTeamSlug),
+        legacy: await tx
+          .select()
+          .from(githubLegacyTeamSlug)
+          .where(inArray(githubLegacyTeamSlug.subjectId, subjectIds)),
         rows: await tx
           .select()
           .from(accessRule)
-          .where(eq(accessRule.targetKind, "github_team")),
+          .where(
+            and(
+              eq(accessRule.targetKind, "github_team"),
+              inArray(accessRule.subjectId, subjectIds),
+            ),
+          ),
       };
     });
     expect(
