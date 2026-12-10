@@ -1,8 +1,10 @@
 import { RotateCcw, Users } from "lucide-react";
 import Link from "next/link";
 
+import { ImportAccessResults } from "@/components/access/import-access-review";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import type { DescribeLabels } from "@/lib/access/describe";
 import type { RecruitmentImportRowResult } from "@/lib/member-import/recruitment";
 import type { ImportSummary } from "@/lib/member-import/summary";
 
@@ -14,9 +16,11 @@ const outcomeLabels: Record<RecruitmentImportRowResult["outcome"], string> = {
 
 export function RecruitmentImportSummary({
   summary,
+  accessLabels,
   onRestart,
 }: {
   summary: ImportSummary<RecruitmentImportRowResult>;
+  accessLabels?: DescribeLabels;
   onRestart: () => void;
 }) {
   return (
@@ -62,6 +66,8 @@ export function RecruitmentImportSummary({
           </li>
         ))}
       </ul>
+
+      <ImportAccessResults rows={summary.rows} labels={accessLabels} />
 
       <div className="flex flex-wrap gap-2">
         <Button asChild>

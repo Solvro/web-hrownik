@@ -3,6 +3,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
+import type { Transaction } from "@/db";
 import { db } from "@/db";
 import { teamMember } from "@/db/schema/projects";
 import {
@@ -10,8 +11,20 @@ import {
   roleDefinition,
   roleDefinitionPermissionGroup,
 } from "@/db/schema/roles";
+import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
+import {
+  commitWithAccessChanges,
+  previewAccessChanges,
+} from "@/lib/access/operations";
+import { deleteRulesForSubject } from "@/lib/access/state";
 import { getCurrentMember } from "@/lib/current-member";
+import { parseFormDate } from "@/lib/members/role-assignments";
 import { can, getMemberPermissions } from "@/lib/permissions";
+import {
+  endRoleAssignmentRow,
+  insertRoleAssignment,
+} from "@/lib/roles/assignments";
+import { accessApprovalsSchema } from "@/lib/schemas/access";
 import type {
   RoleAssignmentDraft,
   RoleDefinitionFormValues,
@@ -30,10 +43,11 @@ async function assertCanManageRoles() {
   if (!can(permissions, "roles", "write")) {
     throw new Error("Tylko zarząd może zarządzać rolami.");
   }
+  return permissions;
 }
 
-export async function assignRole(memberId: string, input: RoleAssignmentDraft) {
-  await assertCanManageRoles();
+async function prepareAssignRole(memberId: string, input: RoleAssignmentDraft) {
+  const permissions = await assertCanManageRoles();
   const values = roleAssignmentDraftSchema.parse(input);
 
   const role = await db.query.roleDefinition.findFirst({
@@ -58,43 +72,91 @@ export async function assignRole(memberId: string, input: RoleAssignmentDraft) {
     throw new Error("Role projektowe są zarządzane przy projekcie.");
   }
 
-  await db.insert(roleAssignment).values({
+  const mutate = async (tx: Transaction) =>
+    insertRoleAssignment(tx, {
+      memberId,
+      roleDefinitionId: values.roleDefinitionId,
+      boardTermId: role.scope === "board" ? values.boardTermId : null,
+      sectionId: role.scope === "section" ? values.sectionId : null,
+      projectId: null,
+      startedAt: parseFormDate(values.startedAt) ?? new Date(),
+      endedAt: parseFormDate(values.endedAt),
+    });
+  return { permissions, mutate, memberIds: [memberId] };
+}
+
+export async function previewAssignRole(
+  memberId: string,
+  input: RoleAssignmentDraft,
+): Promise<AccessPreview> {
+  const { permissions, mutate, memberIds } = await prepareAssignRole(
     memberId,
-    roleDefinitionId: values.roleDefinitionId,
-    boardTermId: role.scope === "board" ? values.boardTermId : null,
-    sectionId: role.scope === "section" ? values.sectionId : null,
-    projectId: null,
-    startedAt: parseDate(values.startedAt) ?? new Date(),
-    endedAt: parseDate(values.endedAt),
+    input,
+  );
+  return previewAccessChanges(mutate, { memberIds, permissions });
+}
+
+export async function assignRole(
+  memberId: string,
+  input: RoleAssignmentDraft,
+  approved: AccessApprovals = {},
+) {
+  const { permissions, mutate, memberIds } = await prepareAssignRole(
+    memberId,
+    input,
+  );
+  const { executions } = await commitWithAccessChanges(mutate, {
+    memberIds,
+    permissions,
+    approved: accessApprovalsSchema.parse(approved),
+    origin: "role.assign",
   });
 
   revalidatePath(`/members/${memberId}`);
   revalidatePath("/boards");
+  return { executions };
 }
 
-function parseDate(value: string | undefined): Date | null {
-  if (value === undefined || value === "") {
-    return null;
-  }
-  return new Date(`${value}T00:00:00`);
-}
-
-export async function endRoleAssignment(roleAssignmentId: string) {
-  await assertCanManageRoles();
-
+async function prepareEndRoleAssignment(roleAssignmentId: string) {
+  const permissions = await assertCanManageRoles();
   const assignment = await db.query.roleAssignment.findFirst({
     where: eq(roleAssignment.id, roleAssignmentId),
   });
   if (assignment === undefined) {
     throw new Error("Nie znaleziono przypisania roli.");
   }
+  return {
+    permissions,
+    assignment,
+    mutate: async (tx: Transaction) =>
+      endRoleAssignmentRow(tx, roleAssignmentId),
+    memberIds: [assignment.memberId],
+  };
+}
 
-  await db
-    .update(roleAssignment)
-    .set({ endedAt: new Date() })
-    .where(eq(roleAssignment.id, roleAssignmentId));
+export async function previewEndRoleAssignment(
+  roleAssignmentId: string,
+): Promise<AccessPreview> {
+  const { permissions, mutate, memberIds } =
+    await prepareEndRoleAssignment(roleAssignmentId);
+  return previewAccessChanges(mutate, { memberIds, permissions });
+}
+
+export async function endRoleAssignment(
+  roleAssignmentId: string,
+  approved: AccessApprovals = {},
+) {
+  const { permissions, assignment, mutate, memberIds } =
+    await prepareEndRoleAssignment(roleAssignmentId);
+  const { executions } = await commitWithAccessChanges(mutate, {
+    memberIds,
+    permissions,
+    approved: accessApprovalsSchema.parse(approved),
+    origin: "role.end",
+  });
 
   revalidatePath(`/members/${assignment.memberId}`);
+  return { executions };
 }
 
 export async function createRoleDefinition(input: RoleDefinitionFormValues) {
@@ -188,14 +250,18 @@ export async function deleteRoleDefinition(roleDefinitionId: string) {
     );
   }
 
-  await db
-    .delete(roleDefinitionPermissionGroup)
-    .where(
-      eq(roleDefinitionPermissionGroup.roleDefinitionId, roleDefinitionId),
-    );
-  await db
-    .delete(roleDefinition)
-    .where(eq(roleDefinition.id, roleDefinitionId));
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(roleDefinitionPermissionGroup)
+      .where(
+        eq(roleDefinitionPermissionGroup.roleDefinitionId, roleDefinitionId),
+      );
+    await tx
+      .delete(roleDefinition)
+      .where(eq(roleDefinition.id, roleDefinitionId));
+    // Nobody holds the role any more, so its access rules only need to go.
+    await deleteRulesForSubject(tx, "role_definition", roleDefinitionId);
+  });
 
   revalidatePath("/settings/roles");
 }

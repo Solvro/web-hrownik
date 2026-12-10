@@ -2,7 +2,13 @@
 
 import { useState } from "react";
 
-import { assignRole, endRoleAssignment } from "@/actions/roles";
+import {
+  assignRole,
+  endRoleAssignment,
+  previewAssignRole,
+  previewEndRoleAssignment,
+} from "@/actions/roles";
+import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { Button } from "@/components/ui/button";
 import type { RoleAssignmentDraft } from "@/lib/schemas/roles";
 import { showActionError } from "@/lib/show-action-error";
@@ -33,6 +39,7 @@ export function RoleManager({
     roleDefinitionId: "",
   });
   const [pending, setPending] = useState(false);
+  const confirmAccess = useAccessConfirmedSubmit();
 
   async function handleAssign() {
     if (draft.roleDefinitionId === "") {
@@ -40,8 +47,13 @@ export function RoleManager({
     }
     setPending(true);
     try {
-      await assignRole(memberId, draft);
-      setDraft({ roleDefinitionId: "" });
+      const saved = await confirmAccess.run({
+        preview: async () => previewAssignRole(memberId, draft),
+        commit: async (approved) => assignRole(memberId, draft, approved),
+      });
+      if (saved !== null) {
+        setDraft({ roleDefinitionId: "" });
+      }
     } catch (error_) {
       showActionError(error_);
     } finally {
@@ -52,7 +64,12 @@ export function RoleManager({
   async function handleEnd(roleAssignmentId: string) {
     setPending(true);
     try {
-      await endRoleAssignment(roleAssignmentId);
+      await confirmAccess.run({
+        preview: async () => previewEndRoleAssignment(roleAssignmentId),
+        commit: async (approved) =>
+          endRoleAssignment(roleAssignmentId, approved),
+        confirmLabel: "Zakończ rolę",
+      });
     } catch (error_) {
       showActionError(error_);
     } finally {
@@ -62,6 +79,7 @@ export function RoleManager({
 
   return (
     <div className="space-y-2">
+      {confirmAccess.dialog}
       <ul className="divide-y rounded-md border">
         {activeRoles.map((role) => (
           <li

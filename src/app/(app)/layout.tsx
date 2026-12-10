@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { signOutAction } from "@/actions/auth";
+import { integrationSettingsHref } from "@/components/app-nav-items";
 import { AppSidebar } from "@/components/app-sidebar";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,12 +10,13 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
+import { listIntegrationProviders } from "@/lib/access/views";
 import {
   getCurrentMember,
   getSessionAuthIdentity,
   getSessionUser,
 } from "@/lib/current-member";
-import { getMemberPermissions } from "@/lib/permissions";
+import { can, getMemberPermissions } from "@/lib/permissions";
 
 export default async function AppLayout({
   children,
@@ -88,6 +90,12 @@ export default async function AppLayout({
   const sidebarDefaultOpen =
     cookieStore.get("sidebar_state")?.value !== "false";
   const permissions = await getMemberPermissions(member.id);
+  const integrationNavItems = can(permissions, "integrations", "read")
+    ? listIntegrationProviders().map((provider) => ({
+        href: integrationSettingsHref(provider.key),
+        label: provider.label,
+      }))
+    : [];
 
   return (
     <SidebarProvider defaultOpen={sidebarDefaultOpen}>
@@ -97,6 +105,7 @@ export default async function AppLayout({
         memberPhotoUrl={member.photoUrl}
         memberEmail={user.email}
         grantKeys={[...permissions.grants]}
+        integrationNavItems={integrationNavItems}
       />
       <SidebarInset className="min-w-0">
         <header className="flex h-12 items-center border-b px-4">

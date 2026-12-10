@@ -6,7 +6,11 @@ import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import * as z from "zod";
 
-import { assignProjectMemberToTeam } from "@/actions/projects";
+import {
+  assignProjectMemberToTeam,
+  previewAssignProjectMemberToTeam,
+} from "@/actions/projects";
+import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -39,6 +43,7 @@ export function AssignActivityMemberToTeam({
   roleDefinitions: { id: string; name: string }[];
 }) {
   const [open, setOpen] = useState(false);
+  const confirmAccess = useAccessConfirmedSubmit();
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: {
@@ -51,13 +56,20 @@ export function AssignActivityMemberToTeam({
 
   async function onSubmit(values: FormValues) {
     try {
-      await assignProjectMemberToTeam({
+      const input = {
         projectId,
         memberId,
         teamId: values.teamId,
         newTeamName: values.newTeamName,
         roleDefinitionId: values.roleDefinitionId,
+      };
+      const saved = await confirmAccess.run({
+        preview: async () => previewAssignProjectMemberToTeam(input),
+        commit: async (approved) => assignProjectMemberToTeam(input, approved),
       });
+      if (saved === null) {
+        return;
+      }
       form.reset();
       setOpen(false);
     } catch (error) {
@@ -88,6 +100,7 @@ export function AssignActivityMemberToTeam({
       noValidate
       className="bg-muted/40 flex flex-wrap items-start gap-2 rounded-md border p-2"
     >
+      {confirmAccess.dialog}
       <Controller
         name="teamId"
         control={form.control}

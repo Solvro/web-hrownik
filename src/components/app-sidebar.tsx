@@ -1,11 +1,12 @@
 "use client";
 
-import { ChevronsUpDown, LogOut, User } from "lucide-react";
+import { ChevronsUpDown, LogOut, Plug, User } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
 import logoSolvro from "@/assets/logo_solvro.svg";
+import type { IntegrationNavItem } from "@/components/app-nav-items";
 import { appNavItems } from "@/components/app-nav-items";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -54,12 +55,15 @@ export function AppSidebar({
   memberPhotoUrl,
   memberEmail,
   grantKeys,
+  integrationNavItems = [],
 }: {
   memberId: string;
   memberName: string;
   memberPhotoUrl: string | null;
   memberEmail: string;
   grantKeys: string[];
+  /** Registered and configured platforms (empty hides the group). */
+  integrationNavItems?: IntegrationNavItem[];
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -69,9 +73,13 @@ export function AppSidebar({
   const generalNavItems = appNavItems.filter(
     (item) => item.requiredGrant === undefined,
   );
+  const integrationHrefs = new Set(
+    integrationNavItems.map((item) => item.href),
+  );
   const adminNavItems = appNavItems.filter(
     (item) =>
       item.requiredGrant !== undefined &&
+      !integrationHrefs.has(item.href) &&
       grants.has(
         grantKey(item.requiredGrant.resource, item.requiredGrant.action),
       ),
@@ -145,6 +153,29 @@ export function AppSidebar({
                     >
                       <Link href={item.href} onClick={closeMobileSidebar}>
                         <item.icon />
+                        <span>{item.label}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
+        {integrationNavItems.length === 0 ? null : (
+          <SidebarGroup>
+            <SidebarGroupLabel>Integracje</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {integrationNavItems.map((item) => (
+                  <SidebarMenuItem key={item.href}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={pathname.startsWith(item.href)}
+                      tooltip={item.label}
+                    >
+                      <Link href={item.href} onClick={closeMobileSidebar}>
+                        <Plug />
                         <span>{item.label}</span>
                       </Link>
                     </SidebarMenuButton>

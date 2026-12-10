@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";
 
 import { createRoleDefinition, updateRoleDefinition } from "@/actions/roles";
@@ -51,10 +52,13 @@ export function RoleForm({
   role,
   permissionGroups,
   onSaved,
+  accessCard,
 }: {
   role?: RoleDefinitionData;
   permissionGroups: { id: string; name: string }[];
   onSaved: () => void;
+  /** „Dostępy" of an existing role (rules on the platforms). */
+  accessCard?: ReactNode;
 }) {
   const form = useForm<RoleDefinitionFormValues>({
     resolver: zodResolver(roleDefinitionFormSchema),
@@ -78,7 +82,7 @@ export function RoleForm({
   }
 
   return (
-    <DialogContent>
+    <DialogContent className="max-h-[90dvh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>
           {role === undefined ? "Nowa rola" : "Edytuj rolę"}
@@ -165,6 +169,7 @@ export function RoleForm({
           </DialogFooter>
         </FieldGroup>
       </form>
+      {accessCard}
     </DialogContent>
   );
 }
