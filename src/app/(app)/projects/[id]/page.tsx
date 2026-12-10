@@ -405,7 +405,6 @@ export default async function ProjectPage({
                 teamId={teamRow.id}
                 hasAccessProviders={hasAccessProviders}
                 teamName={teamRow.name}
-                githubTeamSlug={teamRow.githubTeamSlug}
                 canManage={false}
                 roleDefinitions={projectRoleDefinitions.map((role) => ({
                   id: role.id,

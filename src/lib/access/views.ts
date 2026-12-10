@@ -8,6 +8,7 @@ import {
   accessRule,
   accessTarget,
   externalAccount,
+  externalMembership,
 } from "@/db/schema/access";
 import { member } from "@/db/schema/members";
 import { project, team } from "@/db/schema/projects";
@@ -490,6 +491,11 @@ export interface ExternalAccountRow {
   isBot: boolean;
   isOwner: boolean;
   lastSeenAt: Date | null;
+  firstSeenAt: Date;
+  /** Role in the organization/guild, when the platform reports one. */
+  orgRole: string | null;
+  /** Names of the teams/roles the account holds. */
+  teams: string[];
   /** The unknown-account discrepancy with candidates and removal, if any. */
   discrepancy: Discrepancy | null;
 }
@@ -512,6 +518,34 @@ export async function listExternalAccounts(
     }),
     getVisibleDiscrepancies(permissions, { provider }),
   ]);
+  const held = await db
+    .select({
+      accountId: externalMembership.externalAccountId,
+      label: accessTarget.label,
+      kind: externalMembership.targetKind,
+    })
+    .from(externalMembership)
+    .innerJoin(
+      accessTarget,
+      and(
+        eq(accessTarget.provider, externalMembership.provider),
+        eq(accessTarget.kind, externalMembership.targetKind),
+        eq(accessTarget.externalId, externalMembership.targetId),
+      ),
+    )
+    .where(
+      and(
+        eq(externalMembership.provider, provider),
+        inArray(externalMembership.targetKind, ["github_team", "discord_role"]),
+      ),
+    );
+  const teamsByAccount = new Map<string, string[]>();
+  for (const row of held) {
+    teamsByAccount.set(row.accountId, [
+      ...(teamsByAccount.get(row.accountId) ?? []),
+      row.label,
+    ]);
+  }
   const byAccount = new Map(
     discrepancies
       .filter(({ kind }) => kind === "unknown_account")
@@ -527,6 +561,12 @@ export async function listExternalAccounts(
     isBot: account.isBot,
     isOwner: account.isOwner,
     lastSeenAt: account.lastSeenAt,
+    firstSeenAt: account.firstSeenAt,
+    orgRole:
+      typeof account.metadata.orgRole === "string"
+        ? account.metadata.orgRole
+        : null,
+    teams: teamsByAccount.get(account.id)?.toSorted() ?? [],
     discrepancy: byAccount.get(account.id) ?? null,
   }));
 }

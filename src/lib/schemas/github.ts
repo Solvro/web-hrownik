@@ -16,3 +16,29 @@ export const githubLoginSchema = z
     /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i,
     "Podaj poprawny login GitHub",
   );
+
+/** What a project team may do on an assigned repository; `admin` is never granted. */
+export const teamRepositoryPermissionOptions = [
+  "pull",
+  "triage",
+  "push",
+  "maintain",
+] as const;
+
+export const teamRepositoryPermissionSchema = z.enum(
+  teamRepositoryPermissionOptions,
+);
+
+export type TeamRepositoryPermission = z.infer<
+  typeof teamRepositoryPermissionSchema
+>;
+
+export const teamRepositoryPermissionLabels: Record<
+  TeamRepositoryPermission,
+  string
+> = {
+  pull: "Odczyt",
+  triage: "Przeglądanie zgłoszeń",
+  push: "Zapis",
+  maintain: "Zarządzanie",
+};

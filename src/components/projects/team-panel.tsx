@@ -5,11 +5,14 @@ import { useCallback, useRef, useState } from "react";
 
 import {
   addTeamMember,
+  assignRepoToTeam,
   deleteTeam,
   previewAddTeamMember,
+  previewAssignRepoToTeam,
   previewDeleteTeam,
   previewRemoveTeamMember,
   previewUpdateTeamMemberDetails,
+  previewUpdateTeamRepositories,
   removeTeamMember,
   updateTeam,
   updateTeamMemberDetails,
@@ -19,6 +22,7 @@ import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirm
 import { DeleteButton } from "@/components/delete-button";
 import { MultiSelect } from "@/components/multi-select";
 import { TeamForm } from "@/components/projects/team-form";
+import { TeamGithubChipControl } from "@/components/projects/team-github-chip";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import {
@@ -38,6 +42,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { TeamGithubChip } from "@/lib/access/github-teams-view";
+import type { AccessTargetRow } from "@/lib/access/views";
+import {
+  teamRepositoryPermissionLabels,
+  teamRepositoryPermissionOptions,
+} from "@/lib/schemas/github";
+import type { TeamRepositoryPermission } from "@/lib/schemas/github";
 import { showActionError } from "@/lib/show-action-error";
 
 interface TeamMemberRow {
@@ -65,13 +76,16 @@ function toDateInput(date: Date | null): string {
 export function TeamPanel({
   teamId,
   teamName,
-  githubTeamSlug,
   members,
   availableMembers,
   repositories,
   selectedRepositoryIds,
+  repositoryPermissions = {},
   canManage,
   hasAccessProviders = true,
+  githubChip,
+  githubTargets = [],
+  canEditMappings = false,
   roleDefinitions,
   projectStartedAt,
   projectEndedAt,
@@ -79,13 +93,16 @@ export function TeamPanel({
 }: {
   teamId: string;
   teamName: string;
-  githubTeamSlug: string | null;
   members: TeamMemberRow[];
   availableMembers: AvailableMember[];
   repositories: { id: string; name: string }[];
   selectedRepositoryIds: string[];
+  repositoryPermissions?: Record<string, TeamRepositoryPermission>;
   canManage: boolean;
   hasAccessProviders?: boolean;
+  githubChip?: TeamGithubChip;
+  githubTargets?: AccessTargetRow[];
+  canEditMappings?: boolean;
   roleDefinitions: { id: string; name: string }[];
   projectStartedAt?: string;
   projectEndedAt?: string;
@@ -186,7 +203,37 @@ export function TeamPanel({
   async function handleRepositoryChange(nextRepositoryIds: string[]) {
     setPending(true);
     try {
-      await updateTeamRepositories(teamId, nextRepositoryIds);
+      const saved = await runConfirmed({
+        preview: async () =>
+          previewUpdateTeamRepositories(teamId, nextRepositoryIds),
+        commit: async (approved) =>
+          updateTeamRepositories(teamId, nextRepositoryIds, approved),
+      });
+      if (saved === null) {
+        router.refresh();
+      }
+    } catch (error_) {
+      showActionError(error_);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function handlePermissionChange(
+    projectRepositoryId: string,
+    permission: TeamRepositoryPermission,
+  ) {
+    setPending(true);
+    try {
+      const saved = await runConfirmed({
+        preview: async () =>
+          previewAssignRepoToTeam(projectRepositoryId, teamId, permission),
+        commit: async (approved) =>
+          assignRepoToTeam(projectRepositoryId, teamId, permission, approved),
+      });
+      if (saved === null) {
+        router.refresh();
+      }
     } catch (error_) {
       showActionError(error_);
     } finally {
@@ -244,13 +291,18 @@ export function TeamPanel({
   return (
     <div className="space-y-2">
       {confirmAccess.dialog}
+      {githubChip === undefined ? null : (
+        <TeamGithubChipControl
+          teamId={teamId}
+          chip={githubChip}
+          targets={githubTargets}
+          canEdit={canEditMappings}
+        />
+      )}
       {canManage ? (
         <div className="space-y-2">
           <TeamForm
-            defaultValues={{
-              name: teamName,
-              githubTeamSlug: githubTeamSlug ?? "",
-            }}
+            defaultValues={{ name: teamName }}
             submitLabel="Zapisz zespół"
             onSubmit={async (values) => updateTeam(teamId, values)}
           />
@@ -395,7 +447,45 @@ export function TeamPanel({
             onChange={(value) => void handleRepositoryChange(value)}
             placeholder="Wybierz repozytoria"
           />
-        ) : selectedRepositoryIds.length === 0 ? (
+        ) : null}
+        {canManage && selectedRepositoryIds.length > 0 ? (
+          <ul className="space-y-1">
+            {repositories
+              .filter((repo) => selectedRepositoryIds.includes(repo.id))
+              .map((repo) => (
+                <li
+                  key={repo.id}
+                  className="flex items-center justify-between gap-2 text-sm"
+                >
+                  <span className="truncate">{repo.name}</span>
+                  <Select
+                    value={repositoryPermissions[repo.id] ?? "push"}
+                    disabled={pending}
+                    onValueChange={(value) => {
+                      void handlePermissionChange(
+                        repo.id,
+                        value as TeamRepositoryPermission,
+                      );
+                    }}
+                  >
+                    <SelectTrigger
+                      className="h-7 w-44"
+                      aria-label={`Uprawnienie do ${repo.name}`}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {teamRepositoryPermissionOptions.map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {teamRepositoryPermissionLabels[option]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </li>
+              ))}
+          </ul>
+        ) : canManage ? null : selectedRepositoryIds.length === 0 ? (
           <p className="text-muted-foreground text-sm">
             Brak przypisanych repozytoriów
           </p>

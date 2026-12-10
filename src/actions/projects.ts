@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import * as z from "zod";
@@ -41,9 +41,10 @@ import {
   updateTeamMemberRow,
 } from "@/lib/projects/mutations";
 import { accessApprovalsSchema } from "@/lib/schemas/access";
+import { teamRepositoryPermissionSchema } from "@/lib/schemas/github";
+import type { TeamRepositoryPermission } from "@/lib/schemas/github";
 import { projectFormSchema, teamFormSchema } from "@/lib/schemas/projects";
 import type { ProjectFormValues, TeamFormInput } from "@/lib/schemas/projects";
-import { grantTeamAccess, revokeTeamAccess } from "@/lib/team-sync";
 
 const assignProjectMemberToTeamSchema = z.object({
   projectId: z.string().trim().min(1),
@@ -328,7 +329,7 @@ export async function addTeamMember(
   roleDefinitionId: string,
   approved: AccessApprovals = {},
 ) {
-  const { permissions, teamRow, memberRow, memberIds, mutate } =
+  const { permissions, teamRow, memberIds, mutate } =
     await prepareAddTeamMember(teamId, memberId, roleDefinitionId);
   const { executions } = await commitWithAccessChanges(mutate, {
     memberIds,
@@ -336,7 +337,6 @@ export async function addTeamMember(
     approved: accessApprovalsSchema.parse(approved),
     origin: "team.member.add",
   });
-  await grantTeamAccess(teamRow, memberRow);
   revalidatePath(`/projects/${teamRow.projectId}`);
   return { executions };
 }
@@ -374,18 +374,14 @@ export async function assignProjectMemberToTeam(
   input: z.input<typeof assignProjectMemberToTeamSchema>,
   approved: AccessApprovals = {},
 ) {
-  const { permissions, values, memberRow, memberIds, mutate } =
+  const { permissions, values, memberIds, mutate } =
     await prepareAssignProjectMemberToTeam(input);
-  const { result: teamRow, executions } = await commitWithAccessChanges(
-    mutate,
-    {
-      memberIds,
-      permissions,
-      approved: accessApprovalsSchema.parse(approved),
-      origin: "team.member.add",
-    },
-  );
-  await grantTeamAccess(teamRow, memberRow);
+  const { executions } = await commitWithAccessChanges(mutate, {
+    memberIds,
+    permissions,
+    approved: accessApprovalsSchema.parse(approved),
+    origin: "team.member.add",
+  });
 
   revalidatePath(`/projects/${values.projectId}`);
   revalidatePath(`/projects/${values.projectId}/activity`);
@@ -438,7 +434,7 @@ export async function updateTeamMemberDetails(
   input: { roleDefinitionId: string; joinedAt: string; leftAt: string },
   approved: AccessApprovals = {},
 ) {
-  const { permissions, membership, leftAt, memberIds, mutate } =
+  const { permissions, membership, memberIds, mutate } =
     await prepareUpdateTeamMemberDetails(teamMemberId, input);
   const { executions } = await commitWithAccessChanges(mutate, {
     memberIds,
@@ -446,13 +442,6 @@ export async function updateTeamMemberDetails(
     approved: accessApprovalsSchema.parse(approved),
     origin: "team.member.update",
   });
-
-  if (membership.leftAt === null && leftAt !== null) {
-    await revokeTeamAccess(membership.team, membership.member);
-  }
-  if (membership.leftAt !== null && leftAt === null) {
-    await grantTeamAccess(membership.team, membership.member);
-  }
 
   revalidatePath(`/projects/${membership.team.projectId}`);
   return { executions };
@@ -495,12 +484,11 @@ export async function removeTeamMember(
     approved: accessApprovalsSchema.parse(approved),
     origin: "team.member.remove",
   });
-  await revokeTeamAccess(membership.team, membership.member);
   revalidatePath(`/projects/${membership.team.projectId}`);
   return { executions };
 }
 
-export async function updateTeamRepositories(
+async function prepareTeamRepositories(
   teamId: string,
   projectRepositoryIds: string[],
 ) {
@@ -508,55 +496,138 @@ export async function updateTeamRepositories(
   if (teamRow === undefined) {
     throw new Error("Nie znaleziono zespołu.");
   }
-  await assertCanManageProject(teamRow.projectId);
-
-  await db.delete(teamRepository).where(eq(teamRepository.teamId, teamId));
-  if (projectRepositoryIds.length > 0) {
-    const repos = await db.query.projectRepository.findMany({
-      where: and(
-        eq(projectRepository.projectId, teamRow.projectId),
-        inArray(projectRepository.id, projectRepositoryIds),
-      ),
+  const permissions = await assertCanManageProject(teamRow.projectId);
+  const mutate = async (tx: Transaction) => {
+    // Keep the permission chosen for repositories that stay assigned.
+    const previous = await tx.query.teamRepository.findMany({
+      where: eq(teamRepository.teamId, teamId),
     });
-    if (repos.length > 0) {
-      await db.insert(teamRepository).values(
-        repos.map((repo) => ({
-          teamId,
-          projectRepositoryId: repo.id,
-        })),
-      );
+    const kept = new Map(
+      previous.map((row) => [row.projectRepositoryId, row.permission]),
+    );
+    await tx.delete(teamRepository).where(eq(teamRepository.teamId, teamId));
+    if (projectRepositoryIds.length > 0) {
+      const repos = await tx.query.projectRepository.findMany({
+        where: and(
+          eq(projectRepository.projectId, teamRow.projectId),
+          inArray(projectRepository.id, projectRepositoryIds),
+        ),
+      });
+      if (repos.length > 0) {
+        await tx.insert(teamRepository).values(
+          repos.map((repo) => ({
+            teamId,
+            projectRepositoryId: repo.id,
+            permission: kept.get(repo.id) ?? "push",
+          })),
+        );
+      }
     }
-  }
-  revalidatePath(`/projects/${teamRow.projectId}`);
+  };
+  return { teamRow, permissions, mutate };
 }
 
-export async function assignRepoToTeam(
+/** GitHub repository permissions the assignment would change. */
+export async function previewUpdateTeamRepositories(
+  teamId: string,
+  projectRepositoryIds: string[],
+): Promise<AccessPreview> {
+  const { permissions, mutate } = await prepareTeamRepositories(
+    teamId,
+    projectRepositoryIds,
+  );
+  return previewAccessChanges(mutate, { memberIds: [], permissions });
+}
+
+export async function updateTeamRepositories(
+  teamId: string,
+  projectRepositoryIds: string[],
+  approved: AccessApprovals = {},
+) {
+  const { teamRow, permissions, mutate } = await prepareTeamRepositories(
+    teamId,
+    projectRepositoryIds,
+  );
+  const { executions } = await commitWithAccessChanges(mutate, {
+    memberIds: [],
+    permissions,
+    approved: accessApprovalsSchema.parse(approved),
+    origin: "team.repositories.update",
+  });
+  revalidatePath(`/projects/${teamRow.projectId}`);
+  return { executions };
+}
+
+async function prepareAssignRepoToTeam(
   projectRepositoryId: string,
   teamId: string,
+  permission: TeamRepositoryPermission,
 ) {
+  const parsedPermission = teamRepositoryPermissionSchema.parse(permission);
   const repo = await db.query.projectRepository.findFirst({
     where: eq(projectRepository.id, projectRepositoryId),
   });
   if (repo === undefined) {
     throw new Error("Nie znaleziono repozytorium.");
   }
-  await assertCanManageProject(repo.projectId);
-
-  const existing = await db.query.teamRepository.findFirst({
-    where: and(
-      eq(teamRepository.teamId, teamId),
-      eq(teamRepository.projectRepositoryId, projectRepositoryId),
-    ),
-  });
-  if (existing !== undefined) {
-    return;
+  const permissions = await assertCanManageProject(repo.projectId);
+  const teamRow = await db.query.team.findFirst({ where: eq(team.id, teamId) });
+  if (teamRow === undefined) {
+    throw new Error("Nie znaleziono zespołu.");
   }
+  if (teamRow.projectId !== repo.projectId) {
+    throw new Error(
+      "Zespół i repozytorium muszą należeć do tego samego projektu.",
+    );
+  }
+  const mutate = async (tx: Transaction) => {
+    await tx
+      .insert(teamRepository)
+      .values({
+        teamId,
+        projectRepositoryId,
+        permission: parsedPermission,
+      })
+      .onConflictDoUpdate({
+        target: [teamRepository.teamId, teamRepository.projectRepositoryId],
+        set: { permission: parsedPermission },
+      });
+  };
+  return { repo, permissions, mutate };
+}
 
-  await db.insert(teamRepository).values({
-    teamId,
+export async function previewAssignRepoToTeam(
+  projectRepositoryId: string,
+  teamId: string,
+  permission: TeamRepositoryPermission = "push",
+): Promise<AccessPreview> {
+  const { permissions, mutate } = await prepareAssignRepoToTeam(
     projectRepositoryId,
+    teamId,
+    permission,
+  );
+  return previewAccessChanges(mutate, { memberIds: [], permissions });
+}
+
+export async function assignRepoToTeam(
+  projectRepositoryId: string,
+  teamId: string,
+  permission: TeamRepositoryPermission = "push",
+  approved: AccessApprovals = {},
+) {
+  const { repo, permissions, mutate } = await prepareAssignRepoToTeam(
+    projectRepositoryId,
+    teamId,
+    permission,
+  );
+  const { executions } = await commitWithAccessChanges(mutate, {
+    memberIds: [],
+    permissions,
+    approved: accessApprovalsSchema.parse(approved),
+    origin: "team.repositories.assign",
   });
   revalidatePath(`/projects/${repo.projectId}`);
+  return { executions };
 }
 
 /** Manual "Synchronizuj aktywność" button — initial data collection or a
@@ -687,24 +758,12 @@ export async function deleteProject(
   const { permissions, memberIds, mutate } =
     await prepareDeleteProject(projectId);
 
-  const teams = await db.query.team.findMany({
-    where: eq(team.projectId, projectId),
-    with: {
-      members: { where: isNull(teamMember.leftAt), with: { member: true } },
-    },
-  });
   const { executions } = await commitWithAccessChanges(mutate, {
     memberIds,
     permissions,
     approved: accessApprovalsSchema.parse(approved),
     origin: "project.delete",
   });
-  // Legacy team sync, only once the deletion is committed.
-  for (const teamRow of teams) {
-    for (const membership of teamRow.members) {
-      await revokeTeamAccess(teamRow, membership.member);
-    }
-  }
 
   revalidatePath("/projects");
   return redirectUnlessResultsMatter("/projects", executions);

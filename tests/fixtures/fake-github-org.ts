@@ -43,6 +43,12 @@ export interface FakeOrgWorld {
   failNextWrite: Error[];
   /** team id → users invited to the org together with a team membership. */
   pendingTeamMembers: Map<number, Map<number, "member" | "maintainer">>;
+  /** team id → repo full name → permission. */
+  teamRepos: Map<number, Map<string, string>>;
+  /** repo full name → user id → direct permission. */
+  repoCollaborators: Map<string, Map<number, string>>;
+  /** repo full name → numeric id. */
+  repoIds: Map<string, number>;
   /** Everything a write call did, in order, e.g. `invite 5`. */
   writes: string[];
   /** Makes every read throw (a scan that must not publish). */
@@ -61,6 +67,9 @@ export function createWorld(org = "Solvro"): FakeOrgWorld {
     teams: [],
     teamMembers: new Map(),
     pendingTeamMembers: new Map(),
+    teamRepos: new Map(),
+    repoCollaborators: new Map(),
+    repoIds: new Map(),
     installation: {
       installationId: 1,
       permissions: {
@@ -341,6 +350,57 @@ export function installFakeGithubOrg(
       ? null
       : { state: "pending" as const, role: pending };
   });
+
+  client.listTeamRepos.mockImplementation(async (slug) => {
+    const found = teamBySlug(world, slug);
+    return [...(world.teamRepos.get(found.id) ?? [])].map(
+      ([fullName, permission]) => ({
+        id: world.repoIds.get(fullName) ?? 0,
+        fullName,
+        permission: permission as
+          "pull" | "triage" | "push" | "maintain" | "admin",
+      }),
+    );
+  });
+  client.listRepoDirectCollaborators.mockImplementation(async (owner, repo) =>
+    [...(world.repoCollaborators.get(`${owner}/${repo}`) ?? [])].map(
+      ([userId, permission]) => ({
+        id: userId,
+        login: userById(world, userId)?.login ?? `user-${String(userId)}`,
+        permission: permission as
+          "pull" | "triage" | "push" | "maintain" | "admin",
+      }),
+    ),
+  );
+  client.setTeamRepoPermission.mockImplementation(
+    async (slug, owner, repo, permission) => {
+      write(`teamrepo ${slug} ${owner}/${repo} ${permission}`);
+      const found = teamBySlug(world, slug);
+      const repos = world.teamRepos.get(found.id) ?? new Map<string, string>();
+      repos.set(`${owner}/${repo}`, permission);
+      world.teamRepos.set(found.id, repos);
+    },
+  );
+  client.removeTeamRepo.mockImplementation(async (slug, owner, repo) => {
+    write(`unteamrepo ${slug} ${owner}/${repo}`);
+    const found = teamBySlug(world, slug);
+    return {
+      alreadyDone:
+        world.teamRepos.get(found.id)?.delete(`${owner}/${repo}`) !== true,
+    };
+  });
+  client.removeRepoCollaborator.mockImplementation(
+    async (owner, repo, login) => {
+      write(`uncollab ${owner}/${repo} ${login}`);
+      const user = userByLogin(world, login);
+      return {
+        alreadyDone:
+          user === undefined ||
+          world.repoCollaborators.get(`${owner}/${repo}`)?.delete(user.id) !==
+            true,
+      };
+    },
+  );
 
   client.inviteToOrg.mockImplementation(async (userId) => {
     write(`invite ${String(userId)}`);

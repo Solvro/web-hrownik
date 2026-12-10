@@ -12,10 +12,15 @@ import { githubActivityEvent } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
 import { project, projectStatus } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
-import { listIntegrationProviders } from "@/lib/access/views";
+import type { TeamGithubChip } from "@/lib/access/github-teams-view";
+import { loadTeamGithubChips } from "@/lib/access/github-teams-view";
+import {
+  listAccessTargets,
+  listIntegrationProviders,
+} from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
 import { listOrgReposOrEmpty } from "@/lib/integrations/github";
-import { canManageProject, getMemberPermissions } from "@/lib/permissions";
+import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import { toProjectStartDate } from "@/lib/project-dates";
 
 export default async function EditProjectPage({
@@ -61,6 +66,15 @@ export default async function EditProjectPage({
     );
   }
 
+  const githubConfigured = listIntegrationProviders().some(
+    ({ key }) => key === "github",
+  );
+  const githubChips: Record<string, TeamGithubChip> = githubConfigured
+    ? await loadTeamGithubChips(projectRow.id)
+    : {};
+  const githubTargets = githubConfigured
+    ? await listAccessTargets("github")
+    : [];
   const [
     allMembers,
     projectRoleDefinitions,
@@ -215,8 +229,12 @@ export default async function EditProjectPage({
                 <TeamPanel
                   teamId={teamRow.id}
                   hasAccessProviders={hasAccessProviders}
+                  githubChip={githubChips[teamRow.id]}
+                  githubTargets={githubTargets.filter(
+                    ({ kind }) => kind === "github_team",
+                  )}
+                  canEditMappings={can(permissions, "integrations", "write")}
                   teamName={teamRow.name}
-                  githubTeamSlug={teamRow.githubTeamSlug}
                   canManage
                   roleDefinitions={projectTeamRoleDefinitions.map((role) => ({
                     id: role.id,
@@ -237,6 +255,12 @@ export default async function EditProjectPage({
                   }))}
                   selectedRepositoryIds={teamRow.repositories.map(
                     (repo) => repo.projectRepositoryId,
+                  )}
+                  repositoryPermissions={Object.fromEntries(
+                    teamRow.repositories.map((repo) => [
+                      repo.projectRepositoryId,
+                      repo.permission,
+                    ]),
                   )}
                   availableMembers={availableMembersTyped}
                   projectStartedAt={projectStartDate ?? undefined}

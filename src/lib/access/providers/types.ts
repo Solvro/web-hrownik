@@ -1,4 +1,4 @@
-import type { Transaction } from "@/db";
+import type { DatabaseExecutor, Transaction } from "@/db";
 import type { MemberStatus } from "@/lib/schemas/members";
 
 import type {
@@ -240,6 +240,16 @@ export interface AccessProvider {
     operation: PlannedOperation,
     context: ProviderDiscrepancyContext,
   ) => Promise<boolean>;
+  /**
+   * Operations on targets themselves (e.g. GitHub repo permissions) that
+   * the database currently implies. Called inside the transaction of a
+   * previewed/committed mutation, before and after it; the core offers
+   * those that appear only afterwards.
+   */
+  listTargetOperations?: (
+    executor: DatabaseExecutor,
+    targets: readonly TargetState[],
+  ) => Promise<PlannedOperation[]>;
   /** Provider-specific discrepancies (e.g. GitHub repo permissions), from the database only. */
   listDiscrepancies?: (
     context: ProviderDiscrepancyContext,
