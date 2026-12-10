@@ -295,8 +295,15 @@ export function MemberForm({
                 {...field}
                 id={field.name}
                 placeholder="nazwa-uzytkownika"
+                disabled={!fullAccess}
                 aria-invalid={fieldState.invalid}
               />
+              {fullAccess ? null : (
+                <FieldDescription>
+                  Konto GitHub łączysz przyciskiem „Połącz GitHub” na swoim
+                  profilu.
+                </FieldDescription>
+              )}
               {fieldState.invalid ? (
                 <FieldError errors={[fieldState.error]} />
               ) : null}

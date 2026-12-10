@@ -1,4 +1,4 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 
 import type { DatabaseExecutor } from "@/db";
 import { externalAccount } from "@/db/schema/access";
@@ -6,6 +6,12 @@ import { member } from "@/db/schema/members";
 import type { AccountLinkInput } from "@/lib/schemas/access";
 
 import { recordAccessEvent } from "./audit";
+
+const ALREADY_LINKED_MESSAGE =
+  "To konto jest już powiązane z innym członkiem. Najpierw je odłącz.";
+
+/** A link that cannot happen because of the current data (not a bug). */
+export class AccountLinkConflictError extends Error {}
 
 type AccountRow = typeof externalAccount.$inferSelect;
 
@@ -41,7 +47,8 @@ async function resolveAccount(
   if (existing !== undefined) {
     return existing;
   }
-  const [created] = await executor
+  // A concurrent link of the same new account may insert it first.
+  const inserted = await executor
     .insert(externalAccount)
     .values({
       provider: newAccount.provider,
@@ -49,8 +56,23 @@ async function resolveAccount(
       handle: newAccount.handle,
       displayName: newAccount.displayName,
     })
+    .onConflictDoNothing({
+      target: [externalAccount.provider, externalAccount.externalId],
+    })
     .returning();
-  return created;
+  if (inserted.length > 0) {
+    return inserted[0];
+  }
+  const winner = await executor.query.externalAccount.findFirst({
+    where: and(
+      eq(externalAccount.provider, newAccount.provider),
+      eq(externalAccount.externalId, newAccount.externalId),
+    ),
+  });
+  if (winner === undefined) {
+    throw new Error("Nie znaleziono konta.");
+  }
+  return winner;
 }
 
 /**
@@ -64,6 +86,7 @@ export async function linkAccountToMember(
   input: AccountLinkInput,
   memberId: string,
   actorMemberId: string | null,
+  linkSource: "manual" | "oauth" = "manual",
 ): Promise<{ accountId: string; previousAccountId: string | null }> {
   const memberRow = await executor.query.member.findFirst({
     where: eq(member.id, memberId),
@@ -76,9 +99,7 @@ export async function linkAccountToMember(
     return { accountId: account.id, previousAccountId: null };
   }
   if (account.memberId !== null) {
-    throw new Error(
-      "To konto jest już powiązane z innym członkiem. Najpierw je odłącz.",
-    );
+    throw new AccountLinkConflictError(ALREADY_LINKED_MESSAGE);
   }
 
   const previous = await executor.query.externalAccount.findFirst({
@@ -106,15 +127,26 @@ export async function linkAccountToMember(
     });
   }
 
-  await executor
+  // Conditional, so of two concurrent links exactly one wins.
+  const linked = await executor
     .update(externalAccount)
     .set({
       memberId,
       disposition: "linked",
-      linkSource: "manual",
+      linkSource,
       ignoreReason: null,
+      ...("newAccount" in input && {
+        handle: input.newAccount.handle,
+        displayName: input.newAccount.displayName,
+      }),
     })
-    .where(eq(externalAccount.id, account.id));
+    .where(
+      and(eq(externalAccount.id, account.id), isNull(externalAccount.memberId)),
+    )
+    .returning({ id: externalAccount.id });
+  if (linked.length === 0) {
+    throw new AccountLinkConflictError(ALREADY_LINKED_MESSAGE);
+  }
   await recordAccessEvent(executor, {
     provider: account.provider,
     action: "link",

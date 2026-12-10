@@ -176,6 +176,7 @@ export function useImportAccessReview() {
                         operation={operation}
                         labels={row.preview.labels}
                         avatars={row.preview.labels.avatars}
+                        matchedAccounts={row.preview.labels.matchedAccounts}
                         reasons={[
                           ACCESS_PROVIDER_LABELS[provider.key],
                           ...operation.reasons,

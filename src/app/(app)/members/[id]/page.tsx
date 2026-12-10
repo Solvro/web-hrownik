@@ -7,6 +7,8 @@ import { deleteMember, previewDeleteMember } from "@/actions/members";
 import { MemberAccessCard } from "@/components/access/member-access-card";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { DeleteButton } from "@/components/delete-button";
+import { GithubConnectCard } from "@/components/github/github-connect-card";
+import { GithubLinkNotice } from "@/components/github/github-link-notice";
 import { MemberActivityCard } from "@/components/members/member-activity-card";
 import { MemberContactPills } from "@/components/members/member-contact-pills";
 import { RoleManager } from "@/components/members/role-manager";
@@ -16,7 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/db";
-import { externalAccount } from "@/db/schema/access";
+import { accessLinkRequest, externalAccount } from "@/db/schema/access";
 import { boardTerm } from "@/db/schema/boards";
 import { githubActivityEvent } from "@/db/schema/github";
 import { member, memberHrNote } from "@/db/schema/members";
@@ -25,6 +27,7 @@ import { section } from "@/db/schema/sections";
 import { loadGithubMemberWarnings } from "@/lib/access/providers/github-warnings";
 import { getMemberAccess, listIntegrationProviders } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
+import { isGithubOAuthConfigured } from "@/lib/github-oauth";
 import {
   fallbackActivityTitle,
   getMemberDailyActivity,
@@ -39,11 +42,14 @@ const RECENT_ACTIVITY_PREVIEW_LIMIT = 5;
 
 export default async function MemberProfilePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ github?: string }>;
 }) {
   const hasAccessProviders = listIntegrationProviders().length > 0;
   const { id } = await params;
+  const { github: githubResult } = await searchParams;
 
   const profile = await db.query.member.findFirst({
     where: eq(member.id, id),
@@ -141,8 +147,31 @@ export default async function MemberProfilePage({
     columns: { handle: true },
   });
 
+  const isOwnProfile = currentMember?.id === id;
+  const showGithubConnect = isOwnProfile && isGithubOAuthConfigured();
+  const [githubAccount, pendingGithubRequest] = showGithubConnect
+    ? await Promise.all([
+        db.query.externalAccount.findFirst({
+          where: and(
+            eq(externalAccount.provider, "github"),
+            eq(externalAccount.memberId, id),
+          ),
+          columns: { handle: true },
+        }),
+        db.query.accessLinkRequest.findFirst({
+          where: and(
+            eq(accessLinkRequest.memberId, id),
+            eq(accessLinkRequest.provider, "github"),
+            eq(accessLinkRequest.status, "pending"),
+          ),
+          columns: { handle: true },
+        }),
+      ])
+    : [undefined, undefined];
+
   return (
     <div className="max-w-5xl space-y-8">
+      <GithubLinkNotice result={isOwnProfile ? githubResult : undefined} />
       {githubWarnings.length > 0 ? (
         <div className="border-warning/40 bg-warning/10 space-y-1 rounded-md border p-3 text-sm">
           <p className="font-medium">GitHub</p>
@@ -265,6 +294,13 @@ export default async function MemberProfilePage({
             </p>
           </CardContent>
         </Card>
+      ) : null}
+
+      {showGithubConnect ? (
+        <GithubConnectCard
+          linkedHandle={githubAccount?.handle ?? null}
+          pendingHandle={pendingGithubRequest?.handle ?? null}
+        />
       ) : null}
 
       <MemberAccessCard providers={memberAccess} canAct={canActOnAccess} />

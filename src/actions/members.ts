@@ -1,10 +1,11 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 import type { Transaction } from "@/db";
 import { db } from "@/db";
+import { externalAccount } from "@/db/schema/access";
 import { member } from "@/db/schema/members";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
 import {
@@ -193,6 +194,38 @@ async function prepareUpdateMember(
       current: current?.discordHandleHint ?? null,
       next: emptyToNull(values.discordHandleHint),
     });
+  }
+  if (!fullAccess && values.githubUsername !== undefined) {
+    // The login follows the linked account; only the board may change it.
+    const current = await db.query.member.findFirst({
+      columns: { githubUsername: true },
+      where: eq(member.id, memberId),
+    });
+    if (
+      emptyToNull(values.githubUsername) !== (current?.githubUsername ?? null)
+    ) {
+      throw new Error(
+        "Login GitHub zmienia się przez przycisk „Połącz GitHub”.",
+      );
+    }
+  }
+  if (fullAccess && values.githubUsername !== undefined) {
+    const next = emptyToNull(values.githubUsername);
+    const linked = await db.query.externalAccount.findFirst({
+      columns: { handle: true },
+      where: and(
+        eq(externalAccount.provider, "github"),
+        eq(externalAccount.memberId, memberId),
+      ),
+    });
+    if (
+      linked !== undefined &&
+      (linked.handle ?? "").toLowerCase() !== (next ?? "").trim().toLowerCase()
+    ) {
+      throw new Error(
+        "To zmiana konta GitHub — użyj „Powiąż po loginie…” w ustawieniach GitHuba, aby zobaczyć zmiany dostępów.",
+      );
+    }
   }
   // fullName, status, bio, HR notes, emails and roles are board-only;
   // everything else (socials + study data) is self-editable per FEATURES.md.

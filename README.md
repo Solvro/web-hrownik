@@ -52,3 +52,44 @@ TEST_DATABASE_URL=postgresql://hrownik:hrownik@localhost:5432/hrownik pnpm test
 ```
 
 Integration tests create a throwaway database on the server `TEST_DATABASE_URL` points at (migrated and seeded from scratch) and drop it when they finish, so the database named in the URL is never modified.
+
+## Integrations (Discord and GitHub)
+
+Integrations are optional: a provider whose variables are missing is simply disabled. Scans never change a platform. Access changes are always shown as a diff and applied only after confirmation.
+
+### Environment variables
+
+| Variable                                                             | Purpose                                                     |
+| -------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `BETTER_AUTH_SECRET`                                                 | Signs sessions and the GitHub OAuth state cookie.           |
+| `CRON_SECRET`                                                        | Bearer token required by the cron endpoints.                |
+| `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `DISCORD_INVITE_CHANNEL_ID` | Discord bot, server and the channel invites are created in. |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG`              | GitHub App and the organization it is installed on.         |
+| `GITHUB_WEBHOOK_SECRET`                                              | Verifies webhook deliveries.                                |
+| `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`                   | OAuth, so members can link their own GitHub account.        |
+
+### Discord bot
+
+Enable the **Server Members** privileged intent. Permissions: View Channels, Create Invite, Manage Roles and Kick Members. The bot's role must sit above every role HRownik maps.
+
+### GitHub App
+
+- Organization permissions: Members (read and write).
+- Repository permissions: Administration (read and write, for team repository permissions), Contents, Issues, Pull requests and Metadata (read).
+- Webhook URL `<NEXT_PUBLIC_APP_URL>/api/v1/webhooks/github` with the secret from `GITHUB_WEBHOOK_SECRET`. Subscribe to: organization, membership, team, member, repository, installation, installation_repositories, push, pull_request and issues.
+- Callback URL (user authorization): `<NEXT_PUBLIC_APP_URL>/api/v1/github/oauth/callback`.
+
+### Cron
+
+Schedule both endpoints with `Authorization: Bearer $CRON_SECRET`:
+
+```bash
+curl -X POST -H "Authorization: Bearer $CRON_SECRET" "$NEXT_PUBLIC_APP_URL/api/v1/cron/access-scan"    # e.g. hourly
+curl -X POST -H "Authorization: Bearer $CRON_SECRET" "$NEXT_PUBLIC_APP_URL/api/v1/cron/access-worker"  # e.g. every 5 minutes
+```
+
+### First deploy checklist
+
+1. Deploy with the variables above and run the migrations.
+2. Run the first scan (`access-scan`).
+3. Review the discovered accounts, proposed mappings and rules in the integration settings before applying anything. Nothing is changed on Discord or GitHub until you confirm a diff.

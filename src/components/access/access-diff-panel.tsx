@@ -97,6 +97,7 @@ function ProviderSection({
             operation={operation}
             labels={preview.labels}
             avatars={preview.labels.avatars}
+            matchedAccounts={preview.labels.matchedAccounts}
             showMember={showMember}
             reasons={operation.reasons}
             note={
@@ -113,6 +114,7 @@ function ProviderSection({
             operation={operation}
             labels={preview.labels}
             avatars={preview.labels.avatars}
+            matchedAccounts={preview.labels.matchedAccounts}
             showMember={showMember}
             blocked
             reasons={operation.reasons}

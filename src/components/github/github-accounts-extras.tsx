@@ -1,6 +1,7 @@
 import { asc } from "drizzle-orm";
 
 import { GithubLinkByLoginDialog } from "@/components/github/github-link-by-login-dialog";
+import { GithubLinkRequests } from "@/components/github/github-link-requests";
 import { GithubRenameProposals } from "@/components/github/github-rename-proposals";
 import { db } from "@/db";
 import { member } from "@/db/schema/members";
@@ -28,6 +29,7 @@ export async function GithubAccountsExtras() {
       <div>
         <GithubLinkByLoginDialog members={members} />
       </div>
+      <GithubLinkRequests />
       <GithubRenameProposals proposals={renames} />
     </div>
   );
