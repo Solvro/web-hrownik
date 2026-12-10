@@ -1,16 +1,18 @@
 import { and, eq, isNotNull } from "drizzle-orm";
 
-import type { DatabaseExecutor } from "@/db";
+import type { DatabaseExecutor, Transaction } from "@/db";
 import { db } from "@/db";
 import { member, memberEmail } from "@/db/schema/members";
 import { memberRecruitment } from "@/db/schema/recruitment";
+import type { BatchExecutionResult } from "@/lib/access/executor";
+import { STALE_PREVIEW_MESSAGE } from "@/lib/access/operations";
 import {
   createMemberRecord,
   getSectionMemberRole,
 } from "@/lib/members/create-member";
 import type { OnboardingAutomationResult } from "@/lib/onboarding";
 import { runOnboardingAutomations } from "@/lib/onboarding";
-import { assertCan } from "@/lib/permissions";
+import { assertCan, getMemberPermissions } from "@/lib/permissions";
 import type { RecruitmentImportRow } from "@/lib/schemas/member-import";
 import {
   recruitmentAnalyzeInputSchema,
@@ -18,6 +20,12 @@ import {
 } from "@/lib/schemas/member-import";
 import { emptyToNull } from "@/lib/utils";
 
+import type { ImportAccessApprovals, ImportAccessPreviewRow } from "./access";
+import {
+  commitImportRow,
+  importAccessApprovalsSchema,
+  previewImportRowAccess,
+} from "./access";
 import type {
   ColumnMapping,
   DetectedColumn,
@@ -173,29 +181,21 @@ export async function analyzeRecruitmentFile({
   return { ok: true, analysis };
 }
 
-/**
- * Creates the reviewed rows as new members (status `new`), each in its own
- * transaction, so one failing row never undoes the others. Duplicates are
- * re-checked against the database at commit time and skipped — existing
- * members are never overwritten, so re-importing an export is safe.
- */
-export async function commitRecruitmentRows({
-  actorMemberId,
-  input,
-  university,
-}: {
-  actorMemberId: string | null;
-  input: unknown;
-  university: UniversityReference;
-}): Promise<RecruitmentCommitResult> {
-  await assertCan(actorMemberId, "members", "write", deniedMessage);
+interface RecruitmentCommitContext {
+  rows: RecruitmentImportRow[];
+  identities: MemberIdentityIndex;
+  createRow: (
+    row: RecruitmentImportRow,
+  ) => (tx: Transaction) => Promise<typeof member.$inferSelect>;
+}
 
+async function prepareRecruitmentCommit(
+  actorMemberId: string | null,
+  input: unknown,
+): Promise<RecruitmentCommitContext | null> {
   const parsed = recruitmentCommitSchema.safeParse(input);
   if (!parsed.success) {
-    return {
-      ok: false,
-      error: "Część pól ma błędy. Wróć do podglądu i popraw zaznaczone pola.",
-    };
+    return null;
   }
   const { edition, joinedAt } = parsed.data;
   const rows = parsed.data.rows.filter((row) => row.include);
@@ -205,6 +205,124 @@ export async function commitRecruitmentRows({
   const sectionMemberRole = rows.some((row) => row.sectionIds.length > 0)
     ? await getSectionMemberRole(db)
     : null;
+
+  const createRow =
+    (row: RecruitmentImportRow) =>
+    async (tx: Transaction): Promise<typeof member.$inferSelect> => {
+      const createdMember = await createMemberRecord(tx, {
+        values: {
+          fullName: row.fullName,
+          status: "new",
+          githubUsername: emptyToNull(row.githubUsername),
+          discordId: emptyToNull(row.discordId),
+          facebookUrl: emptyToNull(row.facebookUrl),
+          studentIndex: emptyToNull(row.studentIndex),
+          studyDepartment: emptyToNull(row.studyDepartment),
+          studyField: emptyToNull(row.studyField),
+          studyYear: emptyToNull(row.studyYear),
+        },
+        emails: [{ email: row.email, kind: row.emailKind }],
+        roleAssignments:
+          sectionMemberRole === null
+            ? []
+            : row.sectionIds.map((sectionId) => ({
+                roleDefinitionId: sectionMemberRole.id,
+                sectionId,
+                startedAt,
+              })),
+      });
+      await tx.insert(memberRecruitment).values({
+        memberId: createdMember.id,
+        source: "eventownik",
+        externalParticipantId: emptyToNull(row.externalId),
+        edition,
+        importedByMemberId: actorMemberId,
+      });
+      return createdMember;
+    };
+
+  return { rows, identities, createRow };
+}
+
+const invalidRowsMessage =
+  "Część pól ma błędy. Wróć do podglądu i popraw zaznaczone pola.";
+
+export type RecruitmentAccessPreviewResult =
+  { ok: true; rows: ImportAccessPreviewRow[] } | { ok: false; error: string };
+
+/**
+ * Platform changes of creating each importable row (Discord invite,
+ * GitHub organization, …), shown per person before the import is
+ * confirmed. Rows that would be skipped are left out.
+ */
+export async function previewRecruitmentAccess({
+  actorMemberId,
+  input,
+  university,
+}: {
+  actorMemberId: string | null;
+  input: unknown;
+  university: UniversityReference;
+}): Promise<RecruitmentAccessPreviewResult> {
+  await assertCan(actorMemberId, "members", "write", deniedMessage);
+  const context = await prepareRecruitmentCommit(actorMemberId, input);
+  if (context === null) {
+    return { ok: false, error: invalidRowsMessage };
+  }
+  const permissions = await getMemberPermissions(actorMemberId ?? "");
+
+  const previews: ImportAccessPreviewRow[] = [];
+  for (const row of context.rows) {
+    const identity = rowIdentity(row);
+    if (
+      findDuplicate(context.identities, identity) !== null ||
+      !isKnownStudies(row, university)
+    ) {
+      continue;
+    }
+    rememberIdentity(context.identities, identity, {
+      kind: "member",
+      name: row.fullName,
+    });
+    const preview = await previewImportRowAccess(
+      permissions,
+      row,
+      context.createRow(row),
+    );
+    if (preview !== null) {
+      previews.push(preview);
+    }
+  }
+  return { ok: true, rows: previews };
+}
+
+/**
+ * Creates the reviewed rows as new members (status `new`), each in its own
+ * transaction, so one failing row never undoes the others. Duplicates are
+ * re-checked against the database at commit time and skipped — existing
+ * members are never overwritten, so re-importing an export is safe. Each
+ * row carries its own approved platform changes.
+ */
+export async function commitRecruitmentRows({
+  actorMemberId,
+  input,
+  university,
+  accessApprovals = {},
+}: {
+  actorMemberId: string | null;
+  input: unknown;
+  university: UniversityReference;
+  accessApprovals?: ImportAccessApprovals;
+}): Promise<RecruitmentCommitResult> {
+  await assertCan(actorMemberId, "members", "write", deniedMessage);
+
+  const context = await prepareRecruitmentCommit(actorMemberId, input);
+  if (context === null) {
+    return { ok: false, error: invalidRowsMessage };
+  }
+  const { rows, identities, createRow } = context;
+  const approvals = importAccessApprovalsSchema.parse(accessApprovals);
+  const permissions = await getMemberPermissions(actorMemberId ?? "");
 
   const results: RecruitmentImportRowResult[] = [];
   for (const row of rows) {
@@ -231,39 +349,15 @@ export async function commitRecruitmentRows({
     }
 
     let created: typeof member.$inferSelect;
+    let access: BatchExecutionResult[];
     try {
-      created = await db.transaction(async (tx) => {
-        const createdMember = await createMemberRecord(tx, {
-          values: {
-            fullName: row.fullName,
-            status: "new",
-            githubUsername: emptyToNull(row.githubUsername),
-            discordId: emptyToNull(row.discordId),
-            facebookUrl: emptyToNull(row.facebookUrl),
-            studentIndex: emptyToNull(row.studentIndex),
-            studyDepartment: emptyToNull(row.studyDepartment),
-            studyField: emptyToNull(row.studyField),
-            studyYear: emptyToNull(row.studyYear),
-          },
-          emails: [{ email: row.email, kind: row.emailKind }],
-          roleAssignments:
-            sectionMemberRole === null
-              ? []
-              : row.sectionIds.map((sectionId) => ({
-                  roleDefinitionId: sectionMemberRole.id,
-                  sectionId,
-                  startedAt,
-                })),
-        });
-        await tx.insert(memberRecruitment).values({
-          memberId: createdMember.id,
-          source: "eventownik",
-          externalParticipantId: emptyToNull(row.externalId),
-          edition,
-          importedByMemberId: actorMemberId,
-        });
-        return createdMember;
-      });
+      ({ created, access } = await commitImportRow(
+        permissions,
+        row.rowNumber,
+        createRow(row),
+        approvals,
+        "member.import",
+      ));
     } catch (error) {
       console.error(
         "[commitRecruitmentRows] row %d failed",
@@ -296,6 +390,7 @@ export async function commitRecruitmentRows({
       outcome: "created",
       memberId: created.id,
       onboarding,
+      access,
     });
   }
 
@@ -653,6 +748,9 @@ function getKey(
 }
 
 function describeRowError(error: unknown): string {
+  if (error instanceof Error && error.message === STALE_PREVIEW_MESSAGE) {
+    return error.message;
+  }
   const cause = error instanceof Error ? error.cause : undefined;
   const code =
     typeof cause === "object" && cause !== null && "code" in cause

@@ -1,7 +1,15 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import type { AccessApplyState } from "@/components/access/access-diff-panel";
+import {
+  AccessDiffPanel,
+  defaultApplyState,
+  toApprovals,
+} from "@/components/access/access-diff-panel";
+import { AccessResults } from "@/components/access/access-results";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,47 +20,131 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Spinner } from "@/components/ui/spinner";
+import {
+  executionsNeedAttention,
+  previewHasChanges,
+} from "@/lib/access/describe";
+import type { BatchExecutionResult } from "@/lib/access/executor";
+import { STALE_PREVIEW_MESSAGE } from "@/lib/access/messages";
+import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
+import { isRedirectError } from "@/lib/redirect-error";
 import { showActionError } from "@/lib/show-action-error";
 
+interface DeleteResult {
+  executions?: BatchExecutionResult[];
+  redirectTo?: string;
+}
+
+function asDeleteResult(value: unknown): DeleteResult {
+  return typeof value === "object" && value !== null
+    ? (value as DeleteResult)
+    : {};
+}
+
+/**
+ * Delete with a confirmation dialog. With `preview`, the dialog also lists
+ * what the deletion changes on the platforms (e.g. removing a member's
+ * accounts), checked by default, and shows the results when they need
+ * attention before navigating on.
+ */
 export function DeleteButton({
   action,
+  preview: loadAccessPreview,
+  hasAccessProviders = true,
   confirmMessage,
   children,
   size,
   ariaLabel,
 }: {
-  action: () => Promise<void>;
+  action: (approved: AccessApprovals) => Promise<unknown>;
+  preview?: () => Promise<AccessPreview>;
+  /** False without a configured platform: the preview is skipped entirely. */
+  hasAccessProviders?: boolean;
   confirmMessage: string;
   children: React.ReactNode;
   size?: React.ComponentProps<typeof Button>["size"];
   ariaLabel?: string;
 }) {
+  const router = useRouter();
+  const preview = hasAccessProviders ? loadAccessPreview : undefined;
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
+  const [diff, setDiff] = useState<AccessPreview | null>(null);
+  const [apply, setApply] = useState<AccessApplyState>({});
+  const [result, setResult] = useState<DeleteResult | null>(null);
+
+  async function loadPreview() {
+    if (preview === undefined) {
+      return;
+    }
+    setDiff(null);
+    try {
+      const loaded = await preview();
+      setDiff(loaded);
+      setApply(defaultApplyState(loaded));
+    } catch (error_) {
+      showActionError(error_);
+      setOpen(false);
+    }
+  }
 
   async function handleConfirm() {
     setPending(true);
     try {
-      await action();
+      const outcome = asDeleteResult(
+        await action(diff === null ? {} : toApprovals(diff, apply)),
+      );
+      setPending(false);
+      if (executionsNeedAttention(outcome.executions ?? [])) {
+        setResult(outcome);
+        return;
+      }
+      setOpen(false);
     } catch (error_) {
-      // next/navigation's redirect() (called on success) throws an internal
-      // control-flow error that must propagate, not be shown as a failure.
-      if (
-        typeof error_ === "object" &&
-        error_ !== null &&
-        "digest" in error_ &&
-        typeof error_.digest === "string" &&
-        error_.digest.startsWith("NEXT_REDIRECT")
-      ) {
+      if (isRedirectError(error_)) {
         throw error_;
       }
       showActionError(error_);
       setPending(false);
+      if (error_ instanceof Error && error_.message === STALE_PREVIEW_MESSAGE) {
+        // The platforms changed meanwhile: show the new diff, keep the dialog.
+        await loadPreview();
+      }
     }
   }
 
+  function finish() {
+    const redirectTo = result?.redirectTo;
+    setOpen(false);
+    setResult(null);
+    if (redirectTo === undefined) {
+      router.refresh();
+    } else {
+      router.push(redirectTo);
+    }
+  }
+
+  const loadingPreview = preview !== undefined && diff === null;
+  const showDiff = diff !== null && previewHasChanges(diff);
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (result !== null) {
+          finish();
+          return;
+        }
+        if (pending) {
+          return;
+        }
+        setOpen(next);
+        if (next) {
+          void loadPreview();
+        }
+      }}
+    >
       <DialogTrigger asChild>
         <Button
           type="button"
@@ -63,30 +155,74 @@ export function DeleteButton({
           {children}
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent
+        className={
+          showDiff || result !== null
+            ? "max-h-[90dvh] overflow-y-auto sm:max-w-xl"
+            : undefined
+        }
+      >
         <DialogHeader>
-          <DialogTitle>Potwierdź usunięcie</DialogTitle>
-          <DialogDescription>{confirmMessage}</DialogDescription>
+          <DialogTitle>
+            {result === null
+              ? "Potwierdź usunięcie"
+              : "Wynik zmian na platformach"}
+          </DialogTitle>
+          <DialogDescription>
+            {result === null
+              ? confirmMessage
+              : "Usunięto z HRownika. Tak poszło na platformach:"}
+          </DialogDescription>
         </DialogHeader>
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
+        {result === null ? null : (
+          <AccessResults
+            executions={result.executions ?? []}
+            labels={diff?.labels ?? {}}
+            planned={diff?.providers.flatMap(({ operations }) => operations)}
+          />
+        )}
+        {result === null && loadingPreview ? (
+          <p className="text-muted-foreground flex items-center gap-2 text-sm">
+            <Spinner /> Sprawdzam dostępy na platformach…
+          </p>
+        ) : null}
+        {result === null && showDiff ? (
+          <AccessDiffPanel
+            preview={diff}
+            apply={apply}
             disabled={pending}
-            onClick={() => {
-              setOpen(false);
+            onApplyChange={(provider, checked) => {
+              setApply((current) => ({ ...current, [provider]: checked }));
             }}
-          >
-            Anuluj
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={pending}
-            onClick={() => void handleConfirm()}
-          >
-            {pending ? "Usuwam…" : "Usuń"}
-          </Button>
+          />
+        ) : null}
+        <DialogFooter>
+          {result === null ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={() => {
+                  setOpen(false);
+                }}
+              >
+                Anuluj
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={pending || loadingPreview}
+                onClick={() => void handleConfirm()}
+              >
+                {pending ? "Usuwam…" : "Usuń"}
+              </Button>
+            </>
+          ) : (
+            <Button type="button" onClick={finish}>
+              Gotowe
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

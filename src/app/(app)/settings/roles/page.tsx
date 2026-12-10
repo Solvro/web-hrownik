@@ -1,6 +1,7 @@
 import { asc } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
+import { SubjectAccessCard } from "@/components/access/subject-access-card";
 import { RolesPermissionsTabs } from "@/components/settings/roles-permissions-tabs";
 import { db } from "@/db";
 import { permissionGroup, roleDefinition } from "@/db/schema/roles";
@@ -28,6 +29,17 @@ export default async function RolesSettingsPage() {
     }),
   ]);
 
+  const accessCards = Object.fromEntries(
+    roleDefinitions.map((role) => [
+      role.id,
+      <SubjectAccessCard
+        key={role.id}
+        subject={{ type: "role_definition", id: role.id }}
+        permissions={permissions}
+      />,
+    ]),
+  );
+
   return (
     <div className="max-w-4xl space-y-6">
       <div>
@@ -38,6 +50,7 @@ export default async function RolesSettingsPage() {
         </p>
       </div>
       <RolesPermissionsTabs
+        accessCards={accessCards}
         roleDefinitions={roleDefinitions.map((role) => ({
           id: role.id,
           scope: role.scope,

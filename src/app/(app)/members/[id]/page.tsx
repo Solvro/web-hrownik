@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { deleteMember } from "@/actions/members";
+import { deleteMember, previewDeleteMember } from "@/actions/members";
+import { MemberAccessCard } from "@/components/access/member-access-card";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { DeleteButton } from "@/components/delete-button";
 import { MemberActivityCard } from "@/components/members/member-activity-card";
@@ -20,6 +21,7 @@ import { githubActivityEvent } from "@/db/schema/github";
 import { member, memberHrNote } from "@/db/schema/members";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
+import { getMemberAccess, listIntegrationProviders } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
 import {
   fallbackActivityTitle,
@@ -40,6 +42,7 @@ export default async function MemberProfilePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ githubInvited?: string; discordInvite?: string }>;
 }) {
+  const hasAccessProviders = listIntegrationProviders().length > 0;
   const { id } = await params;
   const { githubInvited, discordInvite } = await searchParams;
 
@@ -111,6 +114,14 @@ export default async function MemberProfilePage({
       ])
     : [[], [], []];
 
+  const memberAccess =
+    permissions === null ? [] : await getMemberAccess(id, permissions);
+  const canActOnAccess =
+    permissions !== null &&
+    memberAccess.length > 0 &&
+    (can(permissions, "integrations", "write") ||
+      permissions.leadProjectIds.length > 0);
+
   const initials = profile.fullName
     .trim()
     .split(/\s+/)
@@ -173,6 +184,8 @@ export default async function MemberProfilePage({
           {canManageMembers ? (
             <DeleteButton
               action={deleteMember.bind(null, id)}
+              preview={previewDeleteMember.bind(null, id)}
+              hasAccessProviders={hasAccessProviders}
               confirmMessage={`Na pewno usunąć ${profile.fullName}? Tej operacji nie można cofnąć.`}
             >
               Usuń członka
@@ -256,6 +269,8 @@ export default async function MemberProfilePage({
           </CardContent>
         </Card>
       ) : null}
+
+      <MemberAccessCard providers={memberAccess} canAct={canActOnAccess} />
 
       <MemberActivityCard counts={dailyActivity} />
 

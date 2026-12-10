@@ -53,7 +53,14 @@ type SortMode = "name-asc" | "name-desc" | "status-asc";
 
 const defaultPageSize = 25;
 
-export function MembersTable({ members }: { members: MembersTableRow[] }) {
+export function MembersTable({
+  members,
+  accessDiscrepancies,
+}: {
+  members: MembersTableRow[];
+  /** Open access discrepancies per member; undefined hides the filter (no integration). */
+  accessDiscrepancies?: Record<string, number>;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParameters = useSearchParams();
@@ -77,6 +84,9 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
   );
   const [githubFilter, setGithubFilter] = useState<"all" | "invalid">(
     (searchParameters.get("github") as "all" | "invalid" | null) ?? "all",
+  );
+  const [accessFilter, setAccessFilter] = useState<"all" | "discrepancies">(
+    (searchParameters.get("access") as "all" | "discrepancies" | null) ?? "all",
   );
   const [invalidGithubIds, setInvalidGithubIds] = useState<
     Set<string> | undefined
@@ -113,7 +123,7 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
       const stringValue = String(value);
       const isDefault =
         (key === "q" && stringValue === "") ||
-        (["section", "role", "status", "github"].includes(key) &&
+        (["section", "role", "status", "github", "access"].includes(key) &&
           stringValue === "all") ||
         (key === "sort" && stringValue === "name-asc") ||
         (key === "page" && stringValue === "1") ||
@@ -179,13 +189,17 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
         const matchesGithub =
           githubFilter === "all" ||
           (invalidGithubIds?.has(memberRow.id) ?? false);
+        const matchesAccess =
+          accessFilter === "all" ||
+          (accessDiscrepancies?.[memberRow.id] ?? 0) > 0;
 
         return (
           matchesQuery &&
           matchesSection &&
           matchesRole &&
           matchesStatus &&
-          matchesGithub
+          matchesGithub &&
+          matchesAccess
         );
       })
       .toSorted((first, second) => {
@@ -209,6 +223,8 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
     status,
     githubFilter,
     invalidGithubIds,
+    accessFilter,
+    accessDiscrepancies,
   ]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -292,6 +308,26 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
                 { value: "invalid", label: "Nieprawidłowe konto" },
               ],
             },
+            ...(accessDiscrepancies === undefined
+              ? []
+              : [
+                  {
+                    value: accessFilter,
+                    onValueChange: (value: string) => {
+                      setAccessFilter(value as "all" | "discrepancies");
+                      setPage(1);
+                      updateUrl({ access: value, page: 1 });
+                    },
+                    placeholder: "Dostępy",
+                    options: [
+                      { value: "all", label: "Wszystkie dostępy" },
+                      {
+                        value: "discrepancies",
+                        label: "Rozbieżności w dostępach",
+                      },
+                    ],
+                  },
+                ]),
             {
               value: sort,
               onValueChange: (value) => {
@@ -348,12 +384,26 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
               return (
                 <TableRow key={memberRow.id}>
                   <TableCell>
-                    <Link
-                      href={`/members/${memberRow.id}`}
-                      className="font-medium hover:underline"
-                    >
-                      {memberRow.fullName}
-                    </Link>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Link
+                        href={`/members/${memberRow.id}`}
+                        className="font-medium hover:underline"
+                      >
+                        {memberRow.fullName}
+                      </Link>
+                      {(accessDiscrepancies?.[memberRow.id] ?? 0) > 0 ? (
+                        <TooltipProvider>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <TriangleAlert className="text-warning size-4 shrink-0 cursor-help" />
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              <p>Rozbieżności w dostępach na platformach</p>
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      ) : null}
+                    </span>
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">

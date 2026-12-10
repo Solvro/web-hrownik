@@ -1,0 +1,139 @@
+import { eq, inArray } from "drizzle-orm";
+
+import type { Transaction } from "@/db";
+import { member, memberEmail } from "@/db/schema/members";
+import { roleAssignment } from "@/db/schema/roles";
+import { reattributeActivityForMember } from "@/lib/integrations/github-activity";
+import { setMemberHrNote } from "@/lib/member-hr-notes";
+import type { MemberFormValues } from "@/lib/schemas/members";
+import { emptyToNull } from "@/lib/utils";
+
+import type { NewMemberRoleAssignment } from "./create-member";
+
+export interface UpdateMemberRecordInput {
+  memberId: string;
+  values: Partial<MemberFormValues>;
+  /**
+   * Board edit: name, status, bio, HR notes, e-mails and roles. Otherwise
+   * only the self-editable fields (socials, study data) change.
+   */
+  fullAccess: boolean;
+  /** Already validated with `resolveMemberRoleAssignments`. */
+  roleAssignments?: NewMemberRoleAssignment[];
+}
+
+/**
+ * Saves the member form. Database only, inside the caller's transaction,
+ * so it can be previewed for access changes and committed with them.
+ */
+export async function updateMemberRecord(
+  tx: Transaction,
+  { memberId, values, fullAccess, roleAssignments }: UpdateMemberRecordInput,
+): Promise<void> {
+  await tx
+    .update(member)
+    .set({
+      ...(fullAccess &&
+        values.fullName !== undefined && { fullName: values.fullName }),
+      ...(fullAccess &&
+        values.parentId !== undefined && {
+          parentId: emptyToNull(values.parentId),
+        }),
+      ...(values.githubUsername !== undefined && {
+        githubUsername: emptyToNull(values.githubUsername),
+      }),
+      ...(values.discordId !== undefined && {
+        discordId: emptyToNull(values.discordId),
+      }),
+      ...(values.facebookUrl !== undefined && {
+        facebookUrl: emptyToNull(values.facebookUrl),
+      }),
+      ...(values.linkedinUrl !== undefined && {
+        linkedinUrl: emptyToNull(values.linkedinUrl),
+      }),
+      ...(values.instagramUrl !== undefined && {
+        instagramUrl: emptyToNull(values.instagramUrl),
+      }),
+      ...(values.websiteUrl !== undefined && {
+        websiteUrl: emptyToNull(values.websiteUrl),
+      }),
+      ...(values.photoUrl !== undefined && {
+        photoUrl: emptyToNull(values.photoUrl),
+      }),
+      ...(values.studentIndex !== undefined && {
+        studentIndex: emptyToNull(values.studentIndex),
+      }),
+      ...(values.studyDepartment !== undefined && {
+        studyDepartment: emptyToNull(values.studyDepartment),
+      }),
+      ...(values.studyField !== undefined && {
+        studyField: emptyToNull(values.studyField),
+      }),
+      ...(values.studyYear !== undefined && {
+        studyYear: emptyToNull(values.studyYear),
+      }),
+      ...(fullAccess &&
+        values.bio !== undefined && { bio: emptyToNull(values.bio) }),
+      ...(fullAccess &&
+        values.status !== undefined && { status: values.status }),
+      updatedAt: new Date(),
+    })
+    .where(eq(member.id, memberId));
+
+  if (fullAccess && values.hrNotes !== undefined) {
+    await setMemberHrNote(memberId, emptyToNull(values.hrNotes), tx);
+  }
+
+  if (fullAccess && values.emails !== undefined) {
+    await tx.delete(memberEmail).where(eq(memberEmail.memberId, memberId));
+    if (values.emails.length > 0) {
+      await tx.insert(memberEmail).values(
+        values.emails.map((email) => ({
+          memberId,
+          email: email.email.toLowerCase(),
+          kind: email.kind,
+        })),
+      );
+    }
+  }
+
+  if (fullAccess && roleAssignments !== undefined) {
+    // Project roles are managed with the project and stay untouched.
+    const existing = await tx.query.roleAssignment.findMany({
+      where: eq(roleAssignment.memberId, memberId),
+      with: { roleDefinition: true },
+    });
+    const replacedIds = existing
+      .filter(
+        (assignment) =>
+          assignment.roleDefinition.scope !== "project" &&
+          assignment.roleDefinition.scope !== "project_team",
+      )
+      .map((assignment) => assignment.id);
+    if (replacedIds.length > 0) {
+      await tx
+        .delete(roleAssignment)
+        .where(inArray(roleAssignment.id, replacedIds));
+    }
+    if (roleAssignments.length > 0) {
+      await tx
+        .insert(roleAssignment)
+        .values(
+          roleAssignments.map((assignment) => ({ ...assignment, memberId })),
+        );
+    }
+  }
+
+  const githubUsername = emptyToNull(values.githubUsername);
+  if (githubUsername !== null) {
+    await reattributeActivityForMember(memberId, githubUsername, tx);
+  }
+}
+
+/** Removes the member; linked platform accounts stay as unknown accounts. */
+export async function deleteMemberRecord(
+  tx: Transaction,
+  memberId: string,
+): Promise<void> {
+  await tx.delete(member).where(eq(member.id, memberId));
+}

@@ -1,8 +1,12 @@
+import type { BatchExecutionResult } from "@/lib/access/executor";
+
 export interface ImportRowResult {
   rowNumber: number;
   fullName: string;
   outcome: "created" | "skipped_duplicate" | "error";
   detail?: string;
+  /** Platform operations executed for the created person. */
+  access?: BatchExecutionResult[];
 }
 
 export interface ImportSummary<Row extends ImportRowResult = ImportRowResult> {

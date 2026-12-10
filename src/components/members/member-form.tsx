@@ -6,7 +6,13 @@ import { useRouter } from "next/navigation";
 import { startTransition, useState } from "react";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
 
-import { createMember, updateMember } from "@/actions/members";
+import {
+  createMember,
+  previewCreateMember,
+  previewUpdateMember,
+  updateMember,
+} from "@/actions/members";
+import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import type { RoleDefinitionOption } from "@/components/members/role-picker-fields";
 import { RolePickerFields } from "@/components/members/role-picker-fields";
 import { Button } from "@/components/ui/button";
@@ -93,6 +99,7 @@ export function MemberForm({
 }) {
   const router = useRouter();
   const [submitSuccess, setSubmitSuccess] = useState(false);
+  const confirmAccess = useAccessConfirmedSubmit();
 
   const form = useForm<MemberFormInput, unknown, MemberFormValues>({
     resolver: zodResolver(memberFormSchema),
@@ -136,13 +143,25 @@ export function MemberForm({
     setSubmitSuccess(false);
     try {
       if (mode === "create") {
-        const result = await createMember(values);
+        const result = await confirmAccess.run({
+          preview: async () => previewCreateMember(values),
+          commit: async (approved) => createMember(values, approved),
+        });
+        if (result === null) {
+          return;
+        }
         const query = result.query === "" ? "" : `?${result.query}`;
         startTransition(() => {
           router.push(`/members/${result.id}${query}`);
         });
       } else if (memberId !== undefined) {
-        await updateMember(memberId, values);
+        const result = await confirmAccess.run({
+          preview: async () => previewUpdateMember(memberId, values),
+          commit: async (approved) => updateMember(memberId, values, approved),
+        });
+        if (result === null) {
+          return;
+        }
         setSubmitSuccess(true);
         await new Promise((r) => setTimeout(r, 800));
         startTransition(() => {
@@ -181,6 +200,7 @@ export function MemberForm({
       className="max-w-2xl"
     >
       <UnsavedChangesGuard when={hasUnsavedChanges} />
+      {confirmAccess.dialog}
       <FieldGroup>
         {fullAccess ? (
           <>

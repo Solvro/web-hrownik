@@ -1,15 +1,21 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
 
 import {
   addTeamMember,
   deleteTeam,
+  previewAddTeamMember,
+  previewDeleteTeam,
+  previewRemoveTeamMember,
+  previewUpdateTeamMemberDetails,
   removeTeamMember,
   updateTeam,
   updateTeamMemberDetails,
   updateTeamRepositories,
 } from "@/actions/projects";
+import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { DeleteButton } from "@/components/delete-button";
 import { MultiSelect } from "@/components/multi-select";
 import { TeamForm } from "@/components/projects/team-form";
@@ -66,6 +72,7 @@ export function TeamPanel({
   repositories,
   selectedRepositoryIds,
   canManage,
+  hasAccessProviders = true,
   roleDefinitions,
   projectStartedAt,
   projectEndedAt,
@@ -80,6 +87,7 @@ export function TeamPanel({
   repositories: { id: string; name: string }[];
   selectedRepositoryIds: string[];
   canManage: boolean;
+  hasAccessProviders?: boolean;
   roleDefinitions: { id: string; name: string }[];
   projectStartedAt?: string;
   projectEndedAt?: string;
@@ -96,6 +104,33 @@ export function TeamPanel({
   const [filterProjectContributions, setFilterProjectContributions] =
     useState(false);
   const [filterTeamContributions, setFilterTeamContributions] = useState(true);
+
+  const router = useRouter();
+  const confirmAccess = useAccessConfirmedSubmit();
+  const { run: runConfirmed } = confirmAccess;
+  // Bumped when a change is cancelled, to reset the uncontrolled date inputs.
+  const [resetKey, setResetKey] = useState(0);
+
+  const saveMemberDetails = useCallback(
+    async (
+      teamMemberId: string,
+      details: { roleDefinitionId: string; joinedAt: string; leftAt: string },
+    ) => {
+      const saved = await runConfirmed({
+        preview: async () =>
+          previewUpdateTeamMemberDetails(teamMemberId, details),
+        commit: async (approved) =>
+          updateTeamMemberDetails(teamMemberId, details, approved),
+      });
+      if (saved === null) {
+        // Cancelled: drop the edited values and show what is stored.
+        setResetKey((current) => current + 1);
+        router.refresh();
+      }
+      return saved;
+    },
+    [runConfirmed, router],
+  );
 
   const debounceTimers = useRef<
     Record<string, ReturnType<typeof setTimeout> | undefined>
@@ -114,15 +149,15 @@ export function TeamPanel({
         clearTimeout(existing);
       }
       debounceTimers.current[teamMemberId] = setTimeout(() => {
-        void updateTeamMemberDetails(teamMemberId, {
+        saveMemberDetails(teamMemberId, {
           roleDefinitionId,
           joinedAt,
           leftAt,
-        });
+        }).catch(showActionError);
         debounceTimers.current[teamMemberId] = undefined;
       }, delayMs);
     },
-    [],
+    [saveMemberDetails],
   );
 
   async function handleAdd() {
@@ -131,7 +166,15 @@ export function TeamPanel({
     }
     setPending(true);
     try {
-      await addTeamMember(teamId, selectedMemberId, selectedRoleId);
+      const saved = await runConfirmed({
+        preview: async () =>
+          previewAddTeamMember(teamId, selectedMemberId, selectedRoleId),
+        commit: async (approved) =>
+          addTeamMember(teamId, selectedMemberId, selectedRoleId, approved),
+      });
+      if (saved === null) {
+        return;
+      }
       setSelectedMemberId("");
       setSelectedRoleId(roleDefinitions[0]?.id ?? "");
       setAddDialogOpen(false);
@@ -156,7 +199,12 @@ export function TeamPanel({
   async function handleRemove(teamMemberId: string) {
     setPending(true);
     try {
-      await removeTeamMember(teamMemberId);
+      await runConfirmed({
+        preview: async () => previewRemoveTeamMember(teamMemberId),
+        commit: async (approved) => removeTeamMember(teamMemberId, approved),
+        confirmLabel: "Usuń z zespołu",
+        destructive: true,
+      });
     } catch (error_) {
       showActionError(error_);
     } finally {
@@ -170,7 +218,7 @@ export function TeamPanel({
   ) {
     setPending(true);
     try {
-      await updateTeamMemberDetails(memberRow.teamMemberId, {
+      await saveMemberDetails(memberRow.teamMemberId, {
         roleDefinitionId,
         joinedAt: toDateInput(memberRow.joinedAt),
         leftAt: toDateInput(memberRow.leftAt),
@@ -197,6 +245,7 @@ export function TeamPanel({
 
   return (
     <div className="space-y-2">
+      {confirmAccess.dialog}
       {canManage ? (
         <div className="space-y-2">
           <TeamForm
@@ -211,6 +260,8 @@ export function TeamPanel({
           {members.length === 0 && selectedRepositoryIds.length === 0 ? (
             <DeleteButton
               action={deleteTeam.bind(null, teamId)}
+              preview={previewDeleteTeam.bind(null, teamId)}
+              hasAccessProviders={hasAccessProviders}
               confirmMessage={`Na pewno usunąć zespół "${teamName}"?`}
             >
               Usuń zespół
@@ -258,6 +309,7 @@ export function TeamPanel({
                   <div className="flex items-center gap-1">
                     <Input
                       type="date"
+                      key={`joined-${memberRow.teamMemberId}-${resetKey}`}
                       defaultValue={toDateInput(memberRow.joinedAt)}
                       min={projectStartedAt}
                       max={projectEndedAt}
@@ -296,6 +348,7 @@ export function TeamPanel({
                   </div>
                   <Input
                     type="date"
+                    key={`left-${memberRow.teamMemberId}-${resetKey}`}
                     defaultValue={toDateInput(memberRow.leftAt)}
                     min={projectStartedAt}
                     max={projectEndedAt}
