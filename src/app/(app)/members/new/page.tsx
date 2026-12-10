@@ -31,7 +31,6 @@ const emptyValues: MemberFormInput = {
   status: "new",
   emails: [{ email: "", kind: "login" }],
   roleAssignments: [],
-  sendGithubInvite: true,
 };
 
 export default async function NewMemberPage({

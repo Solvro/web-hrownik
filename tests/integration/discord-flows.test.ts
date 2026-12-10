@@ -497,7 +497,6 @@ describe("discord flows", () => {
         status: "new" as const,
         emails: [{ email: "nowa@example.com", kind: "login" as const }],
         roleAssignments: [],
-        sendGithubInvite: false,
       };
       const planned = await previewCreateMember(form);
       expect(planned.providers[0].operations.map(({ kind }) => kind)).toEqual([
@@ -517,7 +516,6 @@ describe("discord flows", () => {
         status: "succeeded",
         inviteUrl: "https://discord.gg/kod1",
       });
-      expect(result.query).toBe("");
     });
   });
 

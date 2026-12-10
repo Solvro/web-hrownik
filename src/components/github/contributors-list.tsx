@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
+import { ContributorActions } from "@/components/github/contributor-actions";
 import { ListPagination } from "@/components/list-pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,8 +24,11 @@ const defaultPageSize = 25;
 
 export function ContributorsList({
   contributors,
+  members,
 }: {
   contributors: ContributorEntry[];
+  /** Set for the board, who may link or ignore contributors. */
+  members?: { id: string; fullName: string }[];
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -96,19 +100,24 @@ export function ContributorsList({
                   {typeLabels[entry.type]}
                 </Badge>
               </div>
-              <Button
-                asChild
-                variant="outline"
-                size="sm"
-                className="h-7 shrink-0"
-              >
-                <Link
-                  href={`/members/new?githubUsername=${encodeURIComponent(entry.login)}`}
+              <div className="flex shrink-0 gap-1">
+                {members === undefined ? null : (
+                  <ContributorActions login={entry.login} members={members} />
+                )}
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="h-7 shrink-0"
                 >
-                  <UserPlus />
-                  Dodaj członka
-                </Link>
-              </Button>
+                  <Link
+                    href={`/members/new?githubUsername=${encodeURIComponent(entry.login)}`}
+                  >
+                    <UserPlus />
+                    Dodaj członka
+                  </Link>
+                </Button>
+              </div>
             </li>
           ))}
           {paginated.length === 0 ? (

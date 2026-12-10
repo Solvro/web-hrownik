@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -100,6 +101,9 @@ export function useAccessConfirmedSubmit() {
       const preview = await options.preview();
       if (!previewHasChanges(preview)) {
         const result = await options.commit({});
+        for (const note of preview.notes ?? []) {
+          toast.warning(note);
+        }
         if (!executionsNeedAttention(executionsOf(result))) {
           return result;
         }
@@ -222,17 +226,24 @@ export function useAccessConfirmedSubmit() {
               )}
             />
           ) : (
-            <AccessDiffPanel
-              preview={state.preview}
-              apply={state.apply}
-              disabled={state.phase === "committing"}
-              onApplyChange={(provider, apply) => {
-                setState({
-                  ...state,
-                  apply: { ...state.apply, [provider]: apply },
-                });
-              }}
-            />
+            <>
+              {(state.preview.notes ?? []).map((note) => (
+                <p key={note} className="text-muted-foreground text-sm">
+                  {note}
+                </p>
+              ))}
+              <AccessDiffPanel
+                preview={state.preview}
+                apply={state.apply}
+                disabled={state.phase === "committing"}
+                onApplyChange={(provider, apply) => {
+                  setState({
+                    ...state,
+                    apply: { ...state.apply, [provider]: apply },
+                  });
+                }}
+              />
+            </>
           )}
           <DialogFooter>
             {state.phase === "results" ? (

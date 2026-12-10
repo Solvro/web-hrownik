@@ -90,6 +90,8 @@ export interface AccessPreviewLabels {
 export interface AccessPreview {
   providers: AccessPreviewProvider[];
   labels: AccessPreviewLabels;
+  /** Non-blocking remarks for the person confirming (e.g. a lookup that failed). */
+  notes?: string[];
 }
 
 export const EMPTY_ACCESS_PREVIEW: AccessPreview = {

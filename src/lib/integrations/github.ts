@@ -1,7 +1,9 @@
 import { createAppAuth } from "@octokit/auth-app";
-import { Octokit } from "@octokit/rest";
+import { RequestError } from "@octokit/request-error";
+import type { Octokit } from "@octokit/rest";
 
 import { env } from "@/env";
+import { createGithubOctokit } from "@/lib/integrations/github-rate-limit";
 
 interface GithubConfig {
   appId: string;
@@ -31,7 +33,19 @@ export function isGithubConfigured(): boolean {
   return getGithubConfig() !== null;
 }
 
+/** The organization login from configuration, or null when GitHub is not configured. */
+export function getGithubOrgName(): string | null {
+  return getGithubConfig()?.org ?? null;
+}
+
 let cachedOctokit: Promise<Octokit> | null = null;
+let cachedAppClient: GithubOrgClient | null = null;
+
+/** The installation changed (reinstalled, suspended, permissions edited): mint a fresh client next time. */
+export function invalidateGithubClient(): void {
+  cachedOctokit = null;
+  cachedAppClient = null;
+}
 
 /**
  * Returns an Octokit instance authenticated as the GitHub App's installation
@@ -48,18 +62,27 @@ async function getOrgOctokit(config: GithubConfig): Promise<Octokit> {
   return cachedOctokit;
 }
 
-async function resolveOrgOctokit(config: GithubConfig): Promise<Octokit> {
-  const appOctokit = new Octokit({
-    authStrategy: createAppAuth,
-    auth: { appId: config.appId, privateKey: config.privateKey },
-  });
+/**
+ * Revoked tokens (401) and a reinstalled app (the old installation id 404s when
+ * minting a token) both mean the cached client is dead for good.
+ */
+function isStaleInstallationError(error: unknown): boolean {
+  if (!(error instanceof RequestError)) {
+    return false;
+  }
+  return (
+    error.status === 401 ||
+    (error.status === 404 && error.request.url.includes("/access_tokens"))
+  );
+}
 
-  const { data: installation } = await appOctokit.request(
+async function resolveOrgOctokit(config: GithubConfig): Promise<Octokit> {
+  const { data: installation } = await getAppClient(config).octokit.request(
     "GET /orgs/{org}/installation",
     { org: config.org },
   );
 
-  return new Octokit({
+  const octokit = createGithubOctokit({
     authStrategy: createAppAuth,
     auth: {
       appId: config.appId,
@@ -67,26 +90,13 @@ async function resolveOrgOctokit(config: GithubConfig): Promise<Octokit> {
       installationId: installation.id,
     },
   });
-}
-
-export async function inviteMemberToOrg(githubUsername: string): Promise<void> {
-  const config = getGithubConfig();
-  if (config === null) {
-    console.warn(
-      `GitHub integration not configured, skipping org invite for ${githubUsername}`,
-    );
-    return;
-  }
-
-  const octokit = await getOrgOctokit(config);
-  const { data: user } = await octokit.rest.users.getByUsername({
-    username: githubUsername,
+  octokit.hook.error("request", (error) => {
+    if (isStaleInstallationError(error)) {
+      cachedOctokit = null;
+    }
+    throw error;
   });
-
-  await octokit.rest.orgs.createInvitation({
-    org: config.org,
-    invitee_id: user.id,
-  });
+  return octokit;
 }
 
 export async function addMemberToTeam(
@@ -140,12 +150,7 @@ export interface GithubUserProfile {
 }
 
 function isNotFound(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "status" in error &&
-    error.status === 404
-  );
+  return error instanceof RequestError && error.status === 404;
 }
 
 export async function getGithubUserProfile(
@@ -262,4 +267,38 @@ export async function listOpenIssuesAndPulls(
     console.warn(`Failed to list issues for ${githubRepoFullName}:`, error);
     return [];
   }
+}
+
+export interface GithubOrgClient {
+  octokit: Octokit;
+  org: string;
+}
+
+/** Installation-authenticated client plus the org login, or null when GitHub is not configured. */
+export async function getGithubOrgClient(): Promise<GithubOrgClient | null> {
+  const config = getGithubConfig();
+  if (config === null) {
+    return null;
+  }
+  return { octokit: await getOrgOctokit(config), org: config.org };
+}
+
+function getAppClient(config: GithubConfig): GithubOrgClient {
+  cachedAppClient ??= {
+    octokit: createGithubOctokit({
+      authStrategy: createAppAuth,
+      auth: { appId: config.appId, privateKey: config.privateKey },
+    }),
+    org: config.org,
+  };
+  return cachedAppClient;
+}
+
+/**
+ * App-JWT-authenticated client. Some endpoints (e.g. the org installation
+ * lookup) reject installation tokens and only accept the app's own identity.
+ */
+export function getGithubAppClient(): GithubOrgClient | null {
+  const config = getGithubConfig();
+  return config === null ? null : getAppClient(config);
 }

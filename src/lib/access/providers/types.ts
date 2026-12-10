@@ -220,7 +220,8 @@ export interface AccessProvider {
   readLiveState?: (
     operation: ExecutableOperation,
   ) => Promise<"applied" | "not_applied" | "unknown">;
-  defaultRules: () => DefaultAccessRule[];
+  /** May consult the stored target catalogue (e.g. GitHub's „KN Solvro" team). */
+  defaultRules: () => DefaultAccessRule[] | Promise<DefaultAccessRule[]>;
   /**
    * Whether holding the target grants administrative powers (e.g. a Discord
    * role with Manage Roles), which rules out delegating it to a project.

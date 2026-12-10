@@ -16,7 +16,6 @@ import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirm
 import type { RoleDefinitionOption } from "@/components/members/role-picker-fields";
 import { RolePickerFields } from "@/components/members/role-picker-fields";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Combobox } from "@/components/ui/combobox";
 import {
   Field,
@@ -153,9 +152,8 @@ export function MemberForm({
         if (result === null) {
           return;
         }
-        const query = result.query === "" ? "" : `?${result.query}`;
         startTransition(() => {
-          router.push(`/members/${result.id}${query}`);
+          router.push(`/members/${result.id}`);
         });
       } else if (memberId !== undefined) {
         const result = await confirmAccess.run({
@@ -305,28 +303,6 @@ export function MemberForm({
             </Field>
           )}
         />
-
-        {mode === "create" ? (
-          <Controller
-            name="sendGithubInvite"
-            control={form.control}
-            render={({ field }) => (
-              <label
-                htmlFor={field.name}
-                className="flex items-center gap-2 text-sm"
-              >
-                <Checkbox
-                  id={field.name}
-                  checked={field.value ?? true}
-                  onCheckedChange={(checked) => {
-                    field.onChange(checked === true);
-                  }}
-                />
-                Wyślij zaproszenie do organizacji GitHub
-              </label>
-            )}
-          />
-        ) : null}
 
         <Controller
           name="discordHandleHint"

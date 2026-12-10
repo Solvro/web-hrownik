@@ -10,7 +10,6 @@ import {
   createMemberRecord,
   getSectionMemberRole,
 } from "@/lib/members/create-member";
-import type { OnboardingAutomationResult } from "@/lib/onboarding";
 import { runOnboardingAutomations } from "@/lib/onboarding";
 import { assertCan, getMemberPermissions } from "@/lib/permissions";
 import type { RecruitmentImportRow } from "@/lib/schemas/member-import";
@@ -98,7 +97,6 @@ export type RecruitmentAnalysisResult =
 
 export interface RecruitmentImportRowResult extends ImportRowResult {
   memberId?: string;
-  onboarding?: OnboardingAutomationResult;
 }
 
 export type RecruitmentCommitResult =
@@ -379,16 +377,12 @@ export async function commitRecruitmentRows({
 
     // After the row's transaction: invites are side effects outside the
     // database and never undo (or misreport) the created member.
-    const onboarding = await runOnboardingAutomations({
-      member: { githubUsername: created.githubUsername },
-      sendGithubInvite: row.onboarding.githubInvite,
-    });
+    await runOnboardingAutomations();
     results.push({
       rowNumber: row.rowNumber,
       fullName: row.fullName,
       outcome: "created",
       memberId: created.id,
-      onboarding,
       access,
     });
   }
@@ -565,7 +559,6 @@ function buildRecruitmentPreview({
       studyField: field?.value ?? "",
       studyYear: year?.studyYear ?? "",
       sectionIds,
-      onboarding: { githubInvite: false },
       warnings,
       duplicateReason,
     });

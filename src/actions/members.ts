@@ -12,6 +12,7 @@ import {
   commitWithAccessChanges,
   previewAccessChanges,
 } from "@/lib/access/operations";
+import { resolveGithubAccount } from "@/lib/access/providers/github-identity";
 import type { CommittedWithRedirect } from "@/lib/access/redirect";
 import { redirectUnlessResultsMatter } from "@/lib/access/redirect";
 import { getCurrentMember } from "@/lib/current-member";
@@ -84,8 +85,12 @@ async function prepareCreateMember(input: MemberFormValues) {
     db,
     values.roleAssignments,
   );
+  // Resolved up front: the mutation runs in a transaction (twice, for the preview).
+  const { account: githubAccount, unavailable: githubUnavailable } =
+    await resolveGithubAccount(values.githubUsername ?? null);
   const mutate = async (tx: Transaction) =>
     createMemberRecord(tx, {
+      githubAccount,
       values: {
         fullName: values.fullName,
         parentId: emptyToNull(values.parentId),
@@ -111,6 +116,7 @@ async function prepareCreateMember(input: MemberFormValues) {
     permissions,
     values,
     mutate,
+    githubUnavailable,
     createdMemberIds: (created: { id: string }) => [created.id],
   };
 }
@@ -119,16 +125,27 @@ async function prepareCreateMember(input: MemberFormValues) {
 export async function previewCreateMember(
   input: MemberFormValues,
 ): Promise<AccessPreview> {
-  const { permissions, mutate, createdMemberIds } =
+  const { permissions, mutate, createdMemberIds, githubUnavailable } =
     await prepareCreateMember(input);
-  return previewAccessChanges(mutate, { createdMemberIds, permissions });
+  const preview = await previewAccessChanges(mutate, {
+    createdMemberIds,
+    permissions,
+  });
+  return githubUnavailable
+    ? {
+        ...preview,
+        notes: [
+          "Nie udało się sprawdzić konta GitHub — zaproszenie nie zostanie zaplanowane.",
+        ],
+      }
+    : preview;
 }
 
 export async function createMember(
   input: MemberFormValues,
   approved: AccessApprovals = {},
 ) {
-  const { permissions, values, mutate, createdMemberIds } =
+  const { permissions, mutate, createdMemberIds } =
     await prepareCreateMember(input);
   const { result: created, executions } = await commitWithAccessChanges(
     mutate,
@@ -140,20 +157,12 @@ export async function createMember(
     },
   );
 
-  const automationResult = await runOnboardingAutomations({
-    member: { githubUsername: created.githubUsername },
-    sendGithubInvite: values.sendGithubInvite ?? true,
-  });
-
-  const resultParameters = new URLSearchParams();
-  if (automationResult.githubInviteSent) {
-    resultParameters.set("githubInvited", "1");
-  }
+  await runOnboardingAutomations();
 
   revalidatePath(`/members/${created.id}`);
   revalidatePath("/members");
 
-  return { id: created.id, query: resultParameters.toString(), executions };
+  return { id: created.id, executions };
 }
 
 async function prepareUpdateMember(
