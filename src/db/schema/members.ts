@@ -16,7 +16,9 @@ export const member = pgTable("member", {
   }),
   fullName: text("full_name").notNull(),
   githubUsername: text("github_username"),
-  discordId: text("discord_id"),
+  // What was typed in a form or recruitment sheet, used only to propose a
+  // match with a Discord account; the real link is `external_account`.
+  discordHandleHint: text("discord_handle_hint"),
   facebookUrl: text("facebook_url"),
   linkedinUrl: text("linkedin_url"),
   instagramUrl: text("instagram_url"),

@@ -69,7 +69,7 @@ function row(analysis: RecruitmentAnalysis, rowNumber: number) {
 const clearableFields = [
   "studentIndex",
   "githubUsername",
-  "discordId",
+  "discordHandleHint",
   "facebookUrl",
 ] as const;
 
@@ -135,7 +135,7 @@ describe("analyzing an Eventownik export", () => {
       emailKind: "login",
       studentIndex: "100001",
       githubUsername: "anna-testowa",
-      discordId: "anna_testowa",
+      discordHandleHint: "anna_testowa",
       facebookUrl: "https://www.facebook.com/anna.testowa.example",
       studyDepartment: "Wydział Informatyki i Telekomunikacji",
       studyField: "Informatyka stosowana (I stopień, W4)",
@@ -149,7 +149,7 @@ describe("analyzing an Eventownik export", () => {
       email: "bartek.przykladowy@example.com",
       emailKind: "notification",
       githubUsername: "bartek-p",
-      discordId: "123456789012345678",
+      discordHandleHint: "123456789012345678",
       studyDepartment: "Wydział Matematyki",
       studyField:
         "Matematyka stosowana i sztuczna inteligencja (I stopień, W13)",
@@ -163,7 +163,7 @@ describe("analyzing an Eventownik export", () => {
       studyField: "",
       studyYear: "III inżynierski",
       githubUsername: "dawid-spoza",
-      discordId: "dawid.spoza",
+      discordHandleHint: "dawid.spoza",
       facebookUrl: "Dawid Spoza",
       sectionIds: [sectionIds["UI/UX"]],
       warnings: [
@@ -188,7 +188,7 @@ describe("analyzing an Eventownik export", () => {
       studyYear: "I magisterski",
       studyField: "Informatyka stosowana w j. angielskim (II stopień, W4)",
       githubUsername: "https://share.example.com/ewa",
-      discordId: "https://discord.gg/abcDEF",
+      discordHandleHint: "https://discord.gg/abcDEF",
       sectionIds: [sectionIds.Management],
       warnings: [
         {
@@ -197,7 +197,7 @@ describe("analyzing an Eventownik export", () => {
           raw: "https://share.example.com/ewa",
         },
         {
-          field: "discordId",
+          field: "discordHandleHint",
           message: "To link, a potrzebna jest nazwa użytkownika albo ID",
           raw: "https://discord.gg/abcDEF",
         },
@@ -413,9 +413,7 @@ describe("committing a recruitment import", () => {
     expect(
       summary.rows.every(
         (r) =>
-          r.outcome === "created" &&
-          r.onboarding?.githubInviteSent === false &&
-          r.onboarding.discordInviteUrl === null,
+          r.outcome === "created" && r.onboarding?.githubInviteSent === false,
       ),
     ).toBe(true);
 
@@ -435,7 +433,7 @@ describe("committing a recruitment import", () => {
     expect(anna).toMatchObject({
       studentIndex: "100001",
       githubUsername: "anna-testowa",
-      discordId: "anna_testowa",
+      discordHandleHint: "anna_testowa",
       studyField: "Informatyka stosowana (I stopień, W4)",
       studyYear: "II inżynierski",
       emails: [
@@ -606,7 +604,7 @@ describe("committing a recruitment import", () => {
   });
 
   it.each([
-    ["discordId", "https://discord.gg/abcDEF"],
+    ["discordHandleHint", "https://discord.gg/abcDEF"],
     ["facebookUrl", "Dawid Spoza"],
     ["studentIndex", "12345"],
   ] as const)(

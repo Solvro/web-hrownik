@@ -66,7 +66,6 @@ export function TeamPanel({
   teamId,
   teamName,
   githubTeamSlug,
-  discordRoleId,
   members,
   availableMembers,
   repositories,
@@ -81,7 +80,6 @@ export function TeamPanel({
   teamId: string;
   teamName: string;
   githubTeamSlug: string | null;
-  discordRoleId: string | null;
   members: TeamMemberRow[];
   availableMembers: AvailableMember[];
   repositories: { id: string; name: string }[];
@@ -252,7 +250,6 @@ export function TeamPanel({
             defaultValues={{
               name: teamName,
               githubTeamSlug: githubTeamSlug ?? "",
-              discordRoleId: discordRoleId ?? "",
             }}
             submitLabel="Zapisz zespół"
             onSubmit={async (values) => updateTeam(teamId, values)}

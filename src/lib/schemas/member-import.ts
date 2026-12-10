@@ -151,7 +151,7 @@ export const recruitmentImportRowSchema = z
     emailKind: z.enum(["login", "notification"]),
     studentIndex: z.string().trim(),
     githubUsername: z.string().trim(),
-    discordId: z.string().trim(),
+    discordHandleHint: z.string().trim(),
     facebookUrl: z.string().trim(),
     studyDepartment: z.string().trim().max(160),
     studyField: z.string().trim().max(160),
@@ -161,7 +161,6 @@ export const recruitmentImportRowSchema = z
     // PLAN.md, Fazy 5–7), so these always arrive as false for now.
     onboarding: z.object({
       githubInvite: z.boolean().default(false),
-      discordInvite: z.boolean().default(false),
     }),
   })
   .superRefine((row, context) => {
@@ -186,8 +185,11 @@ export const recruitmentImportRowSchema = z
     ) {
       issue("githubUsername", "Wpisz samą nazwę użytkownika z GitHuba");
     }
-    if (row.discordId !== "" && normalizeDiscord(row.discordId) === null) {
-      issue("discordId", "Wpisz nazwę użytkownika albo ID z Discorda");
+    if (
+      row.discordHandleHint !== "" &&
+      normalizeDiscord(row.discordHandleHint) === null
+    ) {
+      issue("discordHandleHint", "Wpisz nazwę użytkownika albo ID z Discorda");
     }
     if (
       row.facebookUrl !== "" &&

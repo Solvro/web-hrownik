@@ -261,10 +261,25 @@ async function recordMembership(
     });
   }
 
-  for (const { target: other, update } of outcome.memberships ?? []) {
+  await recordSideEffects(row, outcome.memberships);
+}
+
+async function recordSideEffects(
+  row: OperationRow,
+  memberships: { target: TargetRef; update: MembershipUpdate | null }[] = [],
+) {
+  if (row.externalAccountId === null) {
+    return;
+  }
+  for (const { target, update } of memberships) {
+    // Leaving the guild/org takes every role/team with it.
+    if (update === null && isRootTarget(target)) {
+      await removeAllMemberships(db, row.externalAccountId, row.provider);
+      continue;
+    }
     await setMembership(db, {
-      accountId,
-      target: other,
+      accountId: row.externalAccountId,
+      target,
       values:
         update === null
           ? null
@@ -408,6 +423,7 @@ async function runOperation(
     });
   } else {
     error = outcome.error;
+    await recordSideEffects(row, outcome.memberships);
     const retry =
       outcome.retryable &&
       !row.payload.interactive &&

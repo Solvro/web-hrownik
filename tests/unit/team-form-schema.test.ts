@@ -2,22 +2,20 @@ import { describe, expect, it } from "vitest";
 
 import { teamFormSchema } from "@/lib/schemas/projects";
 
-const base = { name: "Frontend", githubTeamSlug: "", discordRoleId: "" };
+const base = { name: "Frontend", githubTeamSlug: "" };
 
 describe("teamFormSchema", () => {
   it("turns empty optional fields into null", () => {
     expect(teamFormSchema.parse(base)).toEqual({
       name: "Frontend",
       githubTeamSlug: null,
-      discordRoleId: null,
     });
     expect(
       teamFormSchema.parse({
         ...base,
         githubTeamSlug: "  ",
-        discordRoleId: " ",
       }),
-    ).toMatchObject({ githubTeamSlug: null, discordRoleId: null });
+    ).toMatchObject({ githubTeamSlug: null });
   });
 
   it("accepts and trims valid values", () => {
@@ -25,12 +23,10 @@ describe("teamFormSchema", () => {
       teamFormSchema.parse({
         name: "  Frontend ",
         githubTeamSlug: " frontend-team ",
-        discordRoleId: " 123456789012345678 ",
       }),
     ).toEqual({
       name: "Frontend",
       githubTeamSlug: "frontend-team",
-      discordRoleId: "123456789012345678",
     });
   });
 
@@ -53,15 +49,6 @@ describe("teamFormSchema", () => {
       expect(
         teamFormSchema.safeParse({ ...base, githubTeamSlug }).success,
       ).toBe(false);
-    },
-  );
-
-  it.each(["abc", "12 34", "-123", "12.5"])(
-    "rejects invalid Discord role id %s",
-    (discordRoleId) => {
-      expect(teamFormSchema.safeParse({ ...base, discordRoleId }).success).toBe(
-        false,
-      );
     },
   );
 });

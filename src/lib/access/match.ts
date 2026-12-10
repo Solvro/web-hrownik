@@ -10,14 +10,25 @@ export interface MatchableMember {
   id: string;
   fullName: string;
   githubUsername: string | null;
+  /** The raw Discord name or id kept as a matching hint. */
+  discordHandle?: string | null;
   emails: string[];
 }
 
 function normalize(field: MatchHint["field"], value: string): string {
   const trimmed = value.trim();
-  return field === "fullName"
-    ? foldCaseAndDiacritics(trimmed).replaceAll(/\s+/gu, " ")
-    : trimmed.toLowerCase();
+  switch (field) {
+    case "fullName": {
+      return foldCaseAndDiacritics(trimmed).replaceAll(/\s+/gu, " ");
+    }
+    case "discordHandle": {
+      return trimmed.replace(/^@/u, "").toLowerCase();
+    }
+    case "githubUsername":
+    case "email": {
+      return trimmed.toLowerCase();
+    }
+  }
 }
 
 function memberValues(
@@ -29,6 +40,9 @@ function memberValues(
       return candidate.githubUsername === null
         ? []
         : [candidate.githubUsername];
+    }
+    case "discordHandle": {
+      return candidate.discordHandle == null ? [] : [candidate.discordHandle];
     }
     case "email": {
       return candidate.emails;
@@ -104,6 +118,7 @@ export async function loadMatchableMembers(
       id: member.id,
       fullName: member.fullName,
       githubUsername: member.githubUsername,
+      discordHandle: member.discordHandleHint,
       email: memberEmail.email,
     })
     .from(member)
@@ -115,6 +130,7 @@ export async function loadMatchableMembers(
       id: row.id,
       fullName: row.fullName,
       githubUsername: row.githubUsername,
+      discordHandle: row.discordHandle,
       emails: [],
     };
     if (row.email !== null) {

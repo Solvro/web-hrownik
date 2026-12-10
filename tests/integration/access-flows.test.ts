@@ -11,6 +11,7 @@ import type { Transaction } from "@/db";
 import { db } from "@/db";
 import {
   accessEvent,
+  accessOperation,
   accessScan,
   accessTarget,
   externalMembership,
@@ -168,6 +169,10 @@ describe("access flows", () => {
     ).toEqual(["invite succeeded", "remove_from_platform pending"]);
 
     failing = false;
+    // Don't depend on the wall clock having moved past the retry time.
+    await db
+      .update(accessOperation)
+      .set({ nextAttemptAt: new Date(Date.now() - 60_000) });
     await runAccessWorker();
 
     const [, removal] = await operationRows();

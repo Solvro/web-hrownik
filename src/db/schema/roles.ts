@@ -15,7 +15,6 @@ export const roleDefinition = pgTable(
     scope: roleScopeEnum("scope").notNull(),
     name: text("name").notNull(),
     githubTeamSlug: text("github_team_slug"),
-    discordRoleId: text("discord_role_id"),
   },
   (table) => [
     unique("role_definition_scope_name_unique").on(table.scope, table.name),

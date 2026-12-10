@@ -60,7 +60,7 @@ export interface ParsedMemberImportRow {
   email: string | null;
   emailKind: EmailKind;
   githubUsername: string | null;
-  discordId: string | null;
+  discordHandleHint: string | null;
   facebookUrl: string | null;
   studentIndex: string | null;
   studyDepartment: string | null;
@@ -252,7 +252,7 @@ function parseMemberImportFile(
         : (extractGithubUsername(rawGithub) ?? rawGithub);
 
     const rawDiscord = cleanText(get(row, commonHeaders.discord));
-    const discordId = rawDiscord ?? null;
+    const discordHandleHint = rawDiscord ?? null;
 
     const rawYear = cleanText(get(row, commonHeaders.year));
     const studyYear =
@@ -362,7 +362,7 @@ function parseMemberImportFile(
       email,
       emailKind,
       githubUsername,
-      discordId,
+      discordHandleHint,
       facebookUrl,
       studentIndex: cleanText(get(row, commonHeaders.index)) ?? null,
       studyDepartment: cleanText(get(row, commonHeaders.department)) ?? null,
@@ -387,7 +387,7 @@ export interface LegacyImportPreviewRow {
   email: string;
   emailKind: "login" | "notification";
   githubUsername: string;
-  discordId: string;
+  discordHandleHint: string;
   facebookUrl: string;
   studentIndex: string;
   studyDepartment: string;
@@ -510,7 +510,7 @@ export async function previewLegacyImport({
       email: row.email ?? "",
       emailKind: row.emailKind,
       githubUsername: row.githubUsername ?? "",
-      discordId: row.discordId ?? "",
+      discordHandleHint: row.discordHandleHint ?? "",
       facebookUrl: row.facebookUrl ?? "",
       studentIndex: row.studentIndex ?? "",
       studyDepartment: row.studyDepartment ?? "",
@@ -564,7 +564,7 @@ function legacyMemberRecord(
       fullName: row.fullName,
       parentId: row.parentId === "" ? null : row.parentId,
       githubUsername: emptyToNull(row.githubUsername),
-      discordId: emptyToNull(row.discordId),
+      discordHandleHint: emptyToNull(row.discordHandleHint),
       facebookUrl: emptyToNull(row.facebookUrl),
       studentIndex,
       studyDepartment: emptyToNull(row.studyDepartment),

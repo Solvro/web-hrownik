@@ -61,7 +61,7 @@ export type RecruitmentWarningField =
   | "email"
   | "studentIndex"
   | "githubUsername"
-  | "discordId"
+  | "discordHandleHint"
   | "facebookUrl"
   | "studyYear"
   | "studyDepartment"
@@ -214,7 +214,7 @@ async function prepareRecruitmentCommit(
           fullName: row.fullName,
           status: "new",
           githubUsername: emptyToNull(row.githubUsername),
-          discordId: emptyToNull(row.discordId),
+          discordHandleHint: emptyToNull(row.discordHandleHint),
           facebookUrl: emptyToNull(row.facebookUrl),
           studentIndex: emptyToNull(row.studentIndex),
           studyDepartment: emptyToNull(row.studyDepartment),
@@ -382,7 +382,6 @@ export async function commitRecruitmentRows({
     const onboarding = await runOnboardingAutomations({
       member: { githubUsername: created.githubUsername },
       sendGithubInvite: row.onboarding.githubInvite,
-      sendDiscordInvite: row.onboarding.discordInvite,
     });
     results.push({
       rowNumber: row.rowNumber,
@@ -472,12 +471,12 @@ function buildRecruitmentPreview({
       );
     }
 
-    const rawDiscord = read("discordId");
-    const discordId = normalizeDiscord(rawDiscord);
-    if (discordId === null && rawDiscord !== "") {
+    const rawDiscord = read("discordHandleHint");
+    const discordHandleHint = normalizeDiscord(rawDiscord);
+    if (discordHandleHint === null && rawDiscord !== "") {
       warnings.push(
         warning(
-          "discordId",
+          "discordHandleHint",
           "To link, a potrzebna jest nazwa użytkownika albo ID",
           rawDiscord,
         ),
@@ -560,13 +559,13 @@ function buildRecruitmentPreview({
       emailKind: email?.kind ?? "notification",
       studentIndex: studentIndex ?? rawIndex,
       githubUsername: githubUsername ?? rawGithub,
-      discordId: discordId ?? rawDiscord,
+      discordHandleHint: discordHandleHint ?? rawDiscord,
       facebookUrl: facebookUrl ?? rawFacebook,
       studyDepartment: department?.value ?? "",
       studyField: field?.value ?? "",
       studyYear: year?.studyYear ?? "",
       sectionIds,
-      onboarding: { githubInvite: false, discordInvite: false },
+      onboarding: { githubInvite: false },
       warnings,
       duplicateReason,
     });

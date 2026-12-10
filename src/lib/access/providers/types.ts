@@ -162,6 +162,11 @@ export type OperationResult =
       retryable: boolean;
       /** E.g. from `retry_after` / `x-ratelimit-reset`. */
       retryAfterMs?: number;
+      /**
+       * What the failure revealed about the account, e.g. that it already
+       * left the Discord server. `null` = removed.
+       */
+      memberships?: { target: TargetRef; update: MembershipUpdate | null }[];
     };
 
 /** A rule the provider suggests („Dodaj domyślne reguły"), never inserted blindly. */

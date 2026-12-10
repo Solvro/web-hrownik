@@ -38,7 +38,7 @@ export const memberFormSchema = z.object({
   fullName: z.string().trim().min(2, "Podaj imię i nazwisko").max(120),
   parentId: z.string().trim().optional().or(z.literal("")),
   githubUsername: z.string().trim().max(64).optional().or(z.literal("")),
-  discordId: z.string().trim().max(32).optional().or(z.literal("")),
+  discordHandleHint: z.string().trim().max(32).optional().or(z.literal("")),
   facebookUrl: z.url().optional().or(z.literal("")),
   linkedinUrl: z.url().optional().or(z.literal("")),
   instagramUrl: z.url().optional().or(z.literal("")),
@@ -57,7 +57,6 @@ export const memberFormSchema = z.object({
   // (e.g. importing an existing member).
   roleAssignments: z.array(roleAssignmentFieldSchema),
   sendGithubInvite: z.boolean().optional(),
-  sendDiscordInvite: z.boolean().optional(),
 });
 
 export type MemberFormInput = z.input<typeof memberFormSchema>;
@@ -90,7 +89,7 @@ export const memberImportRowSchema = z.object({
   email: z.string().trim(),
   emailKind: z.enum(["login", "notification"]),
   githubUsername: z.string().trim(),
-  discordId: z.string().trim(),
+  discordHandleHint: z.string().trim(),
   facebookUrl: z.string().trim(),
   studentIndex: z.string().trim(),
   studyDepartment: z.string().trim(),
