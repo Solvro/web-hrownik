@@ -39,9 +39,10 @@ export async function updateMemberRecord(
         values.parentId !== undefined && {
           parentId: emptyToNull(values.parentId),
         }),
-      ...(values.githubUsername !== undefined && {
-        githubUsername: emptyToNull(values.githubUsername),
-      }),
+      ...(fullAccess &&
+        values.githubUsername !== undefined && {
+          githubUsername: emptyToNull(values.githubUsername),
+        }),
       ...(fullAccess &&
         values.discordHandleHint !== undefined && {
           discordHandleHint: emptyToNull(values.discordHandleHint),

@@ -6,6 +6,7 @@ import {
   integrationSettingsHref,
 } from "@/components/app-nav-items";
 import { DashboardCards } from "@/components/dashboard/dashboard-cards";
+import { OnboardingChecklist } from "@/components/members/onboarding-checklist";
 import { db } from "@/db";
 import { member } from "@/db/schema/members";
 import { project } from "@/db/schema/projects";
@@ -87,6 +88,10 @@ export default async function DashboardPage() {
           Zarządzaj członkami, sekcjami i projektami KN Solvro.
         </p>
       </div>
+      <OnboardingChecklist
+        memberId={currentMember.id}
+        status={currentMember.status}
+      />
       <DashboardCards
         attention={attention}
         cards={navItems.map((item) => ({

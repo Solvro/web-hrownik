@@ -50,9 +50,12 @@ function OperationIcon({
 export function AccountChip({
   account,
   avatarUrl,
+  matched = false,
 }: {
   account: AccountSnapshot | null;
   avatarUrl?: string;
+  /** Linked by an automatic scan rather than by a person. */
+  matched?: boolean;
 }) {
   const name = accountName(account);
   return (
@@ -68,6 +71,7 @@ export function AccountChip({
         </AvatarFallback>
       </Avatar>
       <span className="truncate">{name}</span>
+      {matched ? <span>(dopasowane automatycznie)</span> : null}
     </span>
   );
 }
@@ -77,6 +81,7 @@ export function AccessOperationRow({
   operation,
   labels,
   avatars = {},
+  matchedAccounts = [],
   showMember = false,
   blocked = false,
   note,
@@ -86,6 +91,8 @@ export function AccessOperationRow({
   operation: OperationLike;
   labels: DescribeLabels;
   avatars?: Readonly<Record<string, string>>;
+  /** external_account.id of automatically matched accounts. */
+  matchedAccounts?: readonly string[];
   showMember?: boolean;
   blocked?: boolean;
   /** Why it can't run, shown under the line. */
@@ -123,6 +130,10 @@ export function AccessOperationRow({
         {operation.account === null ? null : (
           <AccountChip
             account={operation.account}
+            matched={
+              operation.account.accountId !== null &&
+              matchedAccounts.includes(operation.account.accountId)
+            }
             avatarUrl={
               operation.account.accountId === null
                 ? undefined

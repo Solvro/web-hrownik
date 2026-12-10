@@ -1,12 +1,17 @@
 "use server";
 
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import * as z from "zod";
 
 import type { Transaction } from "@/db";
 import { db } from "@/db";
-import { accessRule, accessTarget, externalAccount } from "@/db/schema/access";
+import {
+  accessLinkRequest,
+  accessRule,
+  accessTarget,
+  externalAccount,
+} from "@/db/schema/access";
 import {
   githubLegacyTeamSlug,
   projectRepository,
@@ -14,7 +19,6 @@ import {
 } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
 import { project, team as projectTeam, team } from "@/db/schema/projects";
-import { linkAccountToMember } from "@/lib/access/accounts";
 import { recordAccessEvent } from "@/lib/access/audit";
 import {
   missingProjectTeams,
@@ -22,6 +26,7 @@ import {
   toTeamSlug,
 } from "@/lib/access/github-conventions";
 import { loadLegacyTeamSlugs } from "@/lib/access/github-legacy-slugs";
+import { linkGithubAccountToMember } from "@/lib/access/github-self-link";
 import {
   commitWithAccessChanges,
   previewAccessChanges,
@@ -261,39 +266,17 @@ async function prepareContributorLink(login: string, memberId: string) {
   if (user === null) {
     throw new Error("Nie ma takiego konta na GitHubie.");
   }
-  const mutate = async (tx: Transaction) => {
-    const clash = await tx
-      .select({ id: member.id })
-      .from(member)
-      .where(
-        and(
-          ne(member.id, parsedMemberId),
-          githubLoginEquals(member.githubUsername, user.login),
-        ),
-      )
-      .limit(1);
-    if (clash.length > 0) {
-      throw new Error("Ten login jest już zapisany u innego członka.");
-    }
-    await linkAccountToMember(
-      tx,
-      {
-        newAccount: {
-          provider: "github",
-          externalId: String(user.id),
-          handle: user.login,
-          displayName: user.name,
-        },
+  const mutate = async (tx: Transaction) =>
+    linkGithubAccountToMember(tx, {
+      memberId: parsedMemberId,
+      account: {
+        externalId: String(user.id),
+        handle: user.login,
+        displayName: user.name,
       },
-      parsedMemberId,
-      permissions.memberId,
-    );
-    await tx
-      .update(member)
-      .set({ githubUsername: user.login })
-      .where(eq(member.id, parsedMemberId));
-    await reattributeActivityForMember(parsedMemberId, user.login, tx);
-  };
+      actorMemberId: permissions.memberId,
+      linkSource: "manual",
+    });
   return { permissions, mutate, memberIds: [parsedMemberId] };
 }
 
@@ -328,6 +311,97 @@ export async function commitContributorLink(
   revalidatePath("/settings/github", "layout");
   revalidatePath("/members");
   return { executions };
+}
+
+async function prepareLinkRequestApproval(requestId: string) {
+  const permissions = await requireIntegrationsWrite();
+  const parsedId = accessIdSchema.parse(requestId);
+  const request = await db.query.accessLinkRequest.findFirst({
+    where: and(
+      eq(accessLinkRequest.id, parsedId),
+      eq(accessLinkRequest.status, "pending"),
+    ),
+  });
+  if (request?.handle == null) {
+    throw new Error("Ta prośba została już rozpatrzona.");
+  }
+  const { memberId, externalId, handle, displayName } = request;
+  const mutate = async (tx: Transaction) => {
+    // Claim the request first: a second decision finds it already closed.
+    const claimed = await tx
+      .update(accessLinkRequest)
+      .set({
+        status: "approved",
+        decidedByMemberId: permissions.memberId,
+        decidedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(accessLinkRequest.id, parsedId),
+          eq(accessLinkRequest.status, "pending"),
+        ),
+      )
+      .returning({ id: accessLinkRequest.id });
+    if (claimed.length === 0) {
+      throw new Error("Ta prośba została już rozpatrzona.");
+    }
+    await linkGithubAccountToMember(tx, {
+      memberId,
+      account: { externalId, handle, displayName },
+      actorMemberId: permissions.memberId,
+      linkSource: "oauth",
+    });
+  };
+  return { permissions, mutate, memberIds: [memberId] };
+}
+
+/** Diff of approving a member's account swap: old account's cleanup and the new account's grants. */
+export async function previewLinkRequestApproval(
+  requestId: string,
+): Promise<AccessPreview> {
+  const { permissions, mutate, memberIds } =
+    await prepareLinkRequestApproval(requestId);
+  return previewAccessChanges(mutate, { memberIds, permissions });
+}
+
+export async function commitLinkRequestApproval(
+  requestId: string,
+  approved: AccessApprovals,
+) {
+  const { permissions, mutate, memberIds } =
+    await prepareLinkRequestApproval(requestId);
+  const { executions } = await commitWithAccessChanges(mutate, {
+    memberIds,
+    permissions,
+    approved: accessApprovalsSchema.parse(approved),
+    origin: "github.link-request",
+  });
+  revalidatePath("/settings/github", "layout");
+  revalidatePath("/members");
+  return { executions };
+}
+
+export async function rejectLinkRequest(requestId: string) {
+  const permissions = await requireIntegrationsWrite();
+  const rejected = await db
+    .update(accessLinkRequest)
+    .set({
+      status: "rejected",
+      decidedByMemberId: permissions.memberId,
+      decidedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(accessLinkRequest.id, accessIdSchema.parse(requestId)),
+        eq(accessLinkRequest.status, "pending"),
+      ),
+    )
+    .returning({ id: accessLinkRequest.id });
+  if (rejected.length === 0) {
+    throw new Error("Ta prośba została już rozpatrzona.");
+  }
+  revalidatePath("/settings/github", "layout");
+  revalidatePath("/members");
 }
 
 /** Marks a contributor outside the club (or a bot) as known, so it leaves the list. */
