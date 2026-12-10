@@ -36,11 +36,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { DescribeLabels } from "@/lib/access/describe";
-import type { ExternalAccountRow } from "@/lib/access/views";
+import type { AccessProviderKey } from "@/lib/access/types";
+import type { AccessTargetRow, ExternalAccountRow } from "@/lib/access/views";
 import type { IgnoreExternalAccountValues } from "@/lib/schemas/access";
 import { ignoreExternalAccountSchema } from "@/lib/schemas/access";
 import { showActionError } from "@/lib/show-action-error";
 
+import { AccessExceptionDialog } from "./access-exception-dialog";
 import { useAccessConfirmedSubmit } from "./use-access-confirmed-submit";
 import { useApplyOperations } from "./use-apply-operations";
 
@@ -210,11 +212,14 @@ export function ExternalAccountsTable({
   members,
   labels,
   canEdit,
+  exceptions,
 }: {
   accounts: ExternalAccountRow[];
   members: { id: string; fullName: string }[];
   labels: DescribeLabels;
   canEdit: boolean;
+  /** Offers „Dodaj do wyjątków" per account. */
+  exceptions?: { provider: AccessProviderKey; targets: AccessTargetRow[] };
 }) {
   const { apply, dialog } = useApplyOperations(labels);
   return (
@@ -278,6 +283,19 @@ export function ExternalAccountsTable({
                       <LinkDialog account={account} members={members} />
                       {account.disposition === "ignored" ? null : (
                         <IgnoreDialog accountId={account.id} />
+                      )}
+                      {exceptions === undefined ? null : (
+                        <AccessExceptionDialog
+                          provider={exceptions.provider}
+                          targets={exceptions.targets}
+                          members={members}
+                          defaults={{ externalAccountId: account.id }}
+                          trigger={
+                            <Button type="button" size="sm" variant="outline">
+                              Dodaj do wyjątków
+                            </Button>
+                          }
+                        />
                       )}
                       {removal === undefined ? null : (
                         <DeleteButton

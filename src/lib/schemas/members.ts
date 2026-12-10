@@ -56,7 +56,6 @@ export const memberFormSchema = z.object({
   // GitHub/Discord invites when adding a member who already has an account
   // (e.g. importing an existing member).
   roleAssignments: z.array(roleAssignmentFieldSchema),
-  sendGithubInvite: z.boolean().optional(),
 });
 
 export type MemberFormInput = z.input<typeof memberFormSchema>;

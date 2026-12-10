@@ -104,10 +104,11 @@ export async function IntegrationAccountsSection({
   if (permissions === null || !can(permissions, "integrations", "read")) {
     return <NoAccess />;
   }
-  const [accounts, members, targets] = await Promise.all([
+  const [accounts, members, targets, exceptionTargets] = await Promise.all([
     listExternalAccounts(provider, permissions),
     memberOptions(),
     loadTargetLabels(provider),
+    listAccessTargets(provider),
   ]);
   return (
     <ExternalAccountsTable
@@ -115,6 +116,7 @@ export async function IntegrationAccountsSection({
       members={members}
       labels={{ targets }}
       canEdit={can(permissions, "integrations", "write")}
+      exceptions={{ provider, targets: exceptionTargets }}
     />
   );
 }

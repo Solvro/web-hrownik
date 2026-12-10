@@ -157,11 +157,6 @@ export const recruitmentImportRowSchema = z
     studyField: z.string().trim().max(160),
     studyYear: z.enum(studyYearOptions).or(z.literal("")),
     sectionIds: z.array(z.string().trim().min(1)).max(20),
-    // Not rendered yet: auto-invites after import are a later step (see
-    // PLAN.md, Fazy 5–7), so these always arrive as false for now.
-    onboarding: z.object({
-      githubInvite: z.boolean().default(false),
-    }),
   })
   .superRefine((row, context) => {
     if (!row.include) {

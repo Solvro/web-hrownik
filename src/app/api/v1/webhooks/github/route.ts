@@ -1,26 +1,8 @@
-import type {
-  IssuesEvent,
-  PullRequestEvent,
-  PushEvent,
-  RepositoryEvent,
-} from "@octokit/webhooks-types";
 import { NextResponse } from "next/server";
 import crypto from "node:crypto";
 
-import { db } from "@/db";
-import { githubActivityEvent } from "@/db/schema/github";
 import { env } from "@/env";
-import { isBotLogin } from "@/lib/integrations/github-activity";
-import {
-  findMemberIdByEmail,
-  findMemberIdByGithubLogin,
-  resolveCommitAuthor,
-} from "@/lib/integrations/github-members";
-import { isDefaultBranchPush } from "@/lib/integrations/github-push";
-import {
-  handleRepositoryEvent,
-  resolveRepo,
-} from "@/lib/integrations/github-repositories";
+import { handleGithubWebhook } from "@/lib/integrations/github-webhooks";
 
 function verifySignature(
   rawBody: string,
@@ -37,116 +19,6 @@ function verifySignature(
     expectedBuffer.length === actualBuffer.length &&
     crypto.timingSafeEqual(expectedBuffer, actualBuffer)
   );
-}
-
-async function handlePush(payload: PushEvent) {
-  if (!isDefaultBranchPush(payload)) {
-    return;
-  }
-  const repo = await resolveRepo(payload.repository);
-  if (repo === null) {
-    return;
-  }
-
-  const events = [];
-  for (const commit of payload.commits) {
-    const author = resolveCommitAuthor({
-      username: commit.author.username,
-      name: commit.author.name,
-      email: commit.author.email,
-    });
-    if (isBotLogin(author.githubLogin ?? author.authorName ?? "")) {
-      continue;
-    }
-    const memberId =
-      (author.githubLogin === null
-        ? null
-        : await findMemberIdByGithubLogin(author.githubLogin)) ??
-      (author.authorEmail === null
-        ? null
-        : await findMemberIdByEmail(author.authorEmail));
-    events.push({
-      projectRepositoryId: repo.id,
-      projectId: repo.projectId,
-      memberId,
-      githubLogin: author.githubLogin,
-      authorName: author.authorName,
-      authorEmail: author.authorEmail,
-      type: "commit" as const,
-      externalId: commit.id,
-      occurredAt: new Date(commit.timestamp),
-      url: commit.url,
-      title: commit.message.split("\n")[0] ?? commit.message,
-    });
-  }
-
-  if (events.length > 0) {
-    await db.insert(githubActivityEvent).values(events).onConflictDoNothing();
-  }
-}
-
-async function handlePullRequest(payload: PullRequestEvent) {
-  if (payload.action !== "opened") {
-    return;
-  }
-  const repo = await resolveRepo(payload.repository);
-  if (repo === null) {
-    return;
-  }
-
-  const login = payload.pull_request.user.login;
-  if (isBotLogin(login)) {
-    return;
-  }
-
-  await db
-    .insert(githubActivityEvent)
-    .values({
-      projectRepositoryId: repo.id,
-      projectId: repo.projectId,
-      memberId: await findMemberIdByGithubLogin(login),
-      githubLogin: login,
-      authorName: null,
-      authorEmail: null,
-      type: "pull_request",
-      externalId: String(payload.pull_request.number),
-      occurredAt: new Date(payload.pull_request.created_at),
-      url: payload.pull_request.html_url,
-      title: payload.pull_request.title,
-    })
-    .onConflictDoNothing();
-}
-
-async function handleIssue(payload: IssuesEvent) {
-  if (payload.action !== "opened") {
-    return;
-  }
-  const repo = await resolveRepo(payload.repository);
-  if (repo === null) {
-    return;
-  }
-
-  const login = payload.issue.user.login;
-  if (isBotLogin(login)) {
-    return;
-  }
-
-  await db
-    .insert(githubActivityEvent)
-    .values({
-      projectRepositoryId: repo.id,
-      projectId: repo.projectId,
-      memberId: await findMemberIdByGithubLogin(login),
-      githubLogin: login,
-      authorName: null,
-      authorEmail: null,
-      type: "issue",
-      externalId: String(payload.issue.number),
-      occurredAt: new Date(payload.issue.created_at),
-      url: payload.issue.html_url,
-      title: payload.issue.title,
-    })
-    .onConflictDoNothing();
 }
 
 export async function POST(request: Request) {
@@ -166,26 +38,12 @@ export async function POST(request: Request) {
   const event = request.headers.get("x-github-event") ?? "";
   const payload: unknown = JSON.parse(rawBody);
 
-  switch (event) {
-    case "push": {
-      await handlePush(payload as PushEvent);
-      break;
-    }
-    case "pull_request": {
-      await handlePullRequest(payload as PullRequestEvent);
-      break;
-    }
-    case "issues": {
-      await handleIssue(payload as IssuesEvent);
-      break;
-    }
-    case "repository": {
-      await handleRepositoryEvent(payload as RepositoryEvent);
-      break;
-    }
-    default: {
-      break;
-    }
+  try {
+    await handleGithubWebhook(event, payload);
+  } catch (error) {
+    // Only the event name and the error: payloads can hold personal data.
+    console.error(`[github-webhook] ${event} handler failed:`, error);
+    return NextResponse.json({ error: "Handler failed" }, { status: 500 });
   }
 
   return NextResponse.json({ ok: true });
