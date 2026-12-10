@@ -1,12 +1,11 @@
 "use server";
 
-import { and, eq, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 import type { Transaction } from "@/db";
 import { db } from "@/db";
 import { member } from "@/db/schema/members";
-import { teamMember } from "@/db/schema/projects";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
 import {
   commitWithAccessChanges,
@@ -61,7 +60,6 @@ import type {
   MemberFormValues,
   MemberImportCommitInput,
 } from "@/lib/schemas/members";
-import { revokeTeamAccess } from "@/lib/team-sync";
 import { emptyToNull } from "@/lib/utils";
 
 async function requireMembersWrite(deniedMessage: string) {
@@ -297,23 +295,15 @@ export async function deleteMember(
   memberId: string,
   approved: AccessApprovals = {},
 ): Promise<CommittedWithRedirect> {
-  const { permissions, memberRow, mutate, memberIds } =
+  const { permissions, mutate, memberIds } =
     await prepareDeleteMember(memberId);
 
-  const activeMemberships = await db.query.teamMember.findMany({
-    where: and(eq(teamMember.memberId, memberId), isNull(teamMember.leftAt)),
-    with: { team: true },
-  });
   const { executions } = await commitWithAccessChanges(mutate, {
     memberIds,
     permissions,
     approved: accessApprovalsSchema.parse(approved),
     origin: "member.delete",
   });
-  // Legacy team sync, only once the deletion is committed.
-  for (const membership of activeMemberships) {
-    await revokeTeamAccess(membership.team, memberRow);
-  }
   revalidatePath("/members");
   return redirectUnlessResultsMatter("/members", executions);
 }

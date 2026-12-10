@@ -1,7 +1,12 @@
 import { pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
 
 import { id } from "./columns.helpers";
-import { activityTypeEnum, repositoryGithubStatusEnum } from "./enums";
+import {
+  accessSubjectTypeEnum,
+  activityTypeEnum,
+  repositoryGithubStatusEnum,
+  teamRepositoryPermissionEnum,
+} from "./enums";
 import { member } from "./members";
 import { project, team } from "./projects";
 
@@ -75,6 +80,11 @@ export const teamRepository = pgTable(
     projectRepositoryId: text("project_repository_id")
       .notNull()
       .references(() => projectRepository.id, { onDelete: "cascade" }),
+    // What the team's GitHub team should be allowed on the repository.
+    // `admin` is never granted by HRownik.
+    permission: teamRepositoryPermissionEnum("permission")
+      .notNull()
+      .default("push"),
   },
   (table) => [
     unique("team_repository_team_repo_unique").on(
@@ -83,3 +93,36 @@ export const teamRepository = pgTable(
     ),
   ],
 );
+
+/**
+ * What GitHub says each team may do on each repository (the team's own
+ * assignment; inheritance through parent teams is computed on read).
+ * Replaced as a whole by every full scan.
+ */
+export const githubTeamRepoPermission = pgTable(
+  "github_team_repo_permission",
+  {
+    id: id(),
+    // access_target.external_id of the team / numeric id of the repository.
+    teamId: text("team_id").notNull(),
+    repoId: text("repo_id").notNull(),
+    permission: text("permission").notNull(),
+    seenAt: timestamp("seen_at").defaultNow().notNull(),
+  },
+  (table) => [
+    unique("github_team_repo_permission_unique").on(table.teamId, table.repoId),
+  ],
+);
+
+/**
+ * Team slugs the retired `github_team_slug` columns held, kept until the
+ * board maps (or discards) them on /settings/github/teams.
+ */
+export const githubLegacyTeamSlug = pgTable("github_legacy_team_slug", {
+  id: id(),
+  subjectType: accessSubjectTypeEnum("subject_type").notNull(),
+  // team or role_definition id; not a foreign key, it points at two tables.
+  subjectId: text("subject_id").notNull(),
+  slug: text("slug").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});

@@ -15,6 +15,7 @@ import { GithubRateLimitError } from "@/lib/integrations/github-rate-limit";
 vi.mock("@/db", () => ({
   db: {
     query: {
+      projectRepository: { findFirst: vi.fn() },
       accessTarget: {
         findFirst: vi.fn().mockResolvedValue({
           label: "KN Solvro",
@@ -377,12 +378,23 @@ describe("executeGithubOperation", () => {
     });
   });
 
-  it("refuses repository permission operations until they are supported", async () => {
+  it("never grants admin on a repository", async () => {
+    vi.mocked(db.query.projectRepository.findFirst).mockResolvedValue({
+      githubRepoFullName: "Solvro/app",
+    } as Awaited<ReturnType<typeof db.query.projectRepository.findFirst>>);
+
     expect(
       await executeGithubOperation(
-        operation({ kind: "set_target_permission" }),
+        operation({
+          kind: "set_target_permission",
+          level: "admin",
+          account: null,
+          target: { provider: "github", kind: "github_repo", id: "42" },
+          grantee: { provider: "github", kind: "github_team", id: "5" },
+        }),
       ),
     ).toMatchObject({ status: "failed", retryable: false });
+    expect(client.setTeamRepoPermission).not.toHaveBeenCalled();
   });
 });
 

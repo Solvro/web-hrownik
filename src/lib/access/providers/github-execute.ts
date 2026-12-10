@@ -2,7 +2,11 @@ import { RequestError } from "@octokit/request-error";
 import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db";
-import { accessTarget } from "@/db/schema/access";
+import { accessTarget, externalMembership } from "@/db/schema/access";
+import {
+  githubTeamRepoPermission,
+  projectRepository,
+} from "@/db/schema/github";
 import { getGithubOrgName } from "@/lib/integrations/github";
 import {
   GithubTargetMissingError,
@@ -14,10 +18,16 @@ import {
   listOrgInvitations,
   listOrgTeams,
   removeOrgMember,
+  removeRepoCollaborator,
   removeTeamMembership,
+  removeTeamRepo,
   setTeamMembership,
+  setTeamRepoPermission,
 } from "@/lib/integrations/github-org";
-import type { TeamRole } from "@/lib/integrations/github-org";
+import type {
+  GrantablePermission,
+  TeamRole,
+} from "@/lib/integrations/github-org";
 import { GithubRateLimitError } from "@/lib/integrations/github-rate-limit";
 
 import type { TargetRef } from "../types";
@@ -328,6 +338,78 @@ async function removeFromTeam(
   return { status: "succeeded" };
 }
 
+const GRANTABLE = new Set(["pull", "triage", "push", "maintain"]);
+
+async function repoFullName(repoId: string): Promise<string> {
+  const stored = await db.query.projectRepository.findFirst({
+    where: eq(projectRepository.githubRepoId, repoId),
+  });
+  if (stored === undefined) {
+    throw new GithubTargetMissingError("repo", repoId);
+  }
+  return stored.githubRepoFullName;
+}
+
+/**
+ * Team permission on a repository (`level` null removes the team), or —
+ * without a grantee — removal of a direct collaborator. Never grants admin.
+ */
+async function setRepoAccess(operation: ExecutableOperation): Promise<Success> {
+  const fullName = await repoFullName(operation.target.id);
+  const [owner, repo] = fullName.split("/");
+  if (operation.grantee === null) {
+    const login = await currentLogin(operation);
+    if (login !== null) {
+      await removeRepoCollaborator(owner, repo, login);
+    }
+    await db
+      .delete(externalMembership)
+      .where(
+        and(
+          eq(
+            externalMembership.externalAccountId,
+            operation.account?.accountId ?? "",
+          ),
+          eq(externalMembership.targetKind, "github_repo"),
+          eq(externalMembership.targetId, operation.target.id),
+        ),
+      );
+    return { status: "succeeded" };
+  }
+  const teamId = operation.grantee.id;
+  const level = operation.level;
+  if (level === null) {
+    await withTeamSlug(teamId, async (slug) =>
+      removeTeamRepo(slug, owner, repo),
+    );
+  } else {
+    if (!GRANTABLE.has(level)) {
+      throw new UngrantablePermissionError();
+    }
+    await withTeamSlug(teamId, async (slug) =>
+      setTeamRepoPermission(slug, owner, repo, level as GrantablePermission),
+    );
+  }
+  const where = and(
+    eq(githubTeamRepoPermission.teamId, teamId),
+    eq(githubTeamRepoPermission.repoId, operation.target.id),
+  );
+  await db.delete(githubTeamRepoPermission).where(where);
+  if (level !== null) {
+    await db
+      .insert(githubTeamRepoPermission)
+      .values({ teamId, repoId: operation.target.id, permission: level });
+  }
+  return { status: "succeeded" };
+}
+
+class UngrantablePermissionError extends Error {
+  constructor() {
+    super("HRownik never grants admin on repositories");
+    this.name = "UngrantablePermissionError";
+  }
+}
+
 export async function executeGithubOperation(
   operation: ExecutableOperation,
 ): Promise<OperationResult> {
@@ -350,13 +432,18 @@ export async function executeGithubOperation(
         return await removeFromTeam(operation);
       }
       case "set_target_permission": {
-        return fail(
-          "Zmiana uprawnień zespołu do repozytorium nie jest jeszcze obsługiwana.",
-          { retryable: false },
-        );
+        return await setRepoAccess(operation);
       }
     }
   } catch (error) {
+    if (error instanceof UngrantablePermissionError) {
+      return fail(
+        "HRownik nie nadaje uprawnienia administratora do repozytoriów.",
+        {
+          retryable: false,
+        },
+      );
+    }
     if (error instanceof OwnerRemovalError) {
       return fail("Właścicieli organizacji nie usuwamy z poziomu HRownika.", {
         retryable: false,

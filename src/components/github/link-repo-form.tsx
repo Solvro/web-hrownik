@@ -3,7 +3,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 
-import { linkRepoToProject, linkRepoToProjectAndTeam } from "@/actions/github";
+import {
+  linkRepoToProject,
+  linkRepoToProjectAndTeam,
+  previewLinkRepoToProjectAndTeam,
+} from "@/actions/github";
+import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import type {
   ProjectOption,
   TeamOption,
@@ -31,6 +36,7 @@ export function LinkRepoForm({
   projects: ProjectOption[];
   teams: TeamOption[];
 }) {
+  const confirmAccess = useAccessConfirmedSubmit();
   const form = useForm<LinkRepoFormValues>({
     resolver: zodResolver(linkRepoFormSchema),
     defaultValues: { projectId: "", teamId: "none" },
@@ -38,9 +44,16 @@ export function LinkRepoForm({
 
   async function onSubmit({ projectId, teamId }: LinkRepoFormValues) {
     try {
-      await (teamId === "" || teamId === "none"
-        ? linkRepoToProject(fullName, projectId)
-        : linkRepoToProjectAndTeam(fullName, projectId, teamId));
+      if (teamId === "" || teamId === "none") {
+        await linkRepoToProject(fullName, projectId);
+        return;
+      }
+      await confirmAccess.run({
+        preview: async () =>
+          previewLinkRepoToProjectAndTeam(fullName, projectId, teamId),
+        commit: async (approved) =>
+          linkRepoToProjectAndTeam(fullName, projectId, teamId, approved),
+      });
     } catch (error) {
       showActionError(error);
     }
@@ -56,6 +69,7 @@ export function LinkRepoForm({
       noValidate
       className="flex flex-wrap items-start gap-2"
     >
+      {confirmAccess.dialog}
       <Controller
         name="projectId"
         control={form.control}
