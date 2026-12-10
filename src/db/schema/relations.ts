@@ -2,6 +2,14 @@ import { relations } from "drizzle-orm";
 
 import { user } from "@/db/auth-schema";
 
+import {
+  accessEvent,
+  accessException,
+  accessOperation,
+  accessOperationBatch,
+  externalAccount,
+  externalMembership,
+} from "./access";
 import { apiKey, apiKeyEndpointStat } from "./api-keys";
 import { boardSettings, boardTerm } from "./boards";
 import {
@@ -40,6 +48,7 @@ export const memberRelations = relations(member, ({ many, one }) => ({
   teamMemberships: many(teamMember),
   activityEvents: many(githubActivityEvent),
   recruitments: many(memberRecruitment),
+  externalAccounts: many(externalAccount),
 }));
 
 export const memberRecruitmentRelations = relations(
@@ -248,3 +257,83 @@ export const githubActivityEventRelations = relations(
     }),
   }),
 );
+
+export const externalAccountRelations = relations(
+  externalAccount,
+  ({ one, many }) => ({
+    member: one(member, {
+      fields: [externalAccount.memberId],
+      references: [member.id],
+    }),
+    memberships: many(externalMembership),
+    exceptions: many(accessException),
+  }),
+);
+
+export const externalMembershipRelations = relations(
+  externalMembership,
+  ({ one }) => ({
+    account: one(externalAccount, {
+      fields: [externalMembership.externalAccountId],
+      references: [externalAccount.id],
+    }),
+  }),
+);
+
+export const accessExceptionRelations = relations(
+  accessException,
+  ({ one }) => ({
+    account: one(externalAccount, {
+      fields: [accessException.externalAccountId],
+      references: [externalAccount.id],
+    }),
+    member: one(member, {
+      fields: [accessException.memberId],
+      references: [member.id],
+    }),
+  }),
+);
+
+export const accessOperationBatchRelations = relations(
+  accessOperationBatch,
+  ({ many, one }) => ({
+    operations: many(accessOperation),
+    createdBy: one(member, {
+      fields: [accessOperationBatch.createdByMemberId],
+      references: [member.id],
+    }),
+  }),
+);
+
+export const accessOperationRelations = relations(
+  accessOperation,
+  ({ one }) => ({
+    batch: one(accessOperationBatch, {
+      fields: [accessOperation.batchId],
+      references: [accessOperationBatch.id],
+    }),
+    account: one(externalAccount, {
+      fields: [accessOperation.externalAccountId],
+      references: [externalAccount.id],
+    }),
+    member: one(member, {
+      fields: [accessOperation.memberId],
+      references: [member.id],
+    }),
+  }),
+);
+
+export const accessEventRelations = relations(accessEvent, ({ one }) => ({
+  account: one(externalAccount, {
+    fields: [accessEvent.externalAccountId],
+    references: [externalAccount.id],
+  }),
+  member: one(member, {
+    fields: [accessEvent.memberId],
+    references: [member.id],
+  }),
+  operation: one(accessOperation, {
+    fields: [accessEvent.operationId],
+    references: [accessOperation.id],
+  }),
+}));

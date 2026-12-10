@@ -9,6 +9,9 @@ export const PERMISSION_RESOURCES = [
   { key: "sections", label: "Sekcje", actions: ["read", "write"] },
   { key: "projects", label: "Projekty", actions: ["read", "write"] },
   { key: "roles", label: "Role i uprawnienia", actions: ["read", "write"] },
+  // read: discrepancies, account inventory, audit; write: rules, exceptions,
+  // linking accounts, scans and applying access changes.
+  { key: "integrations", label: "Integracje", actions: ["read", "write"] },
   {
     key: "project_team",
     label: "Zespoły projektowe (lider)",

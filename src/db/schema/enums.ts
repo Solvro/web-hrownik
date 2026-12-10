@@ -43,3 +43,97 @@ export const repositoryGithubStatusEnum = pgEnum("repository_github_status", [
   "deleted",
   "transferred",
 ]);
+
+// Access sync (PLAN.md „Wspólny fundament faz 5–7").
+
+export const accessProviderEnum = pgEnum("access_provider", [
+  "discord",
+  "github",
+  "google_drive",
+]);
+
+export const accessSubjectTypeEnum = pgEnum("access_subject_type", [
+  "member_status",
+  "section",
+  "role_definition",
+  "team",
+  "project",
+]);
+
+export const accessTargetKindEnum = pgEnum("access_target_kind", [
+  "discord_guild",
+  "discord_role",
+  "github_org",
+  "github_team",
+  "github_repo",
+  "drive",
+]);
+
+export const externalAccountDispositionEnum = pgEnum(
+  "external_account_disposition",
+  ["linked", "unmatched", "ignored"],
+);
+
+export const externalAccountLinkSourceEnum = pgEnum(
+  "external_account_link_source",
+  ["oauth", "manual", "matched"],
+);
+
+export const externalMembershipStateEnum = pgEnum("external_membership_state", [
+  "member",
+  "invited",
+  "invite_failed",
+  "collaborator",
+]);
+
+export const externalMembershipSourceEnum = pgEnum(
+  "external_membership_source",
+  ["scan", "webhook", "operation"],
+);
+
+export const accessExceptionKindEnum = pgEnum("access_exception_kind", [
+  "keep",
+  "skip",
+]);
+
+export const accessScanKindEnum = pgEnum("access_scan_kind", [
+  "full",
+  "member",
+]);
+
+export const accessScanStatusEnum = pgEnum("access_scan_status", [
+  "running",
+  "succeeded",
+  "failed",
+  // Another scan or batch held the provider lock.
+  "skipped",
+]);
+
+export const accessOperationKindEnum = pgEnum("access_operation_kind", [
+  "invite",
+  "cancel_invite",
+  "add",
+  "remove",
+  "set_level",
+  "remove_from_platform",
+  "set_target_permission",
+]);
+
+export const accessOperationStatusEnum = pgEnum("access_operation_status", [
+  "pending",
+  "running",
+  "succeeded",
+  "failed",
+  "skipped",
+  "cancelled",
+]);
+
+export const accessBatchStatusEnum = pgEnum("access_batch_status", [
+  "pending",
+  "completed",
+]);
+
+export const accessEventResultEnum = pgEnum("access_event_result", [
+  "ok",
+  "error",
+]);
