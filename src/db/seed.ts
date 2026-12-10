@@ -67,6 +67,8 @@ const ZARZAD_GRANTS = [
   { resource: "projects", action: "write" },
   { resource: "roles", action: "read" },
   { resource: "roles", action: "write" },
+  { resource: "integrations", action: "read" },
+  { resource: "integrations", action: "write" },
 ];
 
 const SEED_BOARD_NAME = "XVIII Zarząd";
