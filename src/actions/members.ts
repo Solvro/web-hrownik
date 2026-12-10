@@ -41,6 +41,7 @@ import {
 } from "@/lib/member-import/recruitment";
 import type { ImportSummary } from "@/lib/member-import/summary";
 import { createMemberRecord } from "@/lib/members/create-member";
+import { assertDiscordHintEditable } from "@/lib/members/discord-hint";
 import { resolveMemberRoleAssignments } from "@/lib/members/role-assignments";
 import {
   deleteMemberRecord,
@@ -89,7 +90,7 @@ async function prepareCreateMember(input: MemberFormValues) {
         fullName: values.fullName,
         parentId: emptyToNull(values.parentId),
         githubUsername: emptyToNull(values.githubUsername),
-        discordId: emptyToNull(values.discordId),
+        discordHandleHint: emptyToNull(values.discordHandleHint),
         facebookUrl: emptyToNull(values.facebookUrl),
         linkedinUrl: emptyToNull(values.linkedinUrl),
         instagramUrl: emptyToNull(values.instagramUrl),
@@ -142,15 +143,11 @@ export async function createMember(
   const automationResult = await runOnboardingAutomations({
     member: { githubUsername: created.githubUsername },
     sendGithubInvite: values.sendGithubInvite ?? true,
-    sendDiscordInvite: values.sendDiscordInvite ?? true,
   });
 
   const resultParameters = new URLSearchParams();
   if (automationResult.githubInviteSent) {
     resultParameters.set("githubInvited", "1");
-  }
-  if (automationResult.discordInviteUrl !== null) {
-    resultParameters.set("discordInvite", automationResult.discordInviteUrl);
   }
 
   revalidatePath(`/members/${created.id}`);
@@ -177,6 +174,18 @@ async function prepareUpdateMember(
   const values = memberFormSchema.partial().parse(input);
   if (values.parentId !== undefined && values.parentId === memberId) {
     throw new Error("Członek nie może być swoim własnym rodzicem.");
+  }
+  if (values.discordHandleHint !== undefined) {
+    const current = await db.query.member.findFirst({
+      columns: { discordHandleHint: true },
+      where: eq(member.id, memberId),
+    });
+    assertDiscordHintEditable({
+      actorMemberId: currentMember.id,
+      memberId,
+      current: current?.discordHandleHint ?? null,
+      next: emptyToNull(values.discordHandleHint),
+    });
   }
   // fullName, status, bio, HR notes, emails and roles are board-only;
   // everything else (socials + study data) is self-editable per FEATURES.md.

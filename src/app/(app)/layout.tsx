@@ -90,12 +90,17 @@ export default async function AppLayout({
   const sidebarDefaultOpen =
     cookieStore.get("sidebar_state")?.value !== "false";
   const permissions = await getMemberPermissions(member.id);
-  const integrationNavItems = can(permissions, "integrations", "read")
-    ? listIntegrationProviders().map((provider) => ({
-        href: integrationSettingsHref(provider.key),
-        label: provider.label,
-      }))
-    : [];
+  const isBoardViewer = can(permissions, "integrations", "read");
+  // Project leaders only see the discrepancies of what is delegated to them.
+  const integrationNavItems =
+    isBoardViewer || permissions.leadProjectIds.length > 0
+      ? listIntegrationProviders().map((provider) => ({
+          href: isBoardViewer
+            ? integrationSettingsHref(provider.key)
+            : `${integrationSettingsHref(provider.key)}/discrepancies`,
+          label: provider.label,
+        }))
+      : [];
 
   return (
     <SidebarProvider defaultOpen={sidebarDefaultOpen}>

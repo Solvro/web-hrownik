@@ -1,8 +1,6 @@
 import type { AccessProviderKey } from "../types";
+import { builtInProviders } from "./index";
 import type { AccessProvider } from "./types";
-
-// Platform integrations add themselves here (Discord, GitHub, Google Drive).
-const builtInProviders: AccessProvider[] = [];
 
 const providers = new Map<AccessProviderKey, AccessProvider>(
   builtInProviders.map((provider) => [provider.key, provider]),

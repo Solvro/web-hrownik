@@ -1,19 +1,17 @@
-import { createOnboardingInvite } from "@/lib/integrations/discord";
 import { inviteMemberToOrg } from "@/lib/integrations/github";
 
 export interface OnboardingAutomationResult {
   githubInviteSent: boolean;
-  discordInviteUrl: string | null;
 }
 
 export interface OnboardingAutomationOptions {
   member: { githubUsername: string | null };
   sendGithubInvite: boolean;
-  sendDiscordInvite: boolean;
 }
 
 /**
- * Side effects triggered right after a new member record is created.
+ * Side effects triggered right after a new member record is created. Discord
+ * invites are not among them: they go through the confirmed access diff.
  * Each integration no-ops (unconfigured, or explicitly skipped via the
  * send*Invite flags for members who already have an account) or fails soft
  * (API error) with a console warning, so the member record itself is never
@@ -23,7 +21,6 @@ export interface OnboardingAutomationOptions {
 export async function runOnboardingAutomations({
   member,
   sendGithubInvite,
-  sendDiscordInvite,
 }: OnboardingAutomationOptions): Promise<OnboardingAutomationResult> {
   let githubInviteSent = false;
   if (sendGithubInvite && member.githubUsername !== null) {
@@ -38,18 +35,9 @@ export async function runOnboardingAutomations({
     }
   }
 
-  let discordInviteUrl: string | null = null;
-  if (sendDiscordInvite) {
-    try {
-      discordInviteUrl = await createOnboardingInvite();
-    } catch (error) {
-      console.warn("Failed to create Discord onboarding invite:", error);
-    }
-  }
-
   await addToMailingGroup();
 
-  return { githubInviteSent, discordInviteUrl };
+  return { githubInviteSent };
 }
 
 /**

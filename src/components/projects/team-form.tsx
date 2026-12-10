@@ -21,7 +21,6 @@ import { showActionError } from "@/lib/show-action-error";
 const emptyValues: TeamFormInput = {
   name: "",
   githubTeamSlug: "",
-  discordRoleId: "",
 };
 
 export function TeamForm({
@@ -49,7 +48,6 @@ export function TeamForm({
       await onSubmit({
         name: values.name,
         githubTeamSlug: values.githubTeamSlug ?? "",
-        discordRoleId: values.discordRoleId ?? "",
       });
       form.reset(
         resetOnSuccess
@@ -57,7 +55,6 @@ export function TeamForm({
           : {
               name: values.name,
               githubTeamSlug: values.githubTeamSlug ?? "",
-              discordRoleId: values.discordRoleId ?? "",
             },
       );
     } catch (error) {
@@ -112,32 +109,6 @@ export function TeamForm({
                   github.com/orgs/…/teams/&lt;identyfikator&gt;. Nowi członkowie
                   zespołu zostaną automatycznie dodani do tego zespołu na
                   GitHubie. Obecnych członków trzeba dodać ręcznie.
-                </FieldDescription>
-                {fieldState.invalid ? (
-                  <FieldError errors={[fieldState.error]} />
-                ) : null}
-              </Field>
-            )}
-          />
-          <Controller
-            name="discordRoleId"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor={`${idPrefix}-${field.name}`}>
-                  ID roli Discord (opcjonalnie)
-                </FieldLabel>
-                <Input
-                  {...field}
-                  id={`${idPrefix}-${field.name}`}
-                  inputMode="numeric"
-                  aria-invalid={fieldState.invalid}
-                />
-                <FieldDescription>
-                  W ustawieniach serwera kliknij rolę prawym przyciskiem i
-                  wybierz „Kopiuj ID roli”. Nowi członkowie zespołu
-                  automatycznie dostaną tę rolę na Discordzie. Obecnym członkom
-                  trzeba ją nadać ręcznie.
                 </FieldDescription>
                 {fieldState.invalid ? (
                   <FieldError errors={[fieldState.error]} />

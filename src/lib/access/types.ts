@@ -196,7 +196,7 @@ export type AccessSubjectSnapshot = Record<
  * (e.g. a GitHub id resolved from that member's unique login).
  */
 export interface MatchHint {
-  field: "githubUsername" | "email" | "fullName";
+  field: "githubUsername" | "discordHandle" | "email" | "fullName";
   value: string;
   authoritative: boolean;
 }

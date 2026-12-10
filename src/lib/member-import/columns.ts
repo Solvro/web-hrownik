@@ -18,7 +18,7 @@ export const recruitmentImportFields = [
   "studyYear",
   "githubUsername",
   "githubPortfolio",
-  "discordId",
+  "discordHandleHint",
   "facebookUrl",
   "sections",
 ] as const;
@@ -50,7 +50,7 @@ export const recruitmentImportFieldLabels: Record<
   studyYear: "Rok i stopień studiów",
   githubUsername: "GitHub",
   githubPortfolio: "Portfolio",
-  discordId: "Discord",
+  discordHandleHint: "Discord",
   facebookUrl: "Facebook",
   sections: "Sekcja po rekrutacji",
 };
@@ -146,7 +146,7 @@ const fieldRules: Record<RecruitmentImportField, FieldRules> = {
     rules: [{ pattern: /portfolio/, score: 80 }],
     values: { pattern: /github\.com/i, strict: false },
   },
-  discordId: {
+  discordHandleHint: {
     rules: [{ pattern: /discord/, score: 100 }],
   },
   facebookUrl: {

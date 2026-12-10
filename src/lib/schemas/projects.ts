@@ -48,12 +48,6 @@ export const teamFormSchema = z.object({
       "Tylko małe litery, cyfry, myślniki i podkreślenia, np. frontend-team",
     )
     .transform(emptyToNull),
-  discordRoleId: z
-    .string()
-    .trim()
-    .max(25)
-    .regex(/^$|^\d+$/, "ID roli to ciąg cyfr, np. 123456789012345678")
-    .transform(emptyToNull),
 });
 
 export type TeamFormInput = z.input<typeof teamFormSchema>;

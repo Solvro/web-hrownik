@@ -50,7 +50,6 @@ export const team = pgTable("team", {
     .references(() => project.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   githubTeamSlug: text("github_team_slug"),
-  discordRoleId: text("discord_role_id"),
 });
 
 export const teamMember = pgTable("team_member", {

@@ -115,7 +115,6 @@ function memberForm(
     emails: [{ email: "nowa@example.com", kind: "login" }],
     roleAssignments: [],
     sendGithubInvite: false,
-    sendDiscordInvite: false,
     ...overrides,
   };
 }
@@ -130,13 +129,13 @@ function recruitmentRow(rowNumber: number, fullName: string) {
     emailKind: "notification" as const,
     studentIndex: "",
     githubUsername: "",
-    discordId: "",
+    discordHandleHint: "",
     facebookUrl: "",
     studyDepartment: "",
     studyField: "",
     studyYear: "" as const,
     sectionIds: [],
-    onboarding: { githubInvite: false, discordInvite: false },
+    onboarding: { githubInvite: false },
   };
 }
 
@@ -605,7 +604,7 @@ describe("actions changing expected access", () => {
           email: "stary@example.com",
           emailKind: "login" as const,
           githubUsername: "",
-          discordId: "",
+          discordHandleHint: "",
           facebookUrl: "",
           studentIndex: "",
           studyDepartment: "",

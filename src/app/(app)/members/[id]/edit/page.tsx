@@ -84,6 +84,7 @@ export default async function EditMemberPage({
         mode="edit"
         memberId={id}
         fullAccess={fullAccess}
+        isOwnProfile={currentMember?.id === id}
         sections={sections}
         roleDefinitions={roleDefinitions}
         boardTerms={boardTerms}
@@ -93,7 +94,7 @@ export default async function EditMemberPage({
           fullName: profile.fullName,
           parentId: profile.parentId ?? "",
           githubUsername: profile.githubUsername ?? "",
-          discordId: profile.discordId ?? "",
+          discordHandleHint: profile.discordHandleHint ?? "",
           facebookUrl: profile.facebookUrl ?? "",
           linkedinUrl: profile.linkedinUrl ?? "",
           instagramUrl: profile.instagramUrl ?? "",

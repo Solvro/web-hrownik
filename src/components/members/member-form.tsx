@@ -71,6 +71,7 @@ export function MemberForm({
   mode,
   memberId,
   fullAccess,
+  isOwnProfile = false,
   sections,
   roleDefinitions,
   boardTerms,
@@ -81,6 +82,8 @@ export function MemberForm({
   mode: "create" | "edit";
   memberId?: string;
   fullAccess: boolean;
+  /** Members (the board too) can't change their own Discord link. */
+  isOwnProfile?: boolean;
   sections: { id: string; name: string }[];
   roleDefinitions: RoleDefinitionOption[];
   boardTerms: { id: string; name: string }[];
@@ -326,44 +329,28 @@ export function MemberForm({
         ) : null}
 
         <Controller
-          name="discordId"
+          name="discordHandleHint"
           control={form.control}
           render={({ field, fieldState }) => (
             <Field data-invalid={fieldState.invalid}>
-              <FieldLabel htmlFor={field.name}>Discord ID</FieldLabel>
+              <FieldLabel htmlFor={field.name}>
+                Nazwa użytkownika na Discordzie
+              </FieldLabel>
               <Input
                 {...field}
                 id={field.name}
+                disabled={!fullAccess || isOwnProfile}
                 aria-invalid={fieldState.invalid}
               />
+              <FieldDescription>
+                Wskazówka do znalezienia konta na serwerze. Konto łączy zarząd.
+              </FieldDescription>
               {fieldState.invalid ? (
                 <FieldError errors={[fieldState.error]} />
               ) : null}
             </Field>
           )}
         />
-
-        {mode === "create" ? (
-          <Controller
-            name="sendDiscordInvite"
-            control={form.control}
-            render={({ field }) => (
-              <label
-                htmlFor={field.name}
-                className="flex items-center gap-2 text-sm"
-              >
-                <Checkbox
-                  id={field.name}
-                  checked={field.value ?? true}
-                  onCheckedChange={(checked) => {
-                    field.onChange(checked === true);
-                  }}
-                />
-                Wygeneruj link zaproszenia na Discorda
-              </label>
-            )}
-          />
-        ) : null}
 
         <Controller
           name="facebookUrl"
