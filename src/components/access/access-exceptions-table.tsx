@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 
 import { deleteAccessException } from "@/actions/access";
 import { DeleteButton } from "@/components/delete-button";
+import { ListPagination } from "@/components/list-pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useListPagination } from "@/hooks/use-list-pagination";
 import { EXCEPTION_KIND_LABELS } from "@/lib/access/describe";
 import type { AccessProviderKey } from "@/lib/access/types";
 import type { AccessExceptionRow, AccessTargetRow } from "@/lib/access/views";
@@ -34,6 +36,7 @@ export function AccessExceptionsTable({
   members: { id: string; fullName: string }[];
   canEdit: boolean;
 }) {
+  const { rows, pagination } = useListPagination(exceptions);
   return (
     <div className="space-y-3">
       {canEdit ? (
@@ -61,7 +64,7 @@ export function AccessExceptionsTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {exceptions.map((exception) => (
+          {rows.map((exception) => (
             <TableRow key={exception.id}>
               <TableCell>{exception.subjectLabel}</TableCell>
               <TableCell>
@@ -93,7 +96,7 @@ export function AccessExceptionsTable({
           {exceptions.length === 0 ? (
             <TableRow>
               <TableCell
-                colSpan={6}
+                colSpan={canEdit ? 6 : 5}
                 className="text-muted-foreground text-center"
               >
                 Brak wyjątków.
@@ -102,6 +105,7 @@ export function AccessExceptionsTable({
           ) : null}
         </TableBody>
       </Table>
+      <ListPagination {...pagination} noun="wyjątek" />
     </div>
   );
 }

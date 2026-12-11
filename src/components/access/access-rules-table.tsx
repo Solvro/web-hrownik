@@ -11,6 +11,7 @@ import {
   setTargetDelegation,
 } from "@/actions/access";
 import { DeleteButton } from "@/components/delete-button";
+import { ListPagination } from "@/components/list-pagination";
 import { memberStatusLabels } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -23,6 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useListPagination } from "@/hooks/use-list-pagination";
 import { targetKey } from "@/lib/access/catalog";
 import {
   SUBJECT_TYPE_LABELS,
@@ -116,6 +118,7 @@ export function AccessRulesTable({
   /** Only rules about this subject; new rules are created for it. */
   subject?: { type: Exclude<AccessSubjectType, "member_status">; id: string };
 }) {
+  const { rows, pagination } = useListPagination(rules);
   const delegationByTarget = new Map(
     delegations.map((row) => [targetKey(row.target), row]),
   );
@@ -148,7 +151,7 @@ export function AccessRulesTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rules.map((rule) => {
+          {rows.map((rule) => {
             const delegation = delegationByTarget.get(
               targetKey({ provider, kind: rule.targetKind, id: rule.targetId }),
             );
@@ -229,7 +232,12 @@ export function AccessRulesTable({
           {rules.length === 0 ? (
             <TableRow>
               <TableCell
-                colSpan={5}
+                colSpan={
+                  2 +
+                  Number(subject === undefined) +
+                  Number(delegations.length > 0) +
+                  Number(canEdit)
+                }
                 className="text-muted-foreground text-center"
               >
                 Brak reguł.
@@ -238,6 +246,7 @@ export function AccessRulesTable({
           ) : null}
         </TableBody>
       </Table>
+      <ListPagination {...pagination} noun="reguła" />
     </div>
   );
 }
