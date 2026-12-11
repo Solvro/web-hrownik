@@ -84,6 +84,38 @@ export interface GithubScanInput {
   now?: Date;
 }
 
+/**
+ * Member logins that were looked up on GitHub and don't exist (a 404, i.e.
+ * a `null` resolution). Logins that weren't looked up never count, and
+ * failed lookups throw before reaching this point.
+ */
+export function collectMissingLogins(
+  memberLogins: readonly string[],
+  resolved: ReadonlyMap<string, unknown>,
+): string[] {
+  const missing = new Set<string>();
+  for (const login of memberLogins) {
+    const key = normalizeGithubLogin(login);
+    if (key !== "" && resolved.get(key) === null) {
+      missing.add(key);
+    }
+  }
+  return [...missing].toSorted();
+}
+
+/** `missingLogins` of the organization target's (unvalidated) metadata. */
+export function readMissingLogins(metadata: unknown): Set<string> {
+  const value =
+    typeof metadata === "object" && metadata !== null
+      ? (metadata as Record<string, unknown>).missingLogins
+      : undefined;
+  return new Set(
+    Array.isArray(value)
+      ? value.filter((login): login is string => typeof login === "string")
+      : [],
+  );
+}
+
 export function orgTarget(org: string): ScannedTarget {
   return {
     kind: "github_org",

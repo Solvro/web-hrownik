@@ -41,6 +41,7 @@ import {
 import type { TeamRepoRow } from "./github-repos";
 import {
   buildGithubScan,
+  collectMissingLogins,
   emailAccountId,
   isEmailAccountId,
   orgTarget,
@@ -400,7 +401,16 @@ async function scanAll(): Promise<ScanResult> {
     targets: [
       ...result.targets.map((target) =>
         target.kind === "github_org"
-          ? { ...target, metadata: { repoPermissions: repos !== null } }
+          ? {
+              ...target,
+              metadata: {
+                repoPermissions: repos !== null,
+                missingLogins: collectMissingLogins(
+                  memberLogins,
+                  resolver.cache,
+                ),
+              },
+            }
           : target,
       ),
       ...(repos?.targets ?? []),

@@ -20,7 +20,9 @@ import {
   DISCREPANCY_KIND_LABELS,
   MEMBERSHIP_STATE_LABELS,
   accountName,
+  describeMissingIdentity,
   describeOperation,
+  discrepancyLabel,
   isDestructiveOperation,
   levelLabel,
   targetLabel,
@@ -223,7 +225,7 @@ export function DiscrepancyTable({
                       : "outline"
                   }
                 >
-                  {DISCREPANCY_KIND_LABELS[discrepancy.kind]}
+                  {discrepancyLabel(discrepancy)}
                 </Badge>
                 {discrepancy.target === null ? null : (
                   <p className="text-sm">
@@ -235,12 +237,23 @@ export function DiscrepancyTable({
                 {expectedText(discrepancy)} / {actualText(discrepancy)}
               </TableCell>
               <TableCell className="text-muted-foreground text-xs">
-                {discrepancy.expected?.reasons
-                  .map(({ label }) => label)
-                  .join(", ") ?? "Żadna reguła nie przyznaje tego dostępu."}
-                {discrepancy.candidates.length === 0
-                  ? null
-                  : ` · Może to: ${discrepancy.candidates.map(({ fullName }) => fullName).join(", ")}`}
+                <p>
+                  {(discrepancy.kind === "missing_identity"
+                    ? describeMissingIdentity(discrepancy.details)
+                    : null) ??
+                    discrepancy.expected?.reasons
+                      .map(({ label }) => label)
+                      .join(", ") ??
+                    "Żadna reguła nie przyznaje tego dostępu."}
+                </p>
+                {discrepancy.candidates.length === 0 ? null : (
+                  <p>
+                    Może to:{" "}
+                    {discrepancy.candidates
+                      .map(({ fullName }) => fullName)
+                      .join(", ")}
+                  </p>
+                )}
               </TableCell>
               {canApply ? (
                 <TableCell>
