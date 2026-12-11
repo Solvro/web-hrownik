@@ -1,6 +1,6 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
+import { ArrowRight, EyeOff, Link2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -64,6 +64,7 @@ function LinkContributorDialog({
       {confirmAccess.dialog}
       <DialogTrigger asChild>
         <Button type="button" size="sm" variant="outline" className="h-7">
+          <Link2 aria-hidden="true" data-icon="inline-start" />
           Powiąż z członkiem…
         </Button>
       </DialogTrigger>
@@ -91,6 +92,7 @@ function LinkContributorDialog({
             disabled={memberId === ""}
             onClick={() => void link()}
           >
+            <ArrowRight aria-hidden="true" data-icon="inline-start" />
             Dalej
           </Button>
         </DialogFooter>
@@ -122,6 +124,7 @@ function IgnoreContributorDialog({ login }: { login: string }) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button type="button" size="sm" variant="outline" className="h-7">
+          <EyeOff aria-hidden="true" data-icon="inline-start" />
           Ignoruj
         </Button>
       </DialogTrigger>
@@ -156,6 +159,7 @@ function IgnoreContributorDialog({ login }: { login: string }) {
           />
           <DialogFooter className="mt-4">
             <Button type="submit" disabled={form.formState.isSubmitting}>
+              <EyeOff aria-hidden="true" data-icon="inline-start" />
               Ignoruj
             </Button>
           </DialogFooter>

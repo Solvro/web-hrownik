@@ -1,5 +1,5 @@
 "use client";
-
+import { Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -85,6 +85,7 @@ export function GithubLegacySlugs({ items }: { items: LegacyTeamSlug[] }) {
                   size="sm"
                   onClick={() => void accept(item.id)}
                 >
+                  <Plus aria-hidden="true" data-icon="inline-start" />
                   Utwórz mapowanie
                 </Button>
               )}
@@ -94,6 +95,7 @@ export function GithubLegacySlugs({ items }: { items: LegacyTeamSlug[] }) {
                 variant="outline"
                 onClick={() => void discard(item.id)}
               >
+                <X aria-hidden="true" data-icon="inline-start" />
                 Odrzuć
               </Button>
             </span>

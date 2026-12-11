@@ -1,5 +1,5 @@
 "use client";
-
+import { RotateCw, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -104,6 +104,7 @@ export function OpenOperationsList({
                     disabled={pending !== null}
                     onClick={() => void run(operation.id, "retry")}
                   >
+                    <RotateCw aria-hidden="true" data-icon="inline-start" />
                     Ponów
                   </Button>
                   <Button
@@ -113,6 +114,7 @@ export function OpenOperationsList({
                     disabled={pending !== null}
                     onClick={() => void run(operation.id, "cancel")}
                   >
+                    <X aria-hidden="true" data-icon="inline-start" />
                     Anuluj
                   </Button>
                 </div>

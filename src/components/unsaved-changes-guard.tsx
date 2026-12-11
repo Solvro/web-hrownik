@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowLeft, LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -161,9 +162,11 @@ export function UnsavedChangesGuard({ when }: { when: boolean }) {
               setPending(null);
             }}
           >
+            <ArrowLeft aria-hidden="true" data-icon="inline-start" />
             Zostań
           </Button>
           <Button type="button" variant="destructive" onClick={leave}>
+            <LogOut aria-hidden="true" data-icon="inline-start" />
             Opuść bez zapisywania
           </Button>
         </DialogFooter>

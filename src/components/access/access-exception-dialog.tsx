@@ -1,6 +1,6 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useState } from "react";
@@ -251,9 +251,11 @@ export function AccessExceptionDialog({
                 setOpen(false);
               }}
             >
+              <X aria-hidden="true" data-icon="inline-start" />
               Anuluj
             </Button>
             <Button type="submit" disabled={form.formState.isSubmitting}>
+              <Plus aria-hidden="true" data-icon="inline-start" />
               Dodaj wyjątek
             </Button>
           </DialogFooter>

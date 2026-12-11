@@ -1,6 +1,6 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Save } from "lucide-react";
 import { useId } from "react";
 import { Controller, useForm } from "react-hook-form";
 
@@ -86,6 +86,8 @@ export function TeamForm({
             variant="outline"
             disabled={form.formState.isSubmitting}
           >
+            <Save aria-hidden="true" data-icon="inline-start" />
+
             {submitLabel}
           </Button>
         </div>

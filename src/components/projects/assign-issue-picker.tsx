@@ -1,5 +1,5 @@
 "use client";
-
+import { Plus } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -40,10 +40,14 @@ export function AssignIssuePicker({
         </SelectContent>
       </Select>
       {href === undefined ? (
-        <Button disabled>Nowy issue z assignee</Button>
+        <Button disabled>
+          <Plus aria-hidden="true" data-icon="inline-start" />
+          Nowy issue z assignee
+        </Button>
       ) : (
         <Button asChild>
           <a href={href} target="_blank" rel="noreferrer">
+            <Plus aria-hidden="true" data-icon="inline-start" />
             Nowy issue z assignee
           </a>
         </Button>

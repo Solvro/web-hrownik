@@ -1,5 +1,5 @@
 "use client";
-
+import { ArrowLeft, Upload } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -214,6 +214,7 @@ export function useImportAccessReview() {
                 close(null);
               }}
             >
+              <ArrowLeft aria-hidden="true" data-icon="inline-start" />
               Wróć
             </Button>
             <Button
@@ -222,6 +223,7 @@ export function useImportAccessReview() {
                 close(approvals());
               }}
             >
+              <Upload aria-hidden="true" data-icon="inline-start" />
               Importuj
             </Button>
           </DialogFooter>

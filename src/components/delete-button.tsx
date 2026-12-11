@@ -1,5 +1,5 @@
 "use client";
-
+import { Check, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -152,6 +152,7 @@ export function DeleteButton({
           size={size}
           aria-label={ariaLabel}
         >
+          <Trash2 aria-hidden="true" data-icon="inline-start" />
           {children}
         </Button>
       </DialogTrigger>
@@ -207,6 +208,7 @@ export function DeleteButton({
                   setOpen(false);
                 }}
               >
+                <X aria-hidden="true" data-icon="inline-start" />
                 Anuluj
               </Button>
               <Button
@@ -215,11 +217,14 @@ export function DeleteButton({
                 disabled={pending || loadingPreview}
                 onClick={() => void handleConfirm()}
               >
+                <Trash2 aria-hidden="true" data-icon="inline-start" />
+
                 {pending ? "Usuwam…" : "Usuń"}
               </Button>
             </>
           ) : (
             <Button type="button" onClick={finish}>
+              <Check aria-hidden="true" data-icon="inline-start" />
               Gotowe
             </Button>
           )}

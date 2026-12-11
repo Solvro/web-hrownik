@@ -1,5 +1,5 @@
 "use client";
-
+import { Check, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -161,6 +161,7 @@ export function useApplyOperations(labels: DescribeLabels) {
                 closeConfirmation(false);
               }}
             >
+              <X aria-hidden="true" data-icon="inline-start" />
               Anuluj
             </Button>
             <Button
@@ -174,6 +175,7 @@ export function useApplyOperations(labels: DescribeLabels) {
                 closeConfirmation(true);
               }}
             >
+              <Check aria-hidden="true" data-icon="inline-start" />
               Wykonaj
             </Button>
           </DialogFooter>
@@ -220,6 +222,7 @@ export function useApplyOperations(labels: DescribeLabels) {
                 setResult(null);
               }}
             >
+              <Check aria-hidden="true" data-icon="inline-start" />
               Gotowe
             </Button>
           </DialogFooter>

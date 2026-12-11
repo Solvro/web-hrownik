@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, KeyRound, X } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
@@ -101,10 +101,12 @@ function ApiKeyNameForm({
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button" variant="outline">
+                <X aria-hidden="true" data-icon="inline-start" />
                 Anuluj
               </Button>
             </DialogClose>
             <Button type="submit" disabled={form.formState.isSubmitting}>
+              <KeyRound aria-hidden="true" data-icon="inline-start" />
               Wygeneruj
             </Button>
           </DialogFooter>
@@ -166,6 +168,7 @@ function RevealSecretContent({
       </div>
       <DialogFooter>
         <Button type="button" onClick={onClose}>
+          <Check aria-hidden="true" data-icon="inline-start" />
           Skopiowałem, zamknij
         </Button>
       </DialogFooter>

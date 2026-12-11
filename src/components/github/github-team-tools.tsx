@@ -1,6 +1,6 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -68,6 +68,7 @@ export function CreateTeamDialog({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button type="button" variant="outline">
+          <Plus aria-hidden="true" data-icon="inline-start" />
           Utwórz zespół…
         </Button>
       </DialogTrigger>
@@ -125,6 +126,7 @@ export function CreateTeamDialog({
           />
           <DialogFooter>
             <Button type="submit" disabled={form.formState.isSubmitting}>
+              <Plus aria-hidden="true" data-icon="inline-start" />
               Utwórz
             </Button>
           </DialogFooter>
@@ -187,6 +189,7 @@ export function MissingProjectTeams({
                 setConfirming(setup);
               }}
             >
+              <Plus aria-hidden="true" data-icon="inline-start" />
               Utwórz brakujące
             </Button>
           </li>
@@ -219,6 +222,7 @@ export function MissingProjectTeams({
                 }
               }}
             >
+              <Plus aria-hidden="true" data-icon="inline-start" />
               Utwórz
             </Button>
           </DialogFooter>

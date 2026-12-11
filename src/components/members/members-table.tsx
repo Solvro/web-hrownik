@@ -253,6 +253,31 @@ export function MembersTable({
     <div className="flex flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-start gap-2">
         <ListFilters
+          pageSizeControl={
+            <Select
+              value={String(pageSize)}
+              onValueChange={(value) => {
+                setPageSize(Number(value));
+                localStorage.setItem("members-page-size", value);
+                setPage(1);
+                updateUrl({ pageSize: value, page: 1 });
+              }}
+            >
+              <SelectTrigger
+                aria-label="Liczba wyników na stronę"
+                className="w-full sm:w-auto"
+              >
+                <SelectValue placeholder="Na stronę" />
+              </SelectTrigger>
+              <SelectContent>
+                {pageSizeOptions.map((option) => (
+                  <SelectItem key={option} value={String(option)}>
+                    {option} / stronę
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
           query={query}
           onQueryChange={(value) => {
             setQuery(value);
@@ -358,28 +383,7 @@ export function MembersTable({
               ],
             },
           ]}
-        >
-          <Select
-            value={String(pageSize)}
-            onValueChange={(value) => {
-              setPageSize(Number(value));
-              localStorage.setItem("members-page-size", value);
-              setPage(1);
-              updateUrl({ pageSize: value, page: 1 });
-            }}
-          >
-            <SelectTrigger className="w-full sm:w-auto">
-              <SelectValue placeholder="Na stronę" />
-            </SelectTrigger>
-            <SelectContent>
-              {pageSizeOptions.map((option) => (
-                <SelectItem key={option} value={String(option)}>
-                  {option} / stronę
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </ListFilters>
+        ></ListFilters>
       </div>
 
       <div className="flex-1">

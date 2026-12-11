@@ -1,5 +1,6 @@
 "use client";
 
+import { OperationIcon } from "@/components/access/operation-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -130,6 +131,7 @@ export function MemberAccessCard({
                       disabled={pending}
                       onClick={() => void apply([operation])}
                     >
+                      <OperationIcon operation={operation} />
                       {describeOperation(operation, labels)}
                     </Button>
                   )),

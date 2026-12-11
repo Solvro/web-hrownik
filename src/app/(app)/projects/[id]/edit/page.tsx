@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { notFound } from "next/navigation";
 
 import { SubjectAccessCard } from "@/components/access/subject-access-card";
+import { PageNavigation } from "@/components/page-navigation";
 import { NewTeamForm } from "@/components/projects/new-team-form";
 import { ProjectForm } from "@/components/projects/project-form";
 import type { AvailableMember } from "@/components/projects/team-panel";
@@ -143,6 +144,13 @@ export default async function EditProjectPage({
 
   return (
     <div className="space-y-6">
+      <PageNavigation
+        items={[
+          { href: "/projects", label: "Projekty" },
+          { href: `/projects/${projectRow.slug}`, label: projectRow.name },
+          { href: `/projects/${projectRow.slug}/edit`, label: "Edycja" },
+        ]}
+      />
       <h1 className="text-2xl font-semibold break-words">
         Edytuj: {projectRow.name}
       </h1>

@@ -1,5 +1,5 @@
 "use client";
-
+import { Check, X } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -253,6 +253,7 @@ export function useAccessConfirmedSubmit() {
                   close(settle.current?.result ?? null);
                 }}
               >
+                <Check aria-hidden="true" data-icon="inline-start" />
                 Gotowe
               </Button>
             ) : (
@@ -265,6 +266,7 @@ export function useAccessConfirmedSubmit() {
                     close(null);
                   }}
                 >
+                  <X aria-hidden="true" data-icon="inline-start" />
                   Anuluj
                 </Button>
                 <Button

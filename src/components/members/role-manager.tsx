@@ -1,5 +1,5 @@
 "use client";
-
+import { CircleStop, Plus } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -97,6 +97,7 @@ export function RoleManager({
               disabled={pending}
               onClick={() => void handleEnd(role.id)}
             >
+              <CircleStop aria-hidden="true" data-icon="inline-start" />
               Zakończ
             </Button>
           </li>
@@ -121,6 +122,7 @@ export function RoleManager({
           disabled={pending || draft.roleDefinitionId === ""}
           onClick={() => void handleAssign()}
         >
+          <Plus aria-hidden="true" data-icon="inline-start" />
           Dodaj
         </Button>
       </div>

@@ -1,5 +1,5 @@
 "use client";
-
+import { Check } from "lucide-react";
 import { useState } from "react";
 
 import { setActiveBoardTerm } from "@/actions/boards";
@@ -33,6 +33,7 @@ export function SetActiveBoardTermButton({
         disabled={pending}
         onClick={() => void handleClick()}
       >
+        <Check aria-hidden="true" data-icon="inline-start" />
         Ustaw jako aktywny
       </Button>
     </div>

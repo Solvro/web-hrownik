@@ -199,6 +199,31 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
       <div className="flex flex-1 flex-col gap-4">
         <div className="flex flex-col gap-2">
           <ListFilters
+            pageSizeControl={
+              <Select
+                value={String(pageSize)}
+                onValueChange={(value) => {
+                  setPageSize(Number(value));
+                  localStorage.setItem("projects-page-size", value);
+                  setPage(1);
+                  updateUrl({ pageSize: value, page: 1 });
+                }}
+              >
+                <SelectTrigger
+                  aria-label="Liczba wyników na stronę"
+                  className="w-full sm:w-auto"
+                >
+                  <SelectValue placeholder="Na stronę" />
+                </SelectTrigger>
+                <SelectContent>
+                  {pageSizeOptions.map((option) => (
+                    <SelectItem key={option} value={String(option)}>
+                      {option} / stronę
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            }
             query={query}
             onQueryChange={(value) => {
               setQuery(value);
@@ -282,26 +307,6 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
                 }}
               />
             </div>
-            <Select
-              value={String(pageSize)}
-              onValueChange={(value) => {
-                setPageSize(Number(value));
-                localStorage.setItem("projects-page-size", value);
-                setPage(1);
-                updateUrl({ pageSize: value, page: 1 });
-              }}
-            >
-              <SelectTrigger className="w-full sm:w-auto">
-                <SelectValue placeholder="Na stronę" />
-              </SelectTrigger>
-              <SelectContent>
-                {pageSizeOptions.map((option) => (
-                  <SelectItem key={option} value={String(option)}>
-                    {option} / stronę
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </ListFilters>
         </div>
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { FileWarning, Plus, Save, Trash2 } from "lucide-react";
+import { Check, FileWarning, Plus, Save, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
 
@@ -383,6 +383,7 @@ export function ProjectForm({
                             ]);
                           }}
                         >
+                          <Check aria-hidden="true" data-icon="inline-start" />
                           Wybierz wszystkie
                         </Button>
                       </div>
@@ -667,6 +668,7 @@ export function ProjectForm({
               router.back();
             }}
           >
+            <X aria-hidden="true" data-icon="inline-start" />
             Anuluj
           </Button>
         </div>
