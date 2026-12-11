@@ -434,21 +434,24 @@ export function MembersTable({
                     {memberRow.studentIndex === null ? (
                       "—"
                     ) : (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="font-mono tabular-nums"
-                        aria-label={`Kopiuj indeks ${memberRow.studentIndex}`}
-                        onClick={() => {
-                          if (memberRow.studentIndex !== null) {
-                            void copyStudentIndex(memberRow.studentIndex);
-                          }
-                        }}
-                      >
-                        {memberRow.studentIndex}
-                        <Copy aria-hidden="true" />
-                      </Button>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="font-mono tabular-nums select-text">
+                          {memberRow.studentIndex}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Kopiuj indeks ${memberRow.studentIndex}`}
+                          onClick={() => {
+                            if (memberRow.studentIndex !== null) {
+                              void copyStudentIndex(memberRow.studentIndex);
+                            }
+                          }}
+                        >
+                          <Copy aria-hidden="true" />
+                        </Button>
+                      </span>
                     )}
                   </TableCell>
                   <TableCell>
