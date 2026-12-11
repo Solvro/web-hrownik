@@ -1,9 +1,16 @@
-import { eq } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 
 import { db } from "@/db";
-import { externalAccount, externalMembership } from "@/db/schema/access";
+import {
+  accessScan,
+  accessTarget,
+  externalAccount,
+  externalMembership,
+} from "@/db/schema/access";
 import { member } from "@/db/schema/members";
 import { normalizeGithubLogin } from "@/lib/integrations/github-members";
+
+import { readStoredMissingLogins } from "./github-scan";
 
 /** Members who are expected in the organization (see the default rules). */
 const IN_ORG_STATUSES = new Set(["new", "active", "honorary"]);
@@ -65,4 +72,66 @@ export async function loadGithubMemberWarnings(): Promise<
     }
   }
   return warnings;
+}
+
+export interface GithubLoginCheck {
+  /** Members whose GitHub login doesn't exist (and who have no linked account). */
+  invalidIds: string[];
+  /** When the last successful full scan finished, if known. */
+  checkedAt: Date | null;
+}
+
+/**
+ * Which members' GitHub logins don't exist, from the result the last full
+ * scan stored on the organization target (no API calls). `null` means
+ * unknown: no scan has stored a result yet.
+ */
+export async function loadGithubLoginCheck(): Promise<GithubLoginCheck | null> {
+  const targets = await db
+    .select({ metadata: accessTarget.metadata })
+    .from(accessTarget)
+    .where(
+      and(
+        eq(accessTarget.provider, "github"),
+        eq(accessTarget.kind, "github_org"),
+        isNull(accessTarget.deletedAt),
+      ),
+    )
+    .limit(1);
+  const missing = readStoredMissingLogins(targets.at(0)?.metadata);
+  if (missing === null) {
+    return null;
+  }
+
+  const [members, linked, scans] = await Promise.all([
+    db
+      .select({ id: member.id, login: member.githubUsername })
+      .from(member)
+      .where(isNotNull(member.githubUsername)),
+    db
+      .select({ memberId: externalAccount.memberId })
+      .from(externalAccount)
+      .where(eq(externalAccount.provider, "github")),
+    db
+      .select({ finishedAt: accessScan.finishedAt })
+      .from(accessScan)
+      .where(
+        and(
+          eq(accessScan.provider, "github"),
+          eq(accessScan.kind, "full"),
+          eq(accessScan.status, "succeeded"),
+          isNotNull(accessScan.finishedAt),
+        ),
+      )
+      .orderBy(desc(accessScan.finishedAt))
+      .limit(1),
+  ]);
+  const linkedMembers = new Set(linked.map((row) => row.memberId));
+  const invalidIds = members
+    .filter((row) => {
+      const key = normalizeGithubLogin(row.login ?? "");
+      return key !== "" && !linkedMembers.has(row.id) && missing.has(key);
+    })
+    .map((row) => row.id);
+  return { invalidIds, checkedAt: scans.at(0)?.finishedAt ?? null };
 }

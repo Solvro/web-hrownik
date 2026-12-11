@@ -70,10 +70,18 @@ async function copyStudentIndex(studentIndex: string) {
 export function MembersTable({
   members,
   accessDiscrepancies,
+  githubLoginCheck,
+  githubWarnings,
 }: {
   members: MembersTableRow[];
   /** Open access discrepancies per member; undefined hides the filter (no integration). */
   accessDiscrepancies?: Record<string, number>;
+  /** Logins the last full scan found missing on GitHub; null when unknown. */
+  githubLoginCheck: {
+    invalidIds: string[];
+    checkedAt: Date | string | null;
+  } | null;
+  githubWarnings: Record<string, string[]>;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -102,12 +110,14 @@ export function MembersTable({
   const [accessFilter, setAccessFilter] = useState<"all" | "discrepancies">(
     (searchParameters.get("access") as "all" | "discrepancies" | null) ?? "all",
   );
-  const [invalidGithubIds, setInvalidGithubIds] = useState<
-    Set<string> | undefined
-  >();
-  const [githubWarnings, setGithubWarnings] = useState<
-    Record<string, string[]>
-  >({});
+  const invalidGithubIds = useMemo(
+    () => new Set(githubLoginCheck?.invalidIds),
+    [githubLoginCheck],
+  );
+  const githubCheckedAt =
+    githubLoginCheck?.checkedAt == null
+      ? null
+      : new Date(githubLoginCheck.checkedAt);
 
   useEffect(() => {
     if (searchParameters.has("pageSize")) {
@@ -118,23 +128,6 @@ export function MembersTable({
       setPageSize(stored);
     }
   }, [searchParameters]);
-
-  useEffect(() => {
-    async function fetchInvalidIds() {
-      try {
-        const response = await fetch("/api/members/github-validation");
-        const { invalidIds, warnings } = await (response.json() as Promise<{
-          invalidIds: string[];
-          warnings?: Record<string, string[]>;
-        }>);
-        setInvalidGithubIds(new Set(invalidIds));
-        setGithubWarnings(warnings ?? {});
-      } catch {
-        /* ignore */
-      }
-    }
-    void fetchInvalidIds();
-  }, []);
 
   function updateUrl(updates: Record<string, string | number>) {
     const parameters = new URLSearchParams(searchParameters.toString());
@@ -208,7 +201,7 @@ export function MembersTable({
         const matchesStatus = status === "all" || memberRow.status === status;
         const matchesGithub =
           githubFilter === "all" ||
-          (invalidGithubIds?.has(memberRow.id) ?? false) ||
+          invalidGithubIds.has(memberRow.id) ||
           memberRow.id in githubWarnings;
         const matchesAccess =
           accessFilter === "all" ||
@@ -401,8 +394,7 @@ export function MembersTable({
           </TableHeader>
           <TableBody>
             {paginated.map((memberRow) => {
-              const githubUsernameInvalid =
-                invalidGithubIds?.has(memberRow.id) ?? false;
+              const githubUsernameInvalid = invalidGithubIds.has(memberRow.id);
               return (
                 <TableRow key={memberRow.id}>
                   <TableCell>
@@ -499,6 +491,14 @@ export function MembersTable({
                               </TooltipTrigger>
                               <TooltipContent>
                                 <p>Konto GitHub nie istnieje</p>
+                                {githubCheckedAt === null ? null : (
+                                  <p className="opacity-80">
+                                    Sprawdzono podczas skanu{" "}
+                                    {githubCheckedAt.toLocaleDateString(
+                                      "pl-PL",
+                                    )}
+                                  </p>
+                                )}
                               </TooltipContent>
                             </Tooltip>
                           </TooltipProvider>
