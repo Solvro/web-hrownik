@@ -132,7 +132,6 @@ Uwagi:
 - `/members/[id]/activity` — aktywność GitHub członka.
 - `/sections`, `/sections/[id]`, `/sections/[id]/edit`.
 - `/projects`, `/projects/new`, `/projects/[id]`, `/projects/[id]/edit`, `/projects/[id]/activity`, `/projects/[id]/repos/[repoId]`.
-- `/api/members/github-validation` — sprawdzanie istnienia loginu GitHub w formularzu (`getGithubUserProfile`).
 
 Server actions (`src/actions/`):
 
@@ -578,7 +577,7 @@ Faza realizuje część GitHuba z [#11](https://github.com/Solvro/web-hrownik/is
 - Diff pokazuje konto (login, avatar, stan powiązania), zaproszenia i ich anulowanie, usunięcie z organizacji, zespoły dodawane i odbierane z poziomem, tworzone zespoły oraz zmiany uprawnień zespołów do repozytoriów (`repo: push → maintain`). Warunki wstępne są widoczne: brak powiązanego konta, oczekujące zaproszenie, zespół jeszcze nieutworzony.
 - Pole **„Zastosuj zmiany także na GitHubie"** jest domyślnie zaznaczone przy dostępnych, autoryzowanych operacjach, na tej samej zasadzie co pole Discorda. Przy operacji dotyczącej obu platform jeden panel diffu (`AccessDiffPanel`, wspólny z Fazą 5) ma osobną sekcję i osobne pole dla każdej platformy. Odznaczenie zapisuje zmianę w HRowniku, a rozbieżność zostaje widoczna.
 - Dzisiejszy checkbox „Wyślij zaproszenie do organizacji GitHub" w `member-form.tsx` zostaje zastąpiony sekcją GitHuba w panelu diffu. Import z Fazy 4 i edycja zbiorcza pokazują wynik dla każdej osoby.
-- Ostrzeżenia na liście i profilu członka rozszerzają istniejący wzorzec błędnego loginu (`/api/members/github-validation`, filtr „GitHub" w `members-table.tsx`): nieistniejący login, login niezgodny z powiązanym kontem, brak w organizacji, oczekujące lub nieudane zaproszenie, różnice w zespołach.
+- Ostrzeżenia na liście i profilu członka rozszerzają istniejący wzorzec błędnego loginu (wynik ostatniego pełnego skanu w `missingLogins`, filtr „GitHub" w `members-table.tsx`): nieistniejący login, login niezgodny z powiązanym kontem, brak w organizacji, oczekujące lub nieudane zaproszenie, różnice w zespołach.
 - Skan cykliczny i ręczny wyłącznie odświeża stan faktyczny. Zastosowanie diffu ponownie sprawdza uprawnienia wykonującego, powiązanie konta, aktualny stan oczekiwany i faktyczny. Gdy zmieni się zakres operacji lub konto docelowe, użytkownik zatwierdza nowy diff.
 - Wynik każdej operacji trafia do audytu (`access_event`). Niepowodzenie na GitHubie pozostawia zmianę w HRowniku i daje widoczny wynik do ponowienia. Przy usuwaniu członka zachowujemy numeryczne ID i login konta, żeby dało się ponowić zatwierdzone usunięcie z organizacji także po usunięciu rekordu.
 

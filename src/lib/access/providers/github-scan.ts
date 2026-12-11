@@ -103,17 +103,26 @@ export function collectMissingLogins(
   return [...missing].toSorted();
 }
 
-/** `missingLogins` of the organization target's (unvalidated) metadata. */
-export function readMissingLogins(metadata: unknown): Set<string> {
+/**
+ * `missingLogins` of the organization target's (unvalidated) metadata, or
+ * `null` when no full scan has stored them yet (the answer is unknown).
+ */
+export function readStoredMissingLogins(metadata: unknown): Set<string> | null {
   const value =
     typeof metadata === "object" && metadata !== null
       ? (metadata as Record<string, unknown>).missingLogins
       : undefined;
+  if (!Array.isArray(value)) {
+    return null;
+  }
   return new Set(
-    Array.isArray(value)
-      ? value.filter((login): login is string => typeof login === "string")
-      : [],
+    value.filter((login): login is string => typeof login === "string"),
   );
+}
+
+/** `missingLogins` of the organization target's (unvalidated) metadata. */
+export function readMissingLogins(metadata: unknown): Set<string> {
+  return readStoredMissingLogins(metadata) ?? new Set();
 }
 
 export function orgTarget(org: string): ScannedTarget {

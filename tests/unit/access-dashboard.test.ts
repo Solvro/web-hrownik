@@ -10,6 +10,7 @@ import { buildMissingLoginDiscrepancies } from "@/lib/access/providers/github-id
 import {
   collectMissingLogins,
   readMissingLogins,
+  readStoredMissingLogins,
 } from "@/lib/access/providers/github-scan";
 import type { Discrepancy } from "@/lib/access/types";
 
@@ -102,6 +103,16 @@ describe("missing GitHub logins", () => {
     expect(readMissingLogins({ missingLogins: "a" }).size).toBe(0);
     expect(readMissingLogins({}).size).toBe(0);
     expect(readMissingLogins(null).size).toBe(0);
+  });
+
+  it("tells stored missingLogins from no scan yet", () => {
+    expect(readStoredMissingLogins({})).toBeNull();
+    expect(readStoredMissingLogins(null)).toBeNull();
+    expect(readStoredMissingLogins({ missingLogins: "a" })).toBeNull();
+    expect(readStoredMissingLogins({ missingLogins: [] })?.size).toBe(0);
+    expect([
+      ...(readStoredMissingLogins({ missingLogins: ["a", 1, "b"] }) ?? []),
+    ]).toEqual(["a", "b"]);
   });
 
   it("emits one discrepancy per unlinked member with a missing login", () => {
