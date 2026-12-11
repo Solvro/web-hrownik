@@ -112,6 +112,7 @@ export async function IntegrationAccountsSection({
   ]);
   return (
     <ExternalAccountsTable
+      provider={provider}
       accounts={accounts}
       members={members}
       labels={{ targets }}

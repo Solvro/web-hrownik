@@ -8,6 +8,7 @@ import type { PlanContext } from "@/lib/access/plan";
 import type { MatchHint, MemberFacts } from "@/lib/access/types";
 
 import {
+  GUILD,
   NOW,
   ORG,
   accessRule,
@@ -269,4 +270,31 @@ describe("computeDiscrepancies", () => {
       discrepancies([memberFacts("m1")], context)[0].key,
     );
   });
+});
+
+describe("discord account conflicts", () => {
+  it.each([false, true])(
+    "reports legacy ignored accounts unless covered by an exception: %s",
+    (hasException) => {
+      const result = computeDiscrepancies({
+        context: planContext("discord", [], {
+          accounts: [
+            account("legacy", { provider: "discord", disposition: "ignored" }),
+          ],
+          memberships: [membership("legacy", GUILD)],
+          exceptions: hasException
+            ? [exception({ kind: "keep", target: GUILD, accountId: "legacy" })]
+            : [],
+        }),
+        rules: [],
+        facts: [],
+        matchHints: new Map(),
+        members: [],
+        includeUnknownAccounts: true,
+      });
+      expect(result.map(({ kind }) => kind)).toEqual(
+        hasException ? [] : ["unknown_account"],
+      );
+    },
+  );
 });

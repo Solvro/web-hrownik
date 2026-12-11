@@ -250,7 +250,7 @@ describe("access actions", () => {
   });
 
   describe("account inventory", () => {
-    it("links, unlinks and ignores accounts with an audit trail", async () => {
+    it("links and unlinks Discord accounts, requiring exceptions instead of ignoring", async () => {
       const strangerId = await linkAccount(provider, null, "2", [
         provider.root,
       ]);
@@ -269,31 +269,32 @@ describe("access actions", () => {
 
       await expect(
         ignoreExternalAccount(strangerId, { reason: "bot" }),
-      ).rejects.toThrow("Nie można ignorować konta powiązanego z członkiem.");
+      ).rejects.toThrow(
+        "Dla kont Discorda dodaj wyjątek zamiast ignorowania konta.",
+      );
 
       await unlinkExternalAccount(strangerId);
-      await ignoreExternalAccount(strangerId, {
-        reason: "konto organizacyjne",
-      });
+      await expect(
+        ignoreExternalAccount(strangerId, {
+          reason: "konto organizacyjne",
+        }),
+      ).rejects.toThrow(
+        "Dla kont Discorda dodaj wyjątek zamiast ignorowania konta.",
+      );
       expect(
         await db.query.externalAccount.findFirst({
           where: eq(externalAccount.id, strangerId),
         }),
       ).toMatchObject({
         memberId: null,
-        disposition: "ignored",
-        ignoreReason: "konto organizacyjne",
+        disposition: "unmatched",
       });
 
       const events = await db.query.accessEvent.findMany({
         where: eq(accessEvent.externalAccountId, strangerId),
         orderBy: (table, { asc }) => [asc(table.createdAt)],
       });
-      expect(events.map(({ action }) => action)).toEqual([
-        "link",
-        "unlink",
-        "ignore",
-      ]);
+      expect(events.map(({ action }) => action)).toEqual(["link", "unlink"]);
     });
 
     it("refuses a second account for one member on a platform", async () => {

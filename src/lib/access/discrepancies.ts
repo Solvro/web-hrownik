@@ -128,7 +128,7 @@ function isUnknownAccount(
 ): boolean {
   if (
     account.memberId !== null ||
-    account.disposition === "ignored" ||
+    (account.provider !== "discord" && account.disposition === "ignored") ||
     account.isBot
   ) {
     return false;
