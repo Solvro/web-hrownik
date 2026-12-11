@@ -1,6 +1,6 @@
-import type { LucideIcon } from "lucide-react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, CircleCheck, TriangleAlert } from "lucide-react";
 import Link from "next/link";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 
 import {
   Card,
@@ -9,39 +9,32 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import type { DashboardAccessGroup } from "@/lib/access/dashboard";
+import { pluralPl } from "@/lib/access/dashboard";
 import { cn } from "@/lib/utils";
 
-interface DashboardCardItem {
+export interface DashboardCardItem {
   href: string;
   label: string;
-  icon: LucideIcon;
-  summary?: { value: number | string; description: string };
+  /** A lucide icon or a platform icon from `social-icons`. */
+  icon: ComponentType<ComponentProps<"svg">>;
+  summary?: { value: number | string; description: ReactNode };
 }
 
 const numberFormat = new Intl.NumberFormat("pl-PL");
 
 export function DashboardCards({
   cards,
-  attention = [],
+  integrations = [],
 }: {
   cards: DashboardCardItem[];
-  attention?: DashboardCardItem[];
+  integrations?: DashboardCardItem[];
 }) {
   const overview = cards.filter(({ summary }) => summary !== undefined);
   const settings = cards.filter(({ summary }) => summary === undefined);
 
   return (
     <div className="@container/dashboard space-y-6">
-      {attention.length > 0 ? (
-        <nav
-          aria-label="Wymaga uwagi"
-          className="grid gap-4 @lg/dashboard:grid-cols-2 @5xl/dashboard:grid-cols-4"
-        >
-          {attention.map((item) => (
-            <DashboardCard key={item.href} {...item} />
-          ))}
-        </nav>
-      ) : null}
       <nav
         aria-label="Przegląd koła"
         className={cn(
@@ -69,7 +62,83 @@ export function DashboardCards({
           ))}
         </nav>
       ) : null}
+      {integrations.length > 0 ? (
+        <nav
+          aria-label="Integracje"
+          className={cn(
+            "grid gap-4",
+            integrations.length === 3
+              ? "@2xl/dashboard:grid-cols-3"
+              : "@lg/dashboard:grid-cols-2",
+          )}
+        >
+          {integrations.map((item) => (
+            <DashboardCard key={item.href} {...item} />
+          ))}
+        </nav>
+      ) : null}
     </div>
+  );
+}
+
+const VISIBLE_GROUPS = 3;
+
+const statusIconClassName =
+  "group-hover:text-primary-foreground group-focus-visible:text-primary-foreground size-4 shrink-0 motion-safe:transition-colors motion-safe:duration-320 motion-safe:ease-in-out";
+
+/** Status of an integration card: a check mark, or the largest groups of discrepancies. */
+export function IntegrationStatus({
+  groups,
+}: {
+  groups: readonly DashboardAccessGroup[];
+}) {
+  if (groups.length === 0) {
+    return (
+      <span className="flex items-center gap-1.5">
+        <CircleCheck
+          aria-hidden="true"
+          className={cn("text-success", statusIconClassName)}
+        />
+        Wszystko się zgadza
+      </span>
+    );
+  }
+  // Four lines would show as many as three plus "1 inna".
+  const visible =
+    groups.length > VISIBLE_GROUPS + 1
+      ? groups.slice(0, VISIBLE_GROUPS)
+      : groups;
+  const hidden = groups
+    .slice(visible.length)
+    .reduce((sum, { count }) => sum + count, 0);
+  const lines = [
+    ...visible.map(({ label }) => label),
+    ...(hidden === 0
+      ? []
+      : [
+          `i ${pluralPl(hidden, {
+            one: "inna",
+            few: "inne",
+            many: "innych",
+          })}`,
+        ]),
+  ];
+  return (
+    <span className="flex flex-col gap-0.5">
+      {lines.map((label, index) => (
+        <span key={label} className="flex items-center gap-1.5">
+          {index === 0 ? (
+            <TriangleAlert
+              aria-hidden="true"
+              className={cn("text-warning", statusIconClassName)}
+            />
+          ) : (
+            <span aria-hidden="true" className="size-4 shrink-0" />
+          )}
+          {label}
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -134,7 +203,7 @@ function DashboardCard({
           />
         </CardHeader>
         {summary === undefined ? null : (
-          <CardContent className="relative mt-auto space-y-2">
+          <CardContent className="relative space-y-2">
             <p
               className={cn(
                 "text-[2.5rem]/[1.1] font-semibold tracking-tight wrap-anywhere tabular-nums",

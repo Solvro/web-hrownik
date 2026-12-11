@@ -20,6 +20,8 @@ import { can, canManageProject } from "@/lib/permissions";
 import type { DelegationStatus } from "./authorization";
 import { computeDelegations, explainDelegation } from "./authorization";
 import { targetKey } from "./catalog";
+import { groupDashboardDiscrepancies } from "./dashboard";
+import type { DashboardAccessGroup } from "./dashboard";
 import { getVisibleDiscrepancies } from "./discrepancies";
 import { computeExpectedAccess } from "./expected";
 import { loadMemberFacts } from "./facts";
@@ -144,6 +146,37 @@ export async function getVisibleDiscrepancyCounts(
   return countDiscrepancies(
     await getVisibleDiscrepancies(permissions, { provider }),
   );
+}
+
+export interface DashboardAccessSummary {
+  key: AccessProviderKey;
+  label: string;
+  total: number;
+  /** Listed under the platform's accounts, not its discrepancies. */
+  unknownAccounts: number;
+  groups: DashboardAccessGroup[];
+}
+
+/** Per platform: how many discrepancies the actor sees, in friendly groups. */
+export async function getDashboardAccessSummary(
+  permissions: MemberPermissions,
+): Promise<DashboardAccessSummary[]> {
+  const providers = listIntegrationProviders();
+  if (providers.length === 0) {
+    return [];
+  }
+  const discrepancies = await getVisibleDiscrepancies(permissions);
+  return providers.map(({ key, label }) => {
+    const own = discrepancies.filter(({ provider }) => provider === key);
+    return {
+      key,
+      label,
+      total: own.length,
+      unknownAccounts: own.filter(({ kind }) => kind === "unknown_account")
+        .length,
+      groups: groupDashboardDiscrepancies(own),
+    };
+  });
 }
 
 /** Discrepancies with everything needed to render them. */

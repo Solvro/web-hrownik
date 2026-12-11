@@ -1,17 +1,20 @@
 import { and, eq } from "drizzle-orm";
+import { Mail, MailOpen } from "lucide-react";
 import Link from "next/link";
+import type { ComponentProps, ComponentType } from "react";
 
+import { GithubIcon } from "@/components/social-icons";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/db";
 import { externalAccount, externalMembership } from "@/db/schema/access";
 import { memberEmail } from "@/db/schema/members";
 import { env } from "@/env";
-import { listIntegrationProviders } from "@/lib/access/views";
 import { isGithubOAuthConfigured } from "@/lib/github-oauth";
 
 interface ChecklistItem {
   key: string;
+  icon: ComponentType<ComponentProps<"svg">>;
   text: string;
   action?: { label: string; href: string; external?: boolean };
 }
@@ -27,7 +30,6 @@ export async function OnboardingChecklist({
   if (status === "inactive") {
     return null;
   }
-  const providers = listIntegrationProviders().map(({ key }) => key);
   const [accounts, emails] = await Promise.all([
     db.query.externalAccount.findMany({
       where: eq(externalAccount.memberId, memberId),
@@ -44,7 +46,8 @@ export async function OnboardingChecklist({
   if (githubAccount === undefined && isGithubOAuthConfigured()) {
     items.push({
       key: "github",
-      text: "Połącz swoje konto GitHub.",
+      icon: GithubIcon,
+      text: "Połącz swoje konto GitHub",
       action: { label: "Połącz GitHub", href: "/api/v1/github/oauth/start" },
     });
   }
@@ -60,7 +63,8 @@ export async function OnboardingChecklist({
     if (invited !== undefined) {
       items.push({
         key: "org-invite",
-        text: "Przyjmij zaproszenie do organizacji na GitHubie.",
+        icon: MailOpen,
+        text: "Przyjmij zaproszenie do organizacji na GitHubie",
         action: {
           label: "Otwórz zaproszenie",
           href: `https://github.com/orgs/${env.GITHUB_ORG}/invitation`,
@@ -69,19 +73,11 @@ export async function OnboardingChecklist({
       });
     }
   }
-  if (
-    providers.includes("discord") &&
-    !accounts.some(({ provider }) => provider === "discord")
-  ) {
-    items.push({
-      key: "discord",
-      text: "Dołącz do serwera Discord KN Solvro. Zaproszenie wysyła zarząd.",
-    });
-  }
   if (!emails.some(({ email }) => email.toLowerCase().endsWith("pwr.edu.pl"))) {
     items.push({
       key: "student-email",
-      text: "Dodaj studencki adres e-mail (pwr.edu.pl) do swojego profilu.",
+      icon: Mail,
+      text: "Dodaj do profilu studencki adres e-mail z końcówką pwr.edu.pl",
       action: { label: "Mój profil", href: `/members/${memberId}` },
     });
   }
@@ -90,25 +86,35 @@ export async function OnboardingChecklist({
     return null;
   }
   return (
-    <Card size="sm" className="max-w-xl">
+    <Card size="sm">
       <CardHeader>
-        <CardTitle>Dokończ onboarding</CardTitle>
+        <CardTitle>Do zrobienia na start</CardTitle>
       </CardHeader>
       <CardContent>
-        <ul className="space-y-3 text-sm">
-          {items.map((item) => (
+        <ul className="divide-border divide-y text-sm">
+          {items.map(({ key, icon: Icon, text, action }) => (
             <li
-              key={item.key}
-              className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+              key={key}
+              className="flex flex-col gap-2 py-2 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
             >
-              <span>{item.text}</span>
-              {item.action === undefined ? null : (
-                <Button asChild size="sm" variant="outline">
-                  {item.action.external === true ||
-                  item.action.href.startsWith("/api/") ? (
-                    <a href={item.action.href}>{item.action.label}</a>
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-lg">
+                  <Icon aria-hidden="true" className="size-4" />
+                </span>
+                <span className="min-w-0">{text}</span>
+              </span>
+              {action === undefined ? null : (
+                <Button
+                  asChild
+                  size="sm"
+                  variant="outline"
+                  className="self-start sm:self-auto"
+                >
+                  {action.external === true ||
+                  action.href.startsWith("/api/") ? (
+                    <a href={action.href}>{action.label}</a>
                   ) : (
-                    <Link href={item.action.href}>{item.action.label}</Link>
+                    <Link href={action.href}>{action.label}</Link>
                   )}
                 </Button>
               )}

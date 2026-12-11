@@ -254,6 +254,44 @@ export async function loadProviderDiscrepancies(
 }
 
 /**
+ * Folds provider `missing_identity` discrepancies into the generic one of
+ * the same member and platform, so a person counts once. Keeps the generic
+ * key, operations and target; adds the provider's details, account and
+ * candidates.
+ */
+export function mergeMissingIdentity(
+  generic: readonly Discrepancy[],
+  provider: readonly Discrepancy[],
+): Discrepancy[] {
+  const merged = [...generic];
+  const extras: Discrepancy[] = [];
+  for (const entry of provider) {
+    const index =
+      entry.kind === "missing_identity" && entry.memberId !== null
+        ? merged.findIndex(
+            (other) =>
+              other.kind === "missing_identity" &&
+              other.provider === entry.provider &&
+              other.memberId === entry.memberId,
+          )
+        : -1;
+    if (index === -1) {
+      extras.push(entry);
+      continue;
+    }
+    const base = merged[index];
+    merged[index] = {
+      ...base,
+      account: base.account ?? entry.account,
+      candidates:
+        base.candidates.length > 0 ? base.candidates : entry.candidates,
+      details: { ...base.details, ...entry.details },
+    };
+  }
+  return [...merged, ...extras];
+}
+
+/**
  * Discrepancies of every configured platform, computed from the database
  * only (rules, member data and the last scan), so it's cheap to call.
  *
@@ -293,15 +331,17 @@ export async function getDiscrepancies(
       rules,
     );
     results.push(
-      ...computeDiscrepancies({
-        context,
-        rules,
-        facts,
-        matchHints: accountHints,
-        members,
-        includeUnknownAccounts,
-      }),
-      ...providerDiscrepancies,
+      ...mergeMissingIdentity(
+        computeDiscrepancies({
+          context,
+          rules,
+          facts,
+          matchHints: accountHints,
+          members,
+          includeUnknownAccounts,
+        }),
+        providerDiscrepancies,
+      ),
     );
   }
 

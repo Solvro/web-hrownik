@@ -14,7 +14,8 @@ import { GithubRateLimitError } from "@/lib/integrations/github-rate-limit";
 import { accessIdSchema } from "@/lib/schemas/access";
 
 import { recordAccessEvent } from "../audit";
-import type { Discrepancy } from "../types";
+import type { Discrepancy, TargetRef } from "../types";
+import { readMissingLogins } from "./github-scan";
 import type { ProviderDiscrepancyContext } from "./types";
 
 /**
@@ -43,12 +44,67 @@ export async function listGithubLoginCollisions(
   return new Map([...byLogin].filter(([, members]) => members.length > 1));
 }
 
+/** Members whose login is saved, as far as the missing-login check needs them. */
+interface MemberLogin {
+  id: string;
+  login: string | null;
+}
+
+/**
+ * One `missing_identity` per member (not linked, not inactive) whose login
+ * the last scan found no GitHub user for. Logins that collide are left to
+ * the collision discrepancy.
+ */
+export function buildMissingLoginDiscrepancies(input: {
+  members: readonly MemberLogin[];
+  missingLogins: ReadonlySet<string>;
+  linkedMembers: ReadonlySet<string>;
+  /** Members the board withheld GitHub access from (`skip` exception). */
+  skippedMembers?: ReadonlySet<string>;
+  collidingLogins: ReadonlySet<string>;
+  rootTarget: TargetRef | null;
+}): Discrepancy[] {
+  return input.members.flatMap(({ id, login }) => {
+    const key = normalizeGithubLogin(login ?? "");
+    if (
+      !input.missingLogins.has(key) ||
+      input.collidingLogins.has(key) ||
+      input.linkedMembers.has(id) ||
+      input.skippedMembers?.has(id) === true
+    ) {
+      return [];
+    }
+    return [
+      {
+        key: `missing_identity|github|${id}|-|login_not_found`,
+        kind: "missing_identity" as const,
+        provider: "github" as const,
+        memberId: id,
+        account: null,
+        target: input.rootTarget,
+        expected: null,
+        actual: null,
+        operations: [],
+        delegatedProjectId: null,
+        candidates: [],
+        details: { reason: "login_not_found", login: login?.trim() ?? key },
+      },
+    ];
+  });
+}
+
 /** Discrepancies the generic engine can't express: unresolved identity of members. */
 export async function listGithubIdentityDiscrepancies(
   context: ProviderDiscrepancyContext,
 ): Promise<Discrepancy[]> {
+  // A renamed organization leaves its old (deleted) target with stale metadata.
+  const rootTarget = context.targets.find(
+    ({ target, deletedAt }) =>
+      target.kind === "github_org" && deletedAt === null,
+  );
+  const missingLogins = readMissingLogins(rootTarget?.metadata);
   const collisions = await listGithubLoginCollisions();
-  if (collisions.size === 0) {
+  if (collisions.size === 0 && missingLogins.size === 0) {
     return [];
   }
   const linkedMembers = new Set(
@@ -56,9 +112,6 @@ export async function listGithubIdentityDiscrepancies(
       memberId === null ? [] : [memberId],
     ),
   );
-  const rootTarget = context.targets.find(
-    ({ target }) => target.kind === "github_org",
-  )?.target;
   const discrepancies: Discrepancy[] = [];
   for (const [login, members] of collisions) {
     const account = context.accounts.find(
@@ -82,7 +135,7 @@ export async function listGithubIdentityDiscrepancies(
                 handle: account.handle,
                 displayName: account.displayName,
               },
-        target: rootTarget ?? null,
+        target: rootTarget?.target ?? null,
         expected: null,
         actual: null,
         operations: [],
@@ -102,6 +155,35 @@ export async function listGithubIdentityDiscrepancies(
         },
       });
     }
+  }
+  if (missingLogins.size > 0) {
+    const members = await db
+      .select({ id: member.id, login: member.githubUsername })
+      .from(member)
+      .where(
+        and(isNotNull(member.githubUsername), ne(member.status, "inactive")),
+      )
+      .orderBy(asc(member.createdAt), asc(member.id));
+    discrepancies.push(
+      ...buildMissingLoginDiscrepancies({
+        members,
+        missingLogins,
+        linkedMembers,
+        skippedMembers: new Set(
+          context.exceptions.flatMap((exception) =>
+            exception.kind === "skip" &&
+            exception.provider === "github" &&
+            exception.target.kind === "github_org" &&
+            exception.memberId !== null &&
+            (exception.expiresAt === null || exception.expiresAt > context.now)
+              ? [exception.memberId]
+              : [],
+          ),
+        ),
+        collidingLogins: new Set(collisions.keys()),
+        rootTarget: rootTarget?.target ?? null,
+      }),
+    );
   }
   return discrepancies;
 }

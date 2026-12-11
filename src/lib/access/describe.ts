@@ -3,6 +3,7 @@ import type {
   AccessProviderKey,
   AccessTargetKind,
   AccountSnapshot,
+  Discrepancy,
   DiscrepancyKind,
   MembershipState,
   OperationKind,
@@ -246,6 +247,38 @@ export const DISCREPANCY_KIND_LABELS: Record<DiscrepancyKind, string> = {
   repo_permission_mismatch: "Inne uprawnienia do repozytorium",
   direct_repo_access: "Bezpośredni dostęp do repozytorium",
 };
+
+/** Badge text of one discrepancy: the kind, or the more specific reason when known. */
+export function discrepancyLabel(
+  discrepancy: Pick<Discrepancy, "kind" | "details">,
+): string {
+  return discrepancy.kind === "missing_identity" &&
+    discrepancy.details?.reason === "login_not_found"
+    ? "Login nie istnieje"
+    : DISCREPANCY_KIND_LABELS[discrepancy.kind];
+}
+
+/** Why a member has no linked account, when the discrepancy knows. */
+export function describeMissingIdentity(
+  details: Record<string, unknown> | null,
+): string | null {
+  const login =
+    typeof details?.login === "string" &&
+    details.login.replace(/^@+/u, "") !== ""
+      ? details.login.replace(/^@+/u, "")
+      : null;
+  switch (details?.reason) {
+    case "login_not_found": {
+      return `Login ${login === null ? "" : `@${login} `}nie istnieje na GitHubie. Popraw go w profilu członka.`;
+    }
+    case "login_collision": {
+      return "Ten sam login GitHub ma kilka osób. Zostaw go tylko u właściciela konta.";
+    }
+    default: {
+      return null;
+    }
+  }
+}
 
 export const MEMBERSHIP_STATE_LABELS: Record<MembershipState, string> = {
   member: "Ma dostęp",
