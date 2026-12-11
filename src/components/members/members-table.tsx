@@ -1,14 +1,16 @@
 "use client";
 
-import { TriangleAlert } from "lucide-react";
+import { Copy, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 
 import { ListFilters } from "@/components/list-filters";
 import { ListPagination } from "@/components/list-pagination";
 import { MemberStatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -35,6 +37,7 @@ import type { MemberStatus } from "@/lib/schemas/members";
 export interface MembersTableRow {
   id: string;
   fullName: string;
+  studentIndex: string | null;
   githubUsername: string | null;
   status: MemberStatus;
   sections: { id: string; name: string }[];
@@ -52,6 +55,17 @@ const pageSizeOptions = [10, 25, 50, 100] as const;
 type SortMode = "name-asc" | "name-desc" | "status-asc";
 
 const defaultPageSize = 25;
+
+async function copyStudentIndex(studentIndex: string) {
+  try {
+    await navigator.clipboard.writeText(studentIndex);
+    toast.success("Skopiowano indeks");
+  } catch {
+    toast.error("Nie udało się skopiować indeksu", {
+      description: "Zaznacz indeks i skopiuj go ręcznie.",
+    });
+  }
+}
 
 export function MembersTable({
   members,
@@ -176,6 +190,7 @@ export function MembersTable({
         const matchesQuery =
           normalizedQuery === "" ||
           memberRow.fullName.toLowerCase().includes(normalizedQuery) ||
+          (memberRow.studentIndex?.includes(normalizedQuery) ?? false) ||
           (memberRow.githubUsername?.toLowerCase().includes(normalizedQuery) ??
             false) ||
           memberRow.sections.some((section) =>
@@ -251,7 +266,7 @@ export function MembersTable({
             setPage(1);
             updateUrl({ q: value, page: 1 });
           }}
-          queryPlaceholder="Szukaj: imię, GitHub, sekcja, rola…"
+          queryPlaceholder="Szukaj: imię, indeks, GitHub, sekcja, rola…"
           className="min-w-0 flex-1"
           selects={[
             {
@@ -379,9 +394,9 @@ export function MembersTable({
           <TableHeader>
             <TableRow>
               <TableHead>Imię i nazwisko</TableHead>
+              <TableHead>Indeks</TableHead>
               <TableHead>Sekcje</TableHead>
               <TableHead>GitHub</TableHead>
-              <TableHead>Status</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -411,6 +426,33 @@ export function MembersTable({
                         </TooltipProvider>
                       ) : null}
                     </span>
+                    <div className="mt-1">
+                      <MemberStatusBadge status={memberRow.status} />
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    {memberRow.studentIndex === null ? (
+                      "—"
+                    ) : (
+                      <span className="inline-flex items-center gap-1">
+                        <span className="font-mono tabular-nums select-text">
+                          {memberRow.studentIndex}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Kopiuj indeks ${memberRow.studentIndex}`}
+                          onClick={() => {
+                            if (memberRow.studentIndex !== null) {
+                              void copyStudentIndex(memberRow.studentIndex);
+                            }
+                          }}
+                        >
+                          <Copy aria-hidden="true" />
+                        </Button>
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
@@ -463,9 +505,6 @@ export function MembersTable({
                         ) : null}
                       </span>
                     )}
-                  </TableCell>
-                  <TableCell>
-                    <MemberStatusBadge status={memberRow.status} />
                   </TableCell>
                 </TableRow>
               );
