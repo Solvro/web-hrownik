@@ -55,9 +55,9 @@ function permissionMessage(operation: PlannedOperation): string {
     return "Bot nie może tworzyć zaproszeń. Sprawdź uprawnienie „Tworzenie zaproszeń” na kanale zaproszeń.";
   }
   if (operation.kind === "remove_from_platform") {
-    return "Bot nie może usunąć tej osoby z serwera. Brakuje uprawnienia „Wyrzucanie członków” albo osoba ma rolę nad rolą bota.";
+    return "Bot nie może usunąć tej osoby z serwera. Brakuje uprawnienia „Wyrzucanie członków” albo ta osoba ma rolę wyższą niż bot.";
   }
-  return "Bot nie może zmienić tej roli. Sprawdź uprawnienie „Zarządzanie rolami” i czy rola bota jest nad zmienianą rolą.";
+  return "Bot nie może zmienić tej roli. Sprawdź uprawnienie „Zarządzanie rolami” i czy rola bota jest wyżej niż zmieniana rola.";
 }
 
 /**
@@ -71,7 +71,7 @@ export function failureOf(
   if (error instanceof DiscordRateLimitError) {
     return {
       ...fail(
-        "Discord ograniczył liczbę zapytań. Operacja zostanie ponowiona automatycznie.",
+        "Discord chwilowo ogranicza liczbę zapytań. Ponowimy to automatycznie.",
         true,
       ),
       retryAfterMs: error.retryAfterMs,
@@ -240,8 +240,7 @@ async function run(operation: ExecutableOperation): Promise<OperationResult> {
       // record only stops HRownik from waiting for the account.
       return {
         status: "succeeded",
-        detail:
-          "Zaproszenie usunięte z HRownika. Wysłany link wygaśnie samoczynnie.",
+        detail: "Zaproszenie usunięto z HRownika. Wysłany link wygaśnie sam.",
       };
     }
     case "set_level":

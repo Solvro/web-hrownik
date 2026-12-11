@@ -77,7 +77,7 @@ export function MemberAccessCard({
                     : `@${provider.account.handle}`}
                   {provider.account.linkSource === null
                     ? ""
-                    : ` · ${linkSourceLabels[provider.account.linkSource]}`}
+                    : ` (${linkSourceLabels[provider.account.linkSource]})`}
                 </Badge>
               )}
             </div>
@@ -101,7 +101,7 @@ export function MemberAccessCard({
                       {target.exception === null
                         ? (target.expected?.reasons
                             .map(({ label }) => label)
-                            .join(", ") ?? "żadna reguła nie przyznaje")
+                            .join(", ") ?? "żadna reguła tego nie przyznaje")
                         : `wyjątek: ${target.exception.reason}`}
                     </span>
                   </li>

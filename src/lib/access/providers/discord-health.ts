@@ -150,7 +150,7 @@ function roleCheck(guild: DiscordGuild, bot: DiscordBotMember) {
       "roles",
       label,
       false,
-      "Wszystkie role są nad rolą bota. Przesuń rolę bota wyżej w ustawieniach serwera.",
+      "Wszystkie role są wyżej niż rola bota. Przesuń rolę bota wyżej w ustawieniach serwera.",
     );
   }
   const listed = blocked
@@ -164,7 +164,7 @@ function roleCheck(guild: DiscordGuild, bot: DiscordBotMember) {
     true,
     blocked.length === 0
       ? `Bot może przydzielać wszystkie role (${roles.length}).`
-      : `Bot może przydzielać ${roles.length - blocked.length} z ${roles.length} ról. Nad rolą bota lub zarządzane przez integracje: ${listed}${more}.`,
+      : `Bot może przydzielać ${roles.length - blocked.length} z ${roles.length} ról. Pozostałe są wyżej niż rola bota albo należą do integracji: ${listed}${more}.`,
   );
 }
 
@@ -192,7 +192,7 @@ function checksForConnectedBot(
 }
 
 function unavailable(key: string, label: string, reason: string) {
-  return check(key, label, false, `Niedostępne: ${reason}`);
+  return check(key, label, false, `Nie da się sprawdzić: ${reason}`);
 }
 
 export async function getDiscordHealth(): Promise<ProviderHealth> {
@@ -259,7 +259,7 @@ export async function getDiscordHealth(): Promise<ProviderHealth> {
       "Bot na serwerze",
       connected !== null,
       connected === null
-        ? "Nie znaleziono bota na serwerze. Dodaj go i sprawdź DISCORD_GUILD_ID."
+        ? "Bota nie ma na serwerze. Dodaj go i sprawdź DISCORD_GUILD_ID."
         : undefined,
     ),
     check(
@@ -268,12 +268,12 @@ export async function getDiscordHealth(): Promise<ProviderHealth> {
       intent,
       intent
         ? undefined
-        : "Włącz „Server Members Intent” w Discord Developer Portal (Bot → Privileged Gateway Intents).",
+        : "W Discord Developer Portal otwórz zakładkę Bot i włącz Server Members Intent.",
     ),
   ];
   const scanBlockers = [
     connected === null ? "bota nie ma na serwerze" : null,
-    intent ? null : "wyłączony „Server Members Intent”",
+    intent ? null : "wyłączony Server Members Intent",
   ].filter((reason) => reason !== null);
   checks.push(
     check(
@@ -282,7 +282,7 @@ export async function getDiscordHealth(): Promise<ProviderHealth> {
       scanBlockers.length === 0,
       scanBlockers.length === 0
         ? undefined
-        : `Skan nie jest możliwy: ${scanBlockers.join(", ")}.`,
+        : `Skan nie jest teraz możliwy: ${scanBlockers.join(", ")}.`,
     ),
   );
 

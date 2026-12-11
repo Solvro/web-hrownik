@@ -71,8 +71,8 @@ function LinkContributorDialog({
         <DialogHeader>
           <DialogTitle>Powiąż @{login} z członkiem</DialogTitle>
           <DialogDescription>
-            Login zostanie zapisany w profilu członka, a dotychczasowa aktywność
-            przypisana do niego.
+            Zapiszemy login w profilu członka i przypiszemy mu dotychczasową
+            aktywność z tego konta.
           </DialogDescription>
         </DialogHeader>
         <Combobox
@@ -129,7 +129,7 @@ function IgnoreContributorDialog({ login }: { login: string }) {
         <DialogHeader>
           <DialogTitle>Ignoruj @{login}</DialogTitle>
           <DialogDescription>
-            Konto zniknie z listy kontrybutorów. Nic nie zmieni się na GitHubie.
+            Konto zniknie z listy kontrybutorów. Na GitHubie nic się nie zmieni.
           </DialogDescription>
         </DialogHeader>
         <form

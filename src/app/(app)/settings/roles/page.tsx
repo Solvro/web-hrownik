@@ -45,8 +45,8 @@ export default async function RolesSettingsPage() {
       <div>
         <h1 className="text-2xl font-semibold">Role i uprawnienia</h1>
         <p className="text-muted-foreground text-sm">
-          Role to same nazwy — o tym, co dana rola pozwala robić, decydują grupy
-          uprawnień, do których należą.
+          Rola to tylko nazwa. To, co pozwala robić, zależy od grup uprawnień,
+          do których należy.
         </p>
       </div>
       <RolesPermissionsTabs

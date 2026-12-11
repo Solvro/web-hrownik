@@ -7,11 +7,11 @@ import { toast } from "sonner";
 const MESSAGES: Partial<
   Record<string, { type: "success" | "error"; text: string }>
 > = {
-  linked: { type: "success", text: "Konto GitHub zostało połączone." },
+  linked: { type: "success", text: "Połączono konto GitHub." },
   same: { type: "success", text: "To konto GitHub jest już połączone." },
   swap: {
     type: "success",
-    text: "Prośba o zmianę konta GitHub czeka na zatwierdzenie przez zarząd.",
+    text: "Wysłaliśmy prośbę o zmianę konta. Musi ją jeszcze zatwierdzić zarząd.",
   },
   taken: {
     type: "error",
@@ -19,7 +19,7 @@ const MESSAGES: Partial<
   },
   denied: {
     type: "error",
-    text: "Nie udzielono zgody na GitHubie, więc konto nie zostało połączone.",
+    text: "Połączenie przerwano na GitHubie. Spróbuj jeszcze raz.",
   },
   error: {
     type: "error",

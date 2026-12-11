@@ -46,12 +46,12 @@ describe("buildGithubHealth", () => {
 
     expect(health.status).toBe("degraded");
     expect(check(health, "scan").ok).toBe(true);
-    expect(check(health, "members_write").detail).toContain("Members: zapis");
+    expect(check(health, "members_write").detail).toContain("Members (zapis)");
     expect(check(health, "repository_permissions").detail).toContain(
-      "Administration: zapis",
+      "Administration (zapis)",
     );
     expect(check(health, "activity").detail).toBe(
-      "Brakuje uprawnień aplikacji: Issues: odczyt, Pull requests: odczyt.",
+      "Brakuje uprawnień aplikacji GitHub: Issues (odczyt), Pull requests (odczyt).",
     );
   });
 

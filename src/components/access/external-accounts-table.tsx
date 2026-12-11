@@ -57,7 +57,7 @@ function IgnoreDialog({ accountId }: { accountId: string }) {
   async function onSubmit(values: IgnoreExternalAccountValues) {
     try {
       await ignoreExternalAccount(accountId, values);
-      toast.success("Konto oznaczone jako znane");
+      toast.success("Konto zignorowane");
       setOpen(false);
       router.refresh();
     } catch (error) {
@@ -76,8 +76,8 @@ function IgnoreDialog({ accountId }: { accountId: string }) {
         <DialogHeader>
           <DialogTitle>Ignoruj konto</DialogTitle>
           <DialogDescription>
-            Konto zniknie z listy rozbieżności. Nic nie zmieni się na
-            platformie.
+            Konto zniknie z listy rozbieżności. Na platformie nic się nie
+            zmieni.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -167,7 +167,7 @@ function LinkDialog({
         <DialogHeader>
           <DialogTitle>Powiąż konto z członkiem</DialogTitle>
           <DialogDescription>
-            Przed zapisaniem zobaczysz, jakie dostępy zmienią się po powiązaniu.
+            Przed zapisaniem zobaczysz, jakie dostępy się zmienią.
           </DialogDescription>
         </DialogHeader>
         <Combobox
@@ -263,7 +263,7 @@ export function ExternalAccountsTable({
                       Ignorowane: {account.ignoreReason}
                     </Badge>
                   ) : (
-                    <Badge variant="outline">Bez członka</Badge>
+                    <Badge variant="outline">Spoza HRownika</Badge>
                   )}
                   {account.isBot ? <Badge variant="outline">Bot</Badge> : null}
                   {account.isOwner ? (
@@ -317,7 +317,7 @@ export function ExternalAccountsTable({
                         <DeleteButton
                           size="sm"
                           action={async () => apply([removal])}
-                          confirmMessage="Usunąć to konto z platformy? HRownik nie zrobi tego sam — to Twoja decyzja."
+                          confirmMessage="Usunąć to konto z platformy? HRownik nie zrobi tego automatycznie, decyzja należy do Ciebie."
                         >
                           Usuń z platformy
                         </DeleteButton>

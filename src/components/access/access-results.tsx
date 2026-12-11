@@ -69,7 +69,7 @@ export function AccessResults({
           </h3>
           {execution.queued ? (
             <p className="text-muted-foreground text-sm">
-              Platforma była zajęta, więc część zmian dokończy się w tle w ciągu
+              Platforma była zajęta, więc część zmian dokończymy w tle w ciągu
               kilku minut.
             </p>
           ) : null}
@@ -89,9 +89,9 @@ export function AccessResults({
                   labels={labels}
                   note={
                     operation.status === "failed"
-                      ? "Nie udało się. Operację można ponowić w historii integracji."
+                      ? "Nie udało się. Spróbuj ponownie w zakładce Historia."
                       : operation.status === "pending"
-                        ? "Czeka w kolejce na ponowienie."
+                        ? "Czeka na ponowienie."
                         : undefined
                   }
                 >

@@ -273,7 +273,7 @@ describe("provider scan and identity on GitHub", () => {
         where: eq(accessEvent.action, "login_rename"),
       });
       expect(events).toHaveLength(1);
-      expect(events[0].detail).toContain("old-login → new-login");
+      expect(events[0].detail).toContain("z old-login na new-login");
       expect(await listGithubLoginRenames()).toEqual([
         expect.objectContaining({
           accountId: before.id,
@@ -792,8 +792,8 @@ describe("provider scan and identity on GitHub", () => {
         health.checks.map((check) => [check.key, check]),
       );
       expect(byKey.scan.ok).toBe(true);
-      expect(byKey.members_write.detail).toContain("Members: zapis");
-      expect(byKey.activity.detail).toContain("Contents: odczyt");
+      expect(byKey.members_write.detail).toContain("Members (zapis)");
+      expect(byKey.activity.detail).toContain("Contents (odczyt)");
     });
   });
 

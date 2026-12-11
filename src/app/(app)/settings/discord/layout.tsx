@@ -16,8 +16,8 @@ const discrepanciesTab = {
 const boardItems = [
   { href: BASE, label: "Przegląd" },
   discrepanciesTab,
-  { href: `${BASE}/accounts`, label: "Konta bez przypisania" },
-  { href: `${BASE}/mappings`, label: "Mapowania ról" },
+  { href: `${BASE}/accounts`, label: "Konta spoza HRownika" },
+  { href: `${BASE}/mappings`, label: "Reguły dostępu" },
   { href: `${BASE}/exceptions`, label: "Wyjątki" },
   { href: `${BASE}/history`, label: "Historia" },
 ];

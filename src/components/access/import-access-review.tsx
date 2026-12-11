@@ -142,8 +142,8 @@ export function useImportAccessReview() {
           <DialogHeader>
             <DialogTitle>Zmiany dostępów dla importowanych osób</DialogTitle>
             <DialogDescription>
-              Import zmieni też dostępy poza HRownikiem. Sprawdź je dla każdej
-              osoby przed zapisaniem.
+              Import zmieni też dostępy na platformach. Zanim zapiszesz, sprawdź
+              je dla każdej osoby.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 rounded-lg border p-3">

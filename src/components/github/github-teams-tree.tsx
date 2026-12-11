@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import type { GithubTeamNode } from "@/lib/access/github-teams-view";
+import { declineNumeric } from "@/lib/polish";
 
 function TeamRow({ node, depth }: { node: GithubTeamNode; depth: number }) {
   return (
@@ -14,8 +15,9 @@ function TeamRow({ node, depth }: { node: GithubTeamNode; depth: number }) {
         {node.slug === null ? null : (
           <span className="text-muted-foreground text-xs">@{node.slug}</span>
         )}
-        <span className="text-muted-foreground text-xs">
-          {node.memberCount} os. · {node.repoCount} repo
+        <span className="text-muted-foreground flex gap-2 text-xs">
+          <span>{declineNumeric(node.memberCount, "osoba")}</span>
+          <span>{declineNumeric(node.repoCount, "repozytorium")}</span>
         </span>
         {node.deleted ? <Badge variant="destructive">Usunięty</Badge> : null}
         {node.deleted || node.mapped ? null : (
@@ -34,7 +36,7 @@ export function GithubTeamsTree({ roots }: { roots: GithubTeamNode[] }) {
   if (roots.length === 0) {
     return (
       <p className="text-muted-foreground text-sm">
-        Brak zespołów. Uruchom skan, aby pobrać je z GitHuba.
+        Lista jest pusta. Uruchom skan, żeby pobrać zespoły z GitHuba.
       </p>
     );
   }

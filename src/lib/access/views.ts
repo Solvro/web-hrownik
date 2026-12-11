@@ -47,6 +47,14 @@ import type {
  * plain data to the components in `src/components/access/`.
  */
 
+/** „Jan Kowalski (@jan)"; either part alone; „—" when both are missing. */
+function formatSubject(name: string | null, handle: string | null): string {
+  if (name !== null && name !== "") {
+    return handle === null ? name : `${name} (${handle})`;
+  }
+  return handle ?? "—";
+}
+
 export interface IntegrationProvider {
   key: AccessProviderKey;
   label: string;
@@ -419,7 +427,7 @@ export async function loadSubjectOptions(): Promise<AccessSubjectOptions> {
     roles,
     teams: teams.map((row) => ({
       id: row.id,
-      name: `${row.projectName} · ${row.name}`,
+      name: `${row.name} (${row.projectName})`,
     })),
     projects,
   };
@@ -721,10 +729,7 @@ export async function listAccessEvents(
                   id: row.targetId,
                 })
               ] ?? row.targetId),
-        subject:
-          [row.subjectSnapshot.memberName, handle]
-            .filter((part) => part !== null)
-            .join(" · ") || "—",
+        subject: formatSubject(row.subjectSnapshot.memberName, handle),
         result: row.result,
         detail: row.detail,
         triggeredBy:
@@ -784,10 +789,10 @@ export async function listOpenOperations(
       kind: row.kind,
       target,
       targetLabel: labels[targetKey(target)] ?? row.targetId,
-      subject:
-        [row.payload.memberName, handle === null ? null : `@${handle}`]
-          .filter((part) => part !== null)
-          .join(" · ") || "—",
+      subject: formatSubject(
+        row.payload.memberName,
+        handle === null ? null : `@${handle}`,
+      ),
       status: row.status === "failed" ? "failed" : "pending",
       attempts: row.attempts,
       lastError: row.lastError,

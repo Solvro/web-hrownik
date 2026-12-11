@@ -26,7 +26,7 @@ export function LinkRequestActions({ requestId }: { requestId: string }) {
         confirmLabel: "Zatwierdź zmianę konta",
       });
       if (saved !== null) {
-        toast.success("Konto zostało zmienione");
+        toast.success("Zmieniono konto");
         router.refresh();
       }
     } catch (error) {

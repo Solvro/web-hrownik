@@ -91,14 +91,13 @@ export function ProjectReposWithoutTeamList({
               key={repo.id}
               className="flex flex-col gap-2 p-2 sm:flex-row sm:items-center sm:justify-between"
             >
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 items-center gap-x-3">
                 <Link
                   href={`/projects/${repo.projectSlug}`}
                   className="shrink-0 hover:underline"
                 >
                   {repo.projectName}
                 </Link>
-                <span className="text-muted-foreground">·</span>
                 <a
                   href={`https://github.com/${repo.githubRepoFullName}`}
                   target="_blank"

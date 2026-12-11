@@ -212,7 +212,7 @@ export function TeamGithubChipControl({
           <DialogHeader>
             <DialogTitle>Utworzyć zespół na GitHubie?</DialogTitle>
             <DialogDescription>
-              Powstanie zespół {chip.conventionName} (oraz zespół nadrzędny
+              Powstanie zespół {chip.conventionName} (i zespół nadrzędny
               projektu, jeśli go brakuje). Potem zobaczysz, kogo dotyczy
               mapowanie.
             </DialogDescription>

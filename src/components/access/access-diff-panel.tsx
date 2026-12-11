@@ -84,7 +84,7 @@ function ProviderSection({
       </div>
       {canApply && !apply ? (
         <p className="text-muted-foreground text-xs">
-          Zmiana zapisze się tylko w HRowniku, a różnice zostaną widoczne jako
+          Zmiana zapisze się tylko w HRowniku. Różnice pojawią się jako
           rozbieżności.
         </p>
       ) : null}

@@ -175,7 +175,7 @@ export function DiscrepancyTable({
             ) : null}
             {showMember ? <TableHead>Osoba</TableHead> : null}
             <TableHead>Rozbieżność</TableHead>
-            <TableHead>Oczekiwane / faktyczne</TableHead>
+            <TableHead>Powinno być / jest</TableHead>
             <TableHead>Powód</TableHead>
             {canApply ? <TableHead>Akcje</TableHead> : null}
           </TableRow>
@@ -248,7 +248,7 @@ export function DiscrepancyTable({
                 </p>
                 {discrepancy.candidates.length === 0 ? null : (
                   <p>
-                    Może to:{" "}
+                    Może to być:{" "}
                     {discrepancy.candidates
                       .map(({ fullName }) => fullName)
                       .join(", ")}

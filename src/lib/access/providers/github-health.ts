@@ -35,7 +35,9 @@ function check(
     ok: missing.length === 0,
     ...(missing.length === 0
       ? {}
-      : { detail: `Brakuje uprawnień aplikacji: ${missing.join(", ")}.` }),
+      : {
+          detail: `Brakuje uprawnień aplikacji GitHub: ${missing.join(", ")}.`,
+        }),
   };
 }
 
@@ -74,35 +76,35 @@ export function buildGithubHealth(health: InstallationHealth): ProviderHealth {
     check(
       "scan",
       "Odczyt członków i zespołów organizacji",
-      missingPermissions(health, [["members", "read", "Members: odczyt"]]),
+      missingPermissions(health, [["members", "read", "Members (odczyt)"]]),
     ),
     check(
       "members_write",
       "Zaproszenia, usuwanie z organizacji i zespoły",
-      missingPermissions(health, [["members", "write", "Members: zapis"]]),
+      missingPermissions(health, [["members", "write", "Members (zapis)"]]),
     ),
     check(
       "repository_permissions",
       "Uprawnienia zespołów do repozytoriów",
       missingPermissions(health, [
-        ["administration", "write", "Administration: zapis"],
+        ["administration", "write", "Administration (zapis)"],
       ]),
     ),
     check(
       "activity",
       "Aktywność w repozytoriach",
       missingPermissions(health, [
-        ["contents", "read", "Contents: odczyt"],
-        ["issues", "read", "Issues: odczyt"],
-        ["pull_requests", "read", "Pull requests: odczyt"],
-        ["metadata", "read", "Metadata: odczyt"],
+        ["contents", "read", "Contents (odczyt)"],
+        ["issues", "read", "Issues (odczyt)"],
+        ["pull_requests", "read", "Pull requests (odczyt)"],
+        ["metadata", "read", "Metadata (odczyt)"],
       ]),
     ),
   ];
 
   if (health.repositorySelection === "selected") {
     warnings.push(
-      "Aplikacja ma dostęp tylko do wybranych repozytoriów. Pozostałe repozytoria organizacji są dla HRownika niewidoczne.",
+      "Aplikacja ma dostęp tylko do wybranych repozytoriów. HRownik nie widzi pozostałych repozytoriów organizacji.",
     );
   }
   const missingEvents = WANTED_EVENTS.filter(
@@ -110,7 +112,7 @@ export function buildGithubHealth(health: InstallationHealth): ProviderHealth {
   );
   if (missingEvents.length > 0) {
     warnings.push(
-      `Aplikacja nie nasłuchuje zdarzeń: ${missingEvents.join(", ")}. Stan GitHuba odświeża się wtedy tylko podczas skanu.`,
+      `Aplikacja nie dostaje powiadomień o zdarzeniach: ${missingEvents.join(", ")}. Stan GitHuba odświeża się wtedy tylko podczas skanu.`,
     );
   }
 

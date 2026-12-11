@@ -33,8 +33,8 @@ export function GithubRenameProposals({
     <section className="space-y-2">
       <h2 className="text-lg font-medium">Zmienione loginy</h2>
       <p className="text-muted-foreground text-sm">
-        Konto GitHub ma teraz inny login niż profil członka. Aktualizacja nie
-        zmienia żadnych dostępów.
+        Login na GitHubie jest inny niż w profilu członka. Aktualizacja profilu
+        nie zmienia żadnych dostępów.
       </p>
       <ul className="divide-y rounded-md border text-sm">
         {proposals.map((proposal) => (
@@ -43,7 +43,10 @@ export function GithubRenameProposals({
             className="flex items-center justify-between gap-2 p-2"
           >
             <span>
-              {proposal.memberName}: {proposal.currentLogin ?? "brak loginu"} →{" "}
+              {proposal.memberName}:{" "}
+              {proposal.currentLogin === null
+                ? "nowy login"
+                : `zmiana loginu z ${proposal.currentLogin} na`}{" "}
               <strong>{proposal.githubLogin}</strong>
             </span>
             <Button

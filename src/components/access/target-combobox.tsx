@@ -24,10 +24,10 @@ export function TargetCombobox({
       options={targets.map((target) => ({
         value: target.externalId,
         label: target.deleted
-          ? `${target.label} (usunięty na platformie)`
+          ? `${target.label} (już nie istnieje)`
           : target.manageable
             ? target.label
-            : `${target.label} (bot nie może nim zarządzać)`,
+            : `${target.label} (HRownik nie może tego zmieniać)`,
       }))}
       value={value}
       onValueChange={(next) => {
@@ -37,7 +37,7 @@ export function TargetCombobox({
       }}
       placeholder="Wybierz cel"
       searchPlaceholder="Szukaj celu…"
-      emptyText="Brak celów — uruchom skan, żeby pobrać listę."
+      emptyText="Nic nie znaleziono. Jeśli czegoś brakuje, uruchom skan."
     />
   );
 }

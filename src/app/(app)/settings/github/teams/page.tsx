@@ -28,7 +28,7 @@ export default async function GithubTeamsPage() {
   if (permissions === null || !can(permissions, "integrations", "read")) {
     return (
       <p className="text-muted-foreground">
-        Brak uprawnień do podglądu zespołów.
+        Nie masz uprawnień do podglądu zespołów.
       </p>
     );
   }

@@ -305,7 +305,7 @@ export default async function ProjectPage({
                   transitionTypes={["nav-forward"]}
                   className="text-sm hover:underline"
                 >
-                  Zobacz całą aktywność →
+                  Zobacz całą aktywność
                 </Link>
               ) : null}
             </div>

@@ -316,7 +316,7 @@ export default async function MemberProfilePage({
                 href={`/members/${id}/activity`}
                 className="text-sm hover:underline"
               >
-                Zobacz całą aktywność →
+                Zobacz całą aktywność
               </Link>
             ) : null}
           </div>

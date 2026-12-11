@@ -59,7 +59,7 @@ function describeRequestError(error: RequestError): string[] {
 export function toFailure(error: unknown): OperationResult {
   if (error instanceof GithubRateLimitError) {
     return fail(
-      "Limit zapytań do GitHuba został osiągnięty. Operacja zostanie ponowiona automatycznie.",
+      "GitHub chwilowo ogranicza liczbę zapytań. Ponowimy to automatycznie.",
       { retryable: true, retryAfterMs: error.retryAfterMs },
     );
   }
@@ -266,7 +266,7 @@ async function grantTeam(operation: ExecutableOperation): Promise<Success> {
   return {
     status: "succeeded",
     detail:
-      "Wysłano zaproszenie do organizacji. Zespół zostanie nadany po jego akceptacji.",
+      "Wysłaliśmy zaproszenie do organizacji. Dodamy tę osobę do zespołu, gdy je przyjmie.",
     membership: {
       state: "invited",
       level: role,

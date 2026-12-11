@@ -66,7 +66,7 @@ export default function GithubSettingsPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Users className="size-4" />
-                Konta bez przypisania
+                Konta spoza HRownika
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -75,9 +75,7 @@ export default function GithubSettingsPage() {
                   <DiscrepancyCount kind="unknown_account" />
                 </Suspense>
               </p>
-              <p className="text-muted-foreground text-sm">
-                bez członka w HRowniku
-              </p>
+              <p className="text-muted-foreground text-sm">do przejrzenia</p>
             </CardContent>
           </Card>
         </Link>
@@ -95,9 +93,7 @@ export default function GithubSettingsPage() {
                   <ContributorCount />
                 </Suspense>
               </p>
-              <p className="text-muted-foreground text-sm">
-                elementów do przejrzenia
-              </p>
+              <p className="text-muted-foreground text-sm">do przejrzenia</p>
             </CardContent>
           </Card>
         </Link>

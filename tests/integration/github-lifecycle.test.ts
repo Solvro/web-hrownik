@@ -448,7 +448,7 @@ describe("access lifecycle on GitHub", () => {
     expect(execution.map(({ status }) => status)).toEqual(["pending"]);
     const [pending] = await db.query.accessOperation.findMany();
     expect(pending.status).toBe("pending");
-    expect(pending.lastError).toContain("Limit zapytań");
+    expect(pending.lastError).toContain("ogranicza liczbę zapytań");
     expect(pending.nextAttemptAt?.getTime()).toBeGreaterThanOrEqual(
       before + 119_000,
     );

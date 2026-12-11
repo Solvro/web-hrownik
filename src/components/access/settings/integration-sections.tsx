@@ -40,7 +40,7 @@ async function viewerPermissions(): Promise<MemberPermissions | null> {
 function NoAccess() {
   return (
     <p className="text-muted-foreground text-sm">
-      Brak uprawnień do podglądu integracji.
+      Nie masz uprawnień do podglądu integracji.
     </p>
   );
 }

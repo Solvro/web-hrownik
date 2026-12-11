@@ -58,8 +58,12 @@ export async function GithubLinkRequests() {
                 <div>
                   <p className="font-medium">{request.memberName}</p>
                   <p className="text-muted-foreground">
-                    @{request.currentHandle ?? "brak"} → @{request.handle} ·{" "}
-                    {request.createdAt.toLocaleDateString("pl-PL")}
+                    {request.currentHandle === null
+                      ? `Chce połączyć konto @${request.handle}`
+                      : `Chce zmienić konto z @${request.currentHandle} na @${request.handle}`}
+                  </p>
+                  <p className="text-muted-foreground text-xs">
+                    Wysłana {request.createdAt.toLocaleDateString("pl-PL")}
                   </p>
                 </div>
               </div>

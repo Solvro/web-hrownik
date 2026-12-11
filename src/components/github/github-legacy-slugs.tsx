@@ -57,8 +57,8 @@ export function GithubLegacySlugs({ items }: { items: LegacyTeamSlug[] }) {
       {confirmAccess.dialog}
       <h2 className="text-lg font-medium">Proponowane mapowania</h2>
       <p className="text-muted-foreground text-sm">
-        Zespoły GitHuba zapisane przed wprowadzeniem mapowań. Utwórz mapowanie
-        albo odrzuć propozycję.
+        Te zespoły przypisano do GitHuba jeszcze starym sposobem. Utwórz dla
+        nich mapowanie albo odrzuć propozycję.
       </p>
       <ul className="divide-y rounded-md border text-sm">
         {items.map((item) => (
@@ -67,13 +67,15 @@ export function GithubLegacySlugs({ items }: { items: LegacyTeamSlug[] }) {
             className="flex items-center justify-between gap-2 p-2"
           >
             <span>
-              {subjectLabels[item.subjectType]} {item.subjectName} →{" "}
+              {subjectLabels[item.subjectType]} {item.subjectName}:{" "}
               {item.target === null ? (
                 <span className="text-muted-foreground">
-                  {item.slug} (nie znaleziono zespołu na GitHubie)
+                  zespołu {item.slug} nie ma już na GitHubie
                 </span>
               ) : (
-                <strong>{item.target.label}</strong>
+                <>
+                  na GitHubie <strong>{item.target.label}</strong>
+                </>
               )}
             </span>
             <span className="flex gap-2">

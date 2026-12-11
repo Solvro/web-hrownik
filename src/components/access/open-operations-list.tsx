@@ -35,7 +35,7 @@ export function OpenOperationsList({
         toast[result?.status === "succeeded" ? "success" : "error"](
           result?.status === "succeeded"
             ? "Operacja wykonana"
-            : "Operacja nadal się nie powiodła",
+            : "Znowu się nie udało",
         );
       } else {
         await cancelOperation(id);
@@ -52,7 +52,7 @@ export function OpenOperationsList({
   if (operations.length === 0) {
     return (
       <p className="text-muted-foreground text-sm">
-        Brak operacji oczekujących na ponowienie.
+        Nic nie czeka na ponowienie.
       </p>
     );
   }
@@ -80,7 +80,7 @@ export function OpenOperationsList({
             }}
             reasons={[
               operation.subject,
-              `próby: ${String(operation.attempts)}`,
+              `Liczba prób: ${String(operation.attempts)}`,
             ]}
             note={
               operation.status === "failed"

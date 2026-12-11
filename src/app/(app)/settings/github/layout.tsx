@@ -17,7 +17,7 @@ const boardItems = [
   { href: BASE, label: "Przegląd" },
   discrepanciesTab,
   { href: `${BASE}/teams`, label: "Zespoły" },
-  { href: `${BASE}/accounts`, label: "Konta bez przypisania" },
+  { href: `${BASE}/accounts`, label: "Konta spoza HRownika" },
   { href: `${BASE}/contributors`, label: "Kontrybutorzy" },
   { href: `${BASE}/repositories`, label: "Repozytoria" },
   { href: `${BASE}/project-repos`, label: "Repozytoria projektów" },

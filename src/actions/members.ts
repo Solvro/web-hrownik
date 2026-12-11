@@ -134,7 +134,7 @@ export async function previewCreateMember(
     ? {
         ...preview,
         notes: [
-          "Nie udało się sprawdzić konta GitHub — zaproszenie nie zostanie zaplanowane.",
+          "Nie udało się sprawdzić konta GitHub, więc nie wyślemy jeszcze zaproszenia.",
         ],
       }
     : preview;
@@ -205,7 +205,7 @@ async function prepareUpdateMember(
       emptyToNull(values.githubUsername) !== (current?.githubUsername ?? null)
     ) {
       throw new Error(
-        "Login GitHub zmienia się przez przycisk „Połącz GitHub”.",
+        "Loginu GitHub nie zmienisz ręcznie. Połącz konto GitHub na swoim profilu, a login uzupełni się sam.",
       );
     }
   }
@@ -223,7 +223,7 @@ async function prepareUpdateMember(
       (linked.handle ?? "").toLowerCase() !== (next ?? "").trim().toLowerCase()
     ) {
       throw new Error(
-        "To zmiana konta GitHub — użyj „Powiąż po loginie…” w ustawieniach GitHuba, aby zobaczyć zmiany dostępów.",
+        "To zmiana konta GitHub. Powiąż konto po loginie na stronie GitHub w ustawieniach HRownika, żeby zobaczyć zmiany dostępów.",
       );
     }
   }
