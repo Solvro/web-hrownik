@@ -1,10 +1,10 @@
 "use client";
 
-import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
+import { GitHubRepoLink } from "@/components/github-repo-link";
 import { AssignRepoToTeam } from "@/components/github/assign-repo-to-team";
 import { RepoStatusBadge } from "@/components/github/repo-status-badge";
 import type { RepoGithubStatus } from "@/components/github/repo-status-badge";
@@ -98,15 +98,7 @@ export function ProjectReposWithoutTeamList({
                 >
                   {repo.projectName}
                 </Link>
-                <a
-                  href={`https://github.com/${repo.githubRepoFullName}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-1 truncate hover:underline"
-                >
-                  {repo.githubRepoFullName}
-                  <ExternalLink className="size-3 shrink-0" />
-                </a>
+                <GitHubRepoLink fullName={repo.githubRepoFullName} />
                 <RepoStatusBadge status={repo.githubStatus} />
               </div>
               <AssignRepoToTeam

@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { GitHubRepoLink } from "@/components/github-repo-link";
 import { ListFilters } from "@/components/list-filters";
+import { ListPagination } from "@/components/list-pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -15,6 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useListPagination } from "@/hooks/use-list-pagination";
 import type { DescribeLabels } from "@/lib/access/describe";
 import {
   DISCREPANCY_KIND_LABELS,
@@ -25,6 +28,7 @@ import {
   discrepancyLabel,
   isDestructiveOperation,
   levelLabel,
+  operationButtonLabel,
   targetLabel,
 } from "@/lib/access/describe";
 import type { Discrepancy } from "@/lib/access/types";
@@ -43,6 +47,12 @@ function expectedText(discrepancy: Discrepancy) {
 }
 
 function actualText(discrepancy: Discrepancy) {
+  if (discrepancy.kind === "repo_permission_mismatch") {
+    const permission = discrepancy.details?.actual;
+    if (typeof permission === "string") {
+      return `dostęp (${levelLabel(permission)})`;
+    }
+  }
   if (discrepancy.actual === null) {
     return "brak";
   }
@@ -51,6 +61,25 @@ function actualText(discrepancy: Discrepancy) {
       ? ""
       : ` (${levelLabel(discrepancy.actual.level)})`;
   return `${MEMBERSHIP_STATE_LABELS[discrepancy.actual.state]}${level}`;
+}
+
+function reasonText(discrepancy: Discrepancy) {
+  const identityReason =
+    discrepancy.kind === "missing_identity"
+      ? describeMissingIdentity(discrepancy.details)
+      : null;
+  if (identityReason !== null) {
+    return identityReason;
+  }
+  const expectedReasons =
+    discrepancy.expected?.reasons.map(({ label }) => label).join(", ") ?? "";
+  if (expectedReasons !== "") {
+    return expectedReasons;
+  }
+  const operationReasons = discrepancy.operations[0]?.reasons.join(", ") ?? "";
+  return operationReasons === ""
+    ? "Żadna reguła nie przyznaje tego dostępu."
+    : operationReasons;
 }
 
 /**
@@ -99,7 +128,8 @@ export function DiscrepancyTable({
   }, [discrepancies, kind, query, labels]);
 
   const kinds = [...new Set(discrepancies.map((row) => row.kind))];
-  const selectable = filtered.filter((row) => row.operations.length > 0);
+  const { rows, pagination, setPage } = useListPagination(filtered);
+  const selectable = rows.filter((row) => row.operations.length > 0);
   const selectedRows = selectable.filter((row) => selected.has(row.key));
 
   function toggle(key: string, checked: boolean) {
@@ -117,12 +147,20 @@ export function DiscrepancyTable({
       {dialog}
       <ListFilters
         query={query}
-        onQueryChange={setQuery}
+        onQueryChange={(value) => {
+          setQuery(value);
+          setPage(1);
+          setSelected(new Set());
+        }}
         queryPlaceholder="Szukaj: osoba, konto, cel…"
         selects={[
           {
             value: kind,
-            onValueChange: setKind,
+            onValueChange: (value) => {
+              setKind(value);
+              setPage(1);
+              setSelected(new Set());
+            },
             placeholder: "Typ rozbieżności",
             options: [
               { value: "all", label: "Wszystkie typy" },
@@ -158,10 +196,14 @@ export function DiscrepancyTable({
             {canApply ? (
               <TableHead className="w-8">
                 <Checkbox
-                  aria-label="Zaznacz wszystkie"
+                  aria-label="Zaznacz wszystkie na tej stronie"
                   checked={
                     selectable.length > 0 &&
                     selectedRows.length === selectable.length
+                      ? true
+                      : selectedRows.length > 0
+                        ? "indeterminate"
+                        : false
                   }
                   onCheckedChange={(checked) => {
                     setSelected(
@@ -173,15 +215,16 @@ export function DiscrepancyTable({
                 />
               </TableHead>
             ) : null}
-            {showMember ? <TableHead>Osoba</TableHead> : null}
+            {showMember ? <TableHead>Osoba / zespół</TableHead> : null}
             <TableHead>Rozbieżność</TableHead>
-            <TableHead>Powinno być / jest</TableHead>
+            <TableHead>Powinno być</TableHead>
+            <TableHead>Jest</TableHead>
             <TableHead>Powód</TableHead>
             {canApply ? <TableHead>Akcje</TableHead> : null}
           </TableRow>
         </TableHeader>
         <TableBody>
-          {filtered.map((discrepancy) => (
+          {rows.map((discrepancy) => (
             <TableRow key={discrepancy.key}>
               {canApply ? (
                 <TableCell>
@@ -200,7 +243,10 @@ export function DiscrepancyTable({
                 <TableCell className="space-y-0.5">
                   {discrepancy.memberId === null ? (
                     <span className="text-muted-foreground">
-                      spoza HRownika
+                      {discrepancy.kind === "repo_permission_mismatch" &&
+                      typeof discrepancy.details?.teamLabel === "string"
+                        ? discrepancy.details.teamLabel
+                        : "spoza HRownika"}
                     </span>
                   ) : (
                     <Link
@@ -228,24 +274,26 @@ export function DiscrepancyTable({
                   {discrepancyLabel(discrepancy)}
                 </Badge>
                 {discrepancy.target === null ? null : (
-                  <p className="text-sm">
-                    {targetLabel(discrepancy.target, labels)}
-                  </p>
+                  <div className="text-sm">
+                    {discrepancy.target.kind === "github_repo" &&
+                    targetLabel(discrepancy.target, labels).includes("/") ? (
+                      <GitHubRepoLink
+                        fullName={targetLabel(discrepancy.target, labels)}
+                      />
+                    ) : (
+                      targetLabel(discrepancy.target, labels)
+                    )}
+                  </div>
                 )}
               </TableCell>
               <TableCell className="text-sm">
-                {expectedText(discrepancy)} / {actualText(discrepancy)}
+                {expectedText(discrepancy)}
+              </TableCell>
+              <TableCell className="text-sm">
+                {actualText(discrepancy)}
               </TableCell>
               <TableCell className="text-muted-foreground text-xs">
-                <p>
-                  {(discrepancy.kind === "missing_identity"
-                    ? describeMissingIdentity(discrepancy.details)
-                    : null) ??
-                    discrepancy.expected?.reasons
-                      .map(({ label }) => label)
-                      .join(", ") ??
-                    "Żadna reguła nie przyznaje tego dostępu."}
-                </p>
+                <p>{reasonText(discrepancy)}</p>
                 {discrepancy.candidates.length === 0 ? null : (
                   <p>
                     Może to być:{" "}
@@ -272,9 +320,10 @@ export function DiscrepancyTable({
                               : "outline"
                         }
                         disabled={pending}
+                        title={describeOperation(operation, labels)}
                         onClick={() => void apply([operation])}
                       >
-                        {describeOperation(operation, labels)}
+                        {operationButtonLabel(operation)}
                       </Button>
                     ))}
                   </div>
@@ -285,7 +334,7 @@ export function DiscrepancyTable({
           {filtered.length === 0 ? (
             <TableRow>
               <TableCell
-                colSpan={6}
+                colSpan={4 + Number(showMember) + (canApply ? 2 : 0)}
                 className="text-muted-foreground text-center"
               >
                 Brak rozbieżności.
@@ -294,6 +343,14 @@ export function DiscrepancyTable({
           ) : null}
         </TableBody>
       </Table>
+      <ListPagination
+        {...pagination}
+        noun="rozbieżność"
+        onPageChange={(page) => {
+          setPage(page);
+          setSelected(new Set());
+        }}
+      />
     </div>
   );
 }

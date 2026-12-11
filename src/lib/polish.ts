@@ -53,6 +53,14 @@ export const polishNouns = {
     paucal: "osoby",
     plural: "osób",
   },
+  rozbieżność: {
+    singular: "rozbieżność",
+    paucal: "rozbieżności",
+    plural: "rozbieżności",
+  },
+  konto: { singular: "konto", paucal: "konta", plural: "kont" },
+  reguła: { singular: "reguła", paucal: "reguły", plural: "reguł" },
+  wyjątek: { singular: "wyjątek", paucal: "wyjątki", plural: "wyjątków" },
   element: {
     singular: "element",
     paucal: "elementy",

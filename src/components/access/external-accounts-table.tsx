@@ -12,6 +12,7 @@ import {
   previewAccountLink,
 } from "@/actions/access";
 import { DeleteButton } from "@/components/delete-button";
+import { ListPagination } from "@/components/list-pagination";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useListPagination } from "@/hooks/use-list-pagination";
 import { suggestAccountMembers } from "@/lib/access/account-name-suggestions";
 import type { DescribeLabels } from "@/lib/access/describe";
 import type { AccessProviderKey } from "@/lib/access/types";
@@ -308,9 +310,10 @@ export function ExternalAccountsTable({
   /** Offers „Dodaj do wyjątków" per account. */
   exceptions?: { provider: AccessProviderKey; targets: AccessTargetRow[] };
 }) {
+  const { rows, pagination } = useListPagination(accounts);
   const { apply, dialog } = useApplyOperations(labels);
   return (
-    <>
+    <div className="space-y-3">
       {dialog}
       {provider === "discord" ? (
         <p className="text-muted-foreground mb-4 text-sm">
@@ -330,7 +333,7 @@ export function ExternalAccountsTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {accounts.map((account) => {
+          {rows.map((account) => {
             const removal = account.discrepancy?.operations[0];
             return (
               <TableRow key={account.id}>
@@ -466,6 +469,7 @@ export function ExternalAccountsTable({
           ) : null}
         </TableBody>
       </Table>
-    </>
+      <ListPagination {...pagination} noun="konto" />
+    </div>
   );
 }

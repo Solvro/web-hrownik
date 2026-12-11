@@ -190,6 +190,48 @@ export function describeOperation(
   }
 }
 
+/** Short action labels for tables; confirmations keep the full description. */
+export function operationButtonLabel(operation: PlannedOperation): string {
+  const noun = TARGET_NOUNS[operation.target.kind];
+  switch (operation.kind) {
+    case "invite": {
+      return operation.account === null &&
+        operation.target.kind === "discord_guild"
+        ? "Utwórz link zaproszenia"
+        : `Zaproś do ${noun.genitive}`;
+    }
+    case "cancel_invite": {
+      return "Anuluj zaproszenie";
+    }
+    case "add": {
+      return operation.target.kind === "discord_role"
+        ? "Nadaj rolę"
+        : `Dodaj do ${noun.genitive}`;
+    }
+    case "remove": {
+      return operation.target.kind === "discord_role"
+        ? "Odbierz rolę"
+        : `Usuń z ${noun.genitive}`;
+    }
+    case "remove_from_platform": {
+      return isRootTarget(operation.target)
+        ? `Usuń z ${noun.genitive}`
+        : `Usuń z platformy ${ACCESS_PROVIDER_LABELS[operation.target.provider]}`;
+    }
+    case "set_level": {
+      return `Zmień poziom na ${levelLabel(operation.level)}`;
+    }
+    case "set_target_permission": {
+      if (operation.level === null) {
+        return `Odbierz dostęp do ${noun.genitive}`;
+      }
+      return operation.previousLevel === null
+        ? `Daj dostęp: ${levelLabel(operation.level)}`
+        : `Zmień dostęp na ${levelLabel(operation.level)}`;
+    }
+  }
+}
+
 /** Taking access away; shown as a destructive line. */
 export function isDestructiveOperation(
   operation: Pick<PlannedOperation, "kind" | "level" | "previousLevel">,
