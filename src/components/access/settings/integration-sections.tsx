@@ -1,4 +1,4 @@
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 
 import { AccessEventLog } from "@/components/access/access-event-log";
 import { AccessExceptionsTable } from "@/components/access/access-exceptions-table";
@@ -8,6 +8,7 @@ import { ExternalAccountsTable } from "@/components/access/external-accounts-tab
 import { IntegrationHealthCard } from "@/components/access/integration-health-card";
 import { OpenOperationsList } from "@/components/access/open-operations-list";
 import { db } from "@/db";
+import { externalAccount } from "@/db/schema/access";
 import { member } from "@/db/schema/members";
 import type { AccessProviderKey } from "@/lib/access/types";
 import {
@@ -47,7 +48,11 @@ function NoAccess() {
 
 async function memberOptions() {
   return db
-    .select({ id: member.id, fullName: member.fullName })
+    .select({
+      id: member.id,
+      fullName: member.fullName,
+      discordHandleHint: member.discordHandleHint,
+    })
     .from(member)
     .orderBy(asc(member.fullName));
 }
@@ -104,17 +109,26 @@ export async function IntegrationAccountsSection({
   if (permissions === null || !can(permissions, "integrations", "read")) {
     return <NoAccess />;
   }
-  const [accounts, members, targets, exceptionTargets] = await Promise.all([
-    listExternalAccounts(provider, permissions),
-    memberOptions(),
-    loadTargetLabels(provider),
-    listAccessTargets(provider),
-  ]);
+  const [accounts, members, targets, exceptionTargets, providerAccounts] =
+    await Promise.all([
+      listExternalAccounts(provider, permissions),
+      memberOptions(),
+      loadTargetLabels(provider),
+      listAccessTargets(provider),
+      db
+        .select({ memberId: externalAccount.memberId })
+        .from(externalAccount)
+        .where(eq(externalAccount.provider, provider)),
+    ]);
+  const linkedMemberIds = providerAccounts.flatMap(({ memberId }) =>
+    memberId === null ? [] : [memberId],
+  );
   return (
     <ExternalAccountsTable
       provider={provider}
       accounts={accounts}
       members={members}
+      linkedMemberIds={linkedMemberIds}
       labels={{ targets }}
       canEdit={can(permissions, "integrations", "write")}
       exceptions={{ provider, targets: exceptionTargets }}
