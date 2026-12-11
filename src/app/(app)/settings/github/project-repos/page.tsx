@@ -1,6 +1,4 @@
 import { asc, inArray } from "drizzle-orm";
-import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
 import { Suspense } from "react";
 
 import {
@@ -28,13 +26,6 @@ export default async function ProjectReposPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-6">
-      <Link
-        href="/settings/github"
-        className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-sm transition-colors"
-      >
-        <ArrowLeft className="size-4" />
-        Wróć do przeglądu GitHub
-      </Link>
       <h1 className="text-2xl font-semibold">
         Repozytoria projektu bez zespołu
       </h1>

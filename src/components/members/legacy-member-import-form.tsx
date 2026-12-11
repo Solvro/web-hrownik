@@ -1,6 +1,6 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
+import { ArrowLeft, ArrowRight, Check, Upload } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
 import * as z from "zod";
@@ -75,6 +75,7 @@ export function LegacyMemberImportForm() {
             setSummary(null);
           }}
         >
+          <Upload aria-hidden="true" data-icon="inline-start" />
           Importuj kolejny plik
         </Button>
       </div>
@@ -183,6 +184,8 @@ function MemberImportUploadForm({
 
           <div>
             <Button type="submit" disabled={form.formState.isSubmitting}>
+              <ArrowRight aria-hidden="true" data-icon="inline-start" />
+
               {form.formState.isSubmitting ? "Wczytuję…" : "Dalej"}
             </Button>
           </div>
@@ -402,11 +405,14 @@ function MemberImportReviewTable({
 
         <div className="flex gap-2 pt-4">
           <Button type="submit" disabled={form.formState.isSubmitting}>
+            <Check aria-hidden="true" data-icon="inline-start" />
+
             {form.formState.isSubmitting
               ? "Importuję…"
               : `Zatwierdź import (${includedCount})`}
           </Button>
           <Button type="button" variant="outline" onClick={onBack}>
+            <ArrowLeft aria-hidden="true" data-icon="inline-start" />
             Wróć
           </Button>
         </div>

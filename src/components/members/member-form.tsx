@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check, Plus, Save, Trash2 } from "lucide-react";
+import { Check, Plus, Save, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { startTransition, useState } from "react";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
@@ -801,6 +801,7 @@ export function MemberForm({
               router.back();
             }}
           >
+            <X aria-hidden="true" data-icon="inline-start" />
             Anuluj
           </Button>
         </div>

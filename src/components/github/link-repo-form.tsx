@@ -1,6 +1,6 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Link2 } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
 
 import {
@@ -135,6 +135,8 @@ export function LinkRepoForm({
         )}
       />
       <Button type="submit" size="sm" className="h-8" disabled={pending}>
+        <Link2 aria-hidden="true" data-icon="inline-start" />
+
         {pending ? "Przypisywanie…" : "Przypisz"}
       </Button>
     </form>

@@ -1,5 +1,5 @@
 "use client";
-
+import { Link2 } from "lucide-react";
 import { useState } from "react";
 
 import { assignRepoToTeam, previewAssignRepoToTeam } from "@/actions/projects";
@@ -103,6 +103,7 @@ export function AssignRepoToTeam({
         disabled={pending || selectedTeamId === ""}
         onClick={() => void handleAssign()}
       >
+        <Link2 aria-hidden="true" data-icon="inline-start" />
         Przypisz
       </Button>
     </div>

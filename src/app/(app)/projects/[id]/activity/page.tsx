@@ -1,8 +1,8 @@
 import { asc, desc, eq } from "drizzle-orm";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ActivityTimeline } from "@/components/activity-timeline";
+import { PageNavigation } from "@/components/page-navigation";
 import { db } from "@/db";
 import { githubActivityEvent } from "@/db/schema/github";
 import { project } from "@/db/schema/projects";
@@ -64,14 +64,14 @@ export default async function ProjectActivityPage({
 
   return (
     <div className="max-w-3xl space-y-4">
+      <PageNavigation
+        items={[
+          { href: "/projects", label: "Projekty" },
+          { href: `/projects/${projectRow.slug}`, label: projectRow.name },
+          { href: `/projects/${projectRow.slug}/activity`, label: "Aktywność" },
+        ]}
+      />
       <div>
-        <Link
-          href={`/projects/${projectRow.slug}`}
-          transitionTypes={["nav-back"]}
-          className="text-muted-foreground text-sm break-words hover:underline"
-        >
-          ← {projectRow.name}
-        </Link>
         <h1 className="text-2xl font-semibold">Aktywność</h1>
       </div>
       <ActivityTimeline

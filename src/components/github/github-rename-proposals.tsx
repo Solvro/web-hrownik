@@ -1,5 +1,5 @@
 "use client";
-
+import { Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -55,6 +55,7 @@ export function GithubRenameProposals({
               variant="outline"
               onClick={() => void accept(proposal.accountId)}
             >
+              <Pencil aria-hidden="true" data-icon="inline-start" />
               Zaktualizuj profil
             </Button>
           </li>

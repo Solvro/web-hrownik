@@ -1,5 +1,5 @@
 "use client";
-
+import { Check, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -48,6 +48,7 @@ export function LinkRequestActions({ requestId }: { requestId: string }) {
     <div className="flex gap-2">
       {confirmAccess.dialog}
       <Button type="button" size="sm" onClick={() => void approve()}>
+        <Check aria-hidden="true" data-icon="inline-start" />
         Zatwierdź
       </Button>
       <Button
@@ -56,6 +57,7 @@ export function LinkRequestActions({ requestId }: { requestId: string }) {
         variant="outline"
         onClick={() => void reject()}
       >
+        <X aria-hidden="true" data-icon="inline-start" />
         Odrzuć
       </Button>
     </div>

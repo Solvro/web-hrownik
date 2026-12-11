@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, UserPlus } from "lucide-react";
+import { Plus, UserPlus, X } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import * as z from "zod";
@@ -180,6 +180,7 @@ export function AssignActivityMemberToTeam({
           setOpen(false);
         }}
       >
+        <X aria-hidden="true" data-icon="inline-start" />
         Anuluj
       </Button>
     </form>

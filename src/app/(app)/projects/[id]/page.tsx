@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { deleteProject, previewDeleteProject } from "@/actions/projects";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { DeleteButton } from "@/components/delete-button";
+import { PageNavigation } from "@/components/page-navigation";
 import { AssignActivityMemberToTeam } from "@/components/projects/assign-activity-member-to-team";
 import { ContributorLeaderboardCard } from "@/components/projects/contributor-leaderboard";
 import { ProjectActivityPanel } from "@/components/projects/project-activity-panel";
@@ -140,6 +141,12 @@ export default async function ProjectPage({
 
   return (
     <div className="max-w-5xl space-y-8">
+      <PageNavigation
+        items={[
+          { href: "/projects", label: "Projekty" },
+          { href: `/projects/${projectRow.slug}`, label: projectRow.name },
+        ]}
+      />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">

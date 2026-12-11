@@ -1,9 +1,12 @@
+import { ArrowLeft } from "lucide-react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 
 import { signOutAction } from "@/actions/auth";
 import { integrationSettingsHref } from "@/components/app-nav-items";
 import { AppSidebar } from "@/components/app-sidebar";
+import { AppNavigation } from "@/components/page-navigation";
 import { Button } from "@/components/ui/button";
 import {
   SidebarInset,
@@ -78,6 +81,7 @@ export default async function AppLayout({
 
           <form action={signOutAction} className="mt-6">
             <Button type="submit" variant="outline" className="w-full">
+              <ArrowLeft aria-hidden="true" data-icon="inline-start" />
               Wróć do logowania
             </Button>
           </form>
@@ -117,6 +121,9 @@ export default async function AppLayout({
           <SidebarTrigger />
         </header>
         <div className="flex min-w-0 flex-1 flex-col p-4 sm:p-6">
+          <Suspense fallback={null}>
+            <AppNavigation canViewIntegrationOverview={isBoardViewer} />
+          </Suspense>
           {children}
         </div>
       </SidebarInset>

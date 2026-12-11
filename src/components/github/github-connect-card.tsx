@@ -1,3 +1,5 @@
+import { Link2 } from "lucide-react";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,6 +39,8 @@ export function GithubConnectCard({
         )}
         <Button asChild variant="outline">
           <a href="/api/v1/github/oauth/start">
+            <Link2 aria-hidden="true" data-icon="inline-start" />
+
             {linkedHandle === null ? "Połącz GitHub" : "Zmień konto GitHub"}
           </a>
         </Button>

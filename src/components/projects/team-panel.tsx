@@ -1,5 +1,5 @@
 "use client";
-
+import { CircleStop, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
 
@@ -420,6 +420,7 @@ export function TeamPanel({
                       disabled={pending}
                       onClick={() => void handleRemove(memberRow.teamMemberId)}
                     >
+                      <CircleStop aria-hidden="true" data-icon="inline-start" />
                       Zakończ
                     </Button>
                   ) : null}
@@ -502,6 +503,7 @@ export function TeamPanel({
         <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
           <DialogTrigger asChild>
             <Button type="button" size="sm">
+              <Plus aria-hidden="true" data-icon="inline-start" />
               Dodaj do zespołu
             </Button>
           </DialogTrigger>
@@ -575,6 +577,7 @@ export function TeamPanel({
                 }
                 onClick={() => void handleAdd()}
               >
+                <Plus aria-hidden="true" data-icon="inline-start" />
                 Dodaj
               </Button>
             </DialogFooter>

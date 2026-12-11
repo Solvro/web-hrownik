@@ -1,8 +1,9 @@
 "use client";
-
+import { Check } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { OperationIcon } from "@/components/access/operation-icon";
 import { GitHubRepoLink } from "@/components/github-repo-link";
 import { ListFilters } from "@/components/list-filters";
 import { ListPagination } from "@/components/list-pagination";
@@ -186,6 +187,7 @@ export function DiscrepancyTable({
               );
             }}
           >
+            <Check aria-hidden="true" data-icon="inline-start" />
             Wykonaj sugerowane ({selectedRows.length})
           </Button>
         ) : null}
@@ -323,6 +325,7 @@ export function DiscrepancyTable({
                         title={describeOperation(operation, labels)}
                         onClick={() => void apply([operation])}
                       >
+                        <OperationIcon operation={operation} />
                         {operationButtonLabel(operation)}
                       </Button>
                     ))}

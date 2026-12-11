@@ -1,9 +1,11 @@
 import { and, eq, isNull } from "drizzle-orm";
+import { Pencil } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { deleteSection, previewDeleteSection } from "@/actions/sections";
 import { DeleteButton } from "@/components/delete-button";
+import { PageNavigation } from "@/components/page-navigation";
 import { SectionMembersBrowser } from "@/components/sections/section-members-browser";
 import { Button } from "@/components/ui/button";
 import { db } from "@/db";
@@ -85,6 +87,12 @@ export default async function SectionPage({
 
   return (
     <div className="max-w-5xl space-y-6">
+      <PageNavigation
+        items={[
+          { href: "/sections", label: "Sekcje" },
+          { href: `/sections/${id}`, label: sectionRow.name },
+        ]}
+      />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold break-words">
@@ -97,7 +105,10 @@ export default async function SectionPage({
         {canManage ? (
           <div className="flex flex-col gap-2 min-[360px]:flex-row">
             <Button asChild variant="outline">
-              <Link href={`/sections/${id}/edit`}>Edytuj</Link>
+              <Link href={`/sections/${id}/edit`}>
+                <Pencil aria-hidden="true" data-icon="inline-start" />
+                Edytuj
+              </Link>
             </Button>
             <DeleteButton
               action={deleteSection.bind(null, id)}

@@ -1,6 +1,6 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
+import { ArrowLeft, ArrowRight, Link2, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -103,6 +103,7 @@ export function GithubLinkByLoginDialog({
       {confirmAccess.dialog}
       <DialogTrigger asChild>
         <Button type="button" variant="outline">
+          <Link2 aria-hidden="true" data-icon="inline-start" />
           Powiąż po loginie…
         </Button>
       </DialogTrigger>
@@ -139,6 +140,7 @@ export function GithubLinkByLoginDialog({
             />
             <DialogFooter>
               <Button type="submit" disabled={form.formState.isSubmitting}>
+                <Search aria-hidden="true" data-icon="inline-start" />
                 Szukaj
               </Button>
             </DialogFooter>
@@ -185,6 +187,7 @@ export function GithubLinkByLoginDialog({
                   setLookup(null);
                 }}
               >
+                <ArrowLeft aria-hidden="true" data-icon="inline-start" />
                 Wstecz
               </Button>
               <Button
@@ -192,6 +195,7 @@ export function GithubLinkByLoginDialog({
                 disabled={memberId === "" || lookup.linkedMember !== null}
                 onClick={() => void link()}
               >
+                <ArrowRight aria-hidden="true" data-icon="inline-start" />
                 Dalej
               </Button>
             </DialogFooter>

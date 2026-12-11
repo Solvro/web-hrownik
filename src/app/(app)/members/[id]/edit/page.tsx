@@ -2,6 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 
 import { MemberForm } from "@/components/members/member-form";
+import { PageNavigation } from "@/components/page-navigation";
 import { db } from "@/db";
 import { boardTerm } from "@/db/schema/boards";
 import { member, memberHrNote } from "@/db/schema/members";
@@ -77,6 +78,13 @@ export default async function EditMemberPage({
 
   return (
     <div className="space-y-6">
+      <PageNavigation
+        items={[
+          { href: "/members", label: "Członkowie" },
+          { href: `/members/${id}`, label: profile.fullName },
+          { href: `/members/${id}/edit`, label: "Edycja" },
+        ]}
+      />
       <h1 className="text-2xl font-semibold break-words">
         Edytuj: {profile.fullName}
       </h1>

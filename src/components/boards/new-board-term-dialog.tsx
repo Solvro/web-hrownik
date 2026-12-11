@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus } from "lucide-react";
+import { Plus, Save, X } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
@@ -137,10 +137,12 @@ export function NewBoardTermDialog() {
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button" variant="outline">
+                <X aria-hidden="true" data-icon="inline-start" />
                 Anuluj
               </Button>
             </DialogClose>
             <Button type="submit" disabled={form.formState.isSubmitting}>
+              <Save aria-hidden="true" data-icon="inline-start" />
               Zapisz
             </Button>
           </DialogFooter>

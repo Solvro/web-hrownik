@@ -1,6 +1,6 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
+import { ArrowRight, EyeOff, Link2, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -72,6 +72,7 @@ function IgnoreDialog({ accountId }: { accountId: string }) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button type="button" size="sm" variant="outline">
+          <EyeOff aria-hidden="true" data-icon="inline-start" />
           Ignoruj
         </Button>
       </DialogTrigger>
@@ -113,9 +114,11 @@ function IgnoreDialog({ accountId }: { accountId: string }) {
                 setOpen(false);
               }}
             >
+              <X aria-hidden="true" data-icon="inline-start" />
               Anuluj
             </Button>
             <Button type="submit" disabled={form.formState.isSubmitting}>
+              <EyeOff aria-hidden="true" data-icon="inline-start" />
               Ignoruj
             </Button>
           </DialogFooter>
@@ -199,6 +202,7 @@ function LinkDialog({
       {confirmAccess.dialog}
       <DialogTrigger asChild>
         <Button type="button" size="sm">
+          <Link2 aria-hidden="true" data-icon="inline-start" />
           Powiąż z członkiem…
         </Button>
       </DialogTrigger>
@@ -275,6 +279,7 @@ function LinkDialog({
               setOpen(false);
             }}
           >
+            <X aria-hidden="true" data-icon="inline-start" />
             Anuluj
           </Button>
           <Button
@@ -282,6 +287,8 @@ function LinkDialog({
             disabled={memberId === "" || pending}
             onClick={() => void link()}
           >
+            <ArrowRight aria-hidden="true" data-icon="inline-start" />
+
             {pending ? "Sprawdzanie…" : "Dalej"}
           </Button>
         </DialogFooter>
@@ -431,6 +438,10 @@ export function ExternalAccountsTable({
                           defaults={{ externalAccountId: account.id }}
                           trigger={
                             <Button type="button" size="sm" variant="outline">
+                              <Plus
+                                aria-hidden="true"
+                                data-icon="inline-start"
+                              />
                               Dodaj do wyjątków
                             </Button>
                           }

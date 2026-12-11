@@ -1,5 +1,5 @@
 import { and, asc, desc, eq } from "drizzle-orm";
-import { ArrowLeft } from "lucide-react";
+import { Pencil } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
@@ -13,6 +13,7 @@ import { GithubLinkNotice } from "@/components/github/github-link-notice";
 import { MemberActivityCard } from "@/components/members/member-activity-card";
 import { MemberContactPills } from "@/components/members/member-contact-pills";
 import { RoleManager } from "@/components/members/role-manager";
+import { PageNavigation } from "@/components/page-navigation";
 import { MemberStatusBadge } from "@/components/status-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -172,12 +173,12 @@ export default async function MemberProfilePage({
 
   return (
     <div className="max-w-5xl space-y-8">
-      <Button asChild variant="ghost" size="sm">
-        <Link href="/members" transitionTypes={["nav-back"]}>
-          <ArrowLeft aria-hidden="true" />
-          Wróć do listy członków
-        </Link>
-      </Button>
+      <PageNavigation
+        items={[
+          { href: "/members", label: "Członkowie" },
+          { href: `/members/${id}`, label: profile.fullName },
+        ]}
+      />
       <GithubLinkNotice result={isOwnProfile ? githubResult : undefined} />
       {githubWarnings.length > 0 ? (
         <div className="border-warning/40 bg-warning/10 space-y-1 rounded-md border p-3 text-sm">
@@ -211,7 +212,10 @@ export default async function MemberProfilePage({
         <div className="flex flex-col gap-2 min-[360px]:flex-row sm:flex-row">
           {canEdit ? (
             <Button asChild variant="outline">
-              <Link href={`/members/${id}/edit`}>Edytuj</Link>
+              <Link href={`/members/${id}/edit`}>
+                <Pencil aria-hidden="true" data-icon="inline-start" />
+                Edytuj
+              </Link>
             </Button>
           ) : null}
           {canManageMembers ? (

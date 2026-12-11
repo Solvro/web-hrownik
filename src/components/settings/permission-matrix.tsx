@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -124,7 +124,12 @@ export function PermissionMatrix({
                         }}
                       >
                         <DialogTrigger asChild>
-                          <Button type="button" variant="outline" size="sm">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label={`Edytuj grupę ${group.name}`}
+                          >
                             <Pencil />
                           </Button>
                         </DialogTrigger>
@@ -141,7 +146,7 @@ export function PermissionMatrix({
                         size="sm"
                         ariaLabel={`Usuń grupę ${group.name}`}
                       >
-                        <Trash2 />
+                        <span className="sr-only">Usuń grupę uprawnień</span>
                       </DeleteButton>
                     </div>
                   </th>

@@ -1,5 +1,5 @@
 "use client";
-
+import { Plus, Unlink } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -182,6 +182,7 @@ export function TeamGithubChipControl({
                     setConfirmingCreate(true);
                   }}
                 >
+                  <Plus aria-hidden="true" data-icon="inline-start" />
                   Utwórz
                 </Button>
                 {chip.ruleId === null ? null : (
@@ -195,6 +196,7 @@ export function TeamGithubChipControl({
                       void guarded(unlink);
                     }}
                   >
+                    <Unlink aria-hidden="true" data-icon="inline-start" />
                     Odłącz
                   </Button>
                 )}
@@ -225,6 +227,7 @@ export function TeamGithubChipControl({
                 void guarded(createAndMap);
               }}
             >
+              <Plus aria-hidden="true" data-icon="inline-start" />
               Utwórz
             </Button>
           </DialogFooter>

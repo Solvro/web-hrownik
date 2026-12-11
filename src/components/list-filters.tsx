@@ -24,8 +24,8 @@ export interface ListFilterSelect {
 
 /**
  * Search box + filter pills in one wrapping row. Triggers size to their
- * current label so nothing gets cut off; extra controls (e.g. page size) can
- * be passed as children and wrap together with the filters.
+ * current label so nothing gets cut off. Order: search, sort, page size,
+ * domain filters, then any additional controls.
  */
 export function ListFilters({
   query,
@@ -34,6 +34,7 @@ export function ListFilters({
   selects,
   className,
   children,
+  pageSizeControl,
 }: {
   query: string;
   onQueryChange: (value: string) => void;
@@ -41,6 +42,7 @@ export function ListFilters({
   selects: ListFilterSelect[];
   className?: string;
   children?: ReactNode;
+  pageSizeControl?: ReactNode;
 }) {
   return (
     <div
@@ -62,29 +64,39 @@ export function ListFilters({
           className="pl-10 [&::-webkit-search-cancel-button]:hidden"
         />
       </div>
-      {selects.map((select) => (
-        <Select
-          key={select.placeholder}
-          value={select.value}
-          onValueChange={select.onValueChange}
-        >
-          <SelectTrigger
-            aria-label={select.placeholder}
-            className={cn("w-full sm:w-auto", select.className)}
-          >
-            {select.kind === "sort" ? <ArrowUpDown /> : <Filter />}
-            <SelectValue placeholder={select.placeholder} />
-          </SelectTrigger>
-          <SelectContent>
-            {select.options.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ))}
+      {selects
+        .filter((select) => select.kind === "sort")
+        .map((select) => (
+          <FilterSelect key={select.placeholder} select={select} />
+        ))}
+      {pageSizeControl}
+      {selects
+        .filter((select) => select.kind !== "sort")
+        .map((select) => (
+          <FilterSelect key={select.placeholder} select={select} />
+        ))}
       {children}
     </div>
+  );
+}
+
+function FilterSelect({ select }: { select: ListFilterSelect }) {
+  return (
+    <Select value={select.value} onValueChange={select.onValueChange}>
+      <SelectTrigger
+        aria-label={select.placeholder}
+        className={cn("w-full sm:w-auto", select.className)}
+      >
+        {select.kind === "sort" ? <ArrowUpDown /> : <Filter />}
+        <SelectValue placeholder={select.placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        {select.options.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
