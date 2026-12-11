@@ -1,22 +1,31 @@
 import { inArray } from "drizzle-orm";
-import { TriangleAlert } from "lucide-react";
+import { HardDrive } from "lucide-react";
 
 import {
   appNavItems,
   integrationSettingsHref,
 } from "@/components/app-nav-items";
-import { DashboardCards } from "@/components/dashboard/dashboard-cards";
+import type { DashboardCardItem } from "@/components/dashboard/dashboard-cards";
+import {
+  DashboardCards,
+  IntegrationStatus,
+} from "@/components/dashboard/dashboard-cards";
 import { OnboardingChecklist } from "@/components/members/onboarding-checklist";
+import { DiscordIcon, GithubIcon } from "@/components/social-icons";
 import { db } from "@/db";
 import { member } from "@/db/schema/members";
 import { project } from "@/db/schema/projects";
 import { section } from "@/db/schema/sections";
-import {
-  getVisibleDiscrepancyCounts,
-  listIntegrationProviders,
-} from "@/lib/access/views";
+import type { AccessProviderKey } from "@/lib/access/types";
+import { getDashboardAccessSummary } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
 import { can, filterNavItems, getMemberPermissions } from "@/lib/permissions";
+
+const PROVIDER_ICONS = {
+  discord: DiscordIcon,
+  github: GithubIcon,
+  google_drive: HardDrive,
+} satisfies Record<AccessProviderKey, DashboardCardItem["icon"]>;
 
 export default async function DashboardPage() {
   const currentMember = await getCurrentMember();
@@ -59,24 +68,28 @@ export default async function DashboardPage() {
     ["/sections", { value: sectionCount, description: "Wszystkie sekcje" }],
     ["/projects", { value: projectCount, description: "Wszystkie projekty" }],
   ]);
-  const integrations = listIntegrationProviders();
-  const discrepancyCounts = can(permissions, "integrations", "read")
-    ? await getVisibleDiscrepancyCounts(permissions)
-    : null;
-  const attention =
-    discrepancyCounts === null || integrations.length === 0
-      ? []
-      : [
-          {
-            href: integrationSettingsHref(integrations[0].key),
-            label: "Rozbieżności w dostępach",
-            icon: TriangleAlert,
-            summary: {
-              value: discrepancyCounts.total,
-              description: integrations.map(({ label }) => label).join(", "),
-            },
-          },
-        ];
+  const accessSummary = can(permissions, "integrations", "read")
+    ? await getDashboardAccessSummary(permissions)
+    : [];
+  const integrations = accessSummary.map(({ key, label, total, groups }) => {
+    const href = integrationSettingsHref(key);
+    return {
+      href: total === 0 ? href : `${href}/discrepancies`,
+      label,
+      icon: PROVIDER_ICONS[key],
+      summary: {
+        value: total,
+        description: (
+          <IntegrationStatus
+            groups={groups.slice(0, 3).map(({ label: text }) => text)}
+          />
+        ),
+      },
+    };
+  });
+  const integrationHrefs = new Set(
+    accessSummary.map(({ key }) => integrationSettingsHref(key)),
+  );
 
   return (
     <div className="space-y-6">
@@ -93,11 +106,13 @@ export default async function DashboardPage() {
         status={currentMember.status}
       />
       <DashboardCards
-        attention={attention}
-        cards={navItems.map((item) => ({
-          ...item,
-          summary: summaries.get(item.href),
-        }))}
+        integrations={integrations}
+        cards={navItems
+          .filter(({ href }) => !integrationHrefs.has(href))
+          .map((item) => ({
+            ...item,
+            summary: summaries.get(item.href),
+          }))}
       />
     </div>
   );

@@ -1,6 +1,6 @@
-import type { LucideIcon } from "lucide-react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, CircleCheck, TriangleAlert } from "lucide-react";
 import Link from "next/link";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 
 import {
   Card,
@@ -11,37 +11,28 @@ import {
 } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
-interface DashboardCardItem {
+export interface DashboardCardItem {
   href: string;
   label: string;
-  icon: LucideIcon;
-  summary?: { value: number | string; description: string };
+  /** A lucide icon or a platform icon from `social-icons`. */
+  icon: ComponentType<ComponentProps<"svg">>;
+  summary?: { value: number | string; description: ReactNode };
 }
 
 const numberFormat = new Intl.NumberFormat("pl-PL");
 
 export function DashboardCards({
   cards,
-  attention = [],
+  integrations = [],
 }: {
   cards: DashboardCardItem[];
-  attention?: DashboardCardItem[];
+  integrations?: DashboardCardItem[];
 }) {
   const overview = cards.filter(({ summary }) => summary !== undefined);
   const settings = cards.filter(({ summary }) => summary === undefined);
 
   return (
     <div className="@container/dashboard space-y-6">
-      {attention.length > 0 ? (
-        <nav
-          aria-label="Wymaga uwagi"
-          className="grid gap-4 @lg/dashboard:grid-cols-2 @5xl/dashboard:grid-cols-4"
-        >
-          {attention.map((item) => (
-            <DashboardCard key={item.href} {...item} />
-          ))}
-        </nav>
-      ) : null}
       <nav
         aria-label="Przegląd koła"
         className={cn(
@@ -69,7 +60,54 @@ export function DashboardCards({
           ))}
         </nav>
       ) : null}
+      {integrations.length > 0 ? (
+        <nav
+          aria-label="Integracje"
+          className={cn(
+            "grid gap-4",
+            integrations.length === 3
+              ? "@2xl/dashboard:grid-cols-3"
+              : "@lg/dashboard:grid-cols-2",
+          )}
+        >
+          {integrations.map((item) => (
+            <DashboardCard key={item.href} {...item} />
+          ))}
+        </nav>
+      ) : null}
     </div>
+  );
+}
+
+/** Status line of an integration card: green check, or the largest groups of discrepancies. */
+export function IntegrationStatus({ groups }: { groups: string[] }) {
+  if (groups.length === 0) {
+    return (
+      <span className="flex items-center gap-1.5">
+        <CircleCheck
+          aria-hidden="true"
+          className="text-success group-hover:text-primary-foreground group-focus-visible:text-primary-foreground size-4 shrink-0 transition-colors duration-320 ease-in-out"
+        />
+        Wszystko się zgadza
+      </span>
+    );
+  }
+  return (
+    <span className="flex flex-col gap-0.5">
+      {groups.map((label, index) => (
+        <span key={label} className="flex items-center gap-1.5">
+          {index === 0 ? (
+            <TriangleAlert
+              aria-hidden="true"
+              className="text-warning group-hover:text-primary-foreground group-focus-visible:text-primary-foreground size-4 shrink-0 transition-colors duration-320 ease-in-out"
+            />
+          ) : (
+            <span aria-hidden="true" className="size-4 shrink-0" />
+          )}
+          {label}
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -134,7 +172,7 @@ function DashboardCard({
           />
         </CardHeader>
         {summary === undefined ? null : (
-          <CardContent className="relative mt-auto space-y-2">
+          <CardContent className="relative space-y-2">
             <p
               className={cn(
                 "text-[2.5rem]/[1.1] font-semibold tracking-tight wrap-anywhere tabular-nums",
