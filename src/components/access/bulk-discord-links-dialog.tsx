@@ -1,6 +1,13 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  AlertTriangle,
+  Check,
+  CircleAlert,
+  Save,
+  SkipForward,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -12,6 +19,7 @@ import {
 } from "@/actions/access";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Combobox } from "@/components/ui/combobox";
 import {
   Dialog,
@@ -23,21 +31,62 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { suggestBulkAccountMembers } from "@/lib/access/account-name-suggestions";
+import type { BulkAccountMatch } from "@/lib/access/account-name-suggestions";
 import type { ExternalAccountRow } from "@/lib/access/views";
 import { bulkDiscordLinkFormSchema } from "@/lib/schemas/access";
 import type { BulkDiscordLinkFormValues } from "@/lib/schemas/access";
 import { showActionError } from "@/lib/show-action-error";
+import { cn } from "@/lib/utils";
 
 import { useAccessConfirmedSubmit } from "./use-access-confirmed-submit";
+
+const matchPresentation: Record<
+  BulkAccountMatch,
+  { label: string; description: string; className: string; icon: typeof Check }
+> = {
+  conflict: {
+    label: "Konflikt dopasowań",
+    description:
+      "Dane wskazują na kilka powiązań lub członek ma już konto. Wybierz ręcznie właściwą osobę.",
+    className: "bg-destructive/5 ring-destructive/30",
+    icon: CircleAlert,
+  },
+  none: {
+    label: "Brak dopasowania",
+    description:
+      "Nie znaleźliśmy podpowiedzi. Wybierz członka lub pomiń konto.",
+    className: "bg-destructive/5 ring-destructive/30",
+    icon: CircleAlert,
+  },
+  similar: {
+    label: "Podobne nazwisko",
+    description:
+      "Nazwisko ma inną pisownię. Sprawdź, do kogo należy konto, i wybierz członka.",
+    className: "bg-warning/10 ring-warning/30",
+    icon: AlertTriangle,
+  },
+  surname: {
+    label: "Tylko nazwisko",
+    description:
+      "Zgadza się samo nazwisko. Sprawdź imię i wybierz właściwą osobę.",
+    className: "bg-warning/10 ring-warning/30",
+    icon: AlertTriangle,
+  },
+  account: {
+    label: "Zgodny zapisany nick",
+    description:
+      "Zgadza się zapisany nick Discorda. Przed zapisem sprawdź nazwę konta.",
+    className: "bg-warning/10 ring-warning/30",
+    icon: AlertTriangle,
+  },
+  exact: {
+    label: "Zgodne imię i nazwisko",
+    description: "Jednoznaczne dopasowanie imienia i nazwiska.",
+    className: "",
+    icon: Check,
+  },
+};
 
 export function BulkDiscordLinksDialog({
   accounts,
@@ -126,113 +175,134 @@ export function BulkDiscordLinksDialog({
             Powiąż konta hurtowo…
           </Button>
         </DialogTrigger>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-4xl">
+          <DialogHeader className="shrink-0">
             <DialogTitle>Przejrzyj sugerowane powiązania Discorda</DialogTitle>
             <DialogDescription>
               Dopasowujemy zapisany nick Discorda oraz imię i nazwisko.
               Jednoznaczne dopasowania są wstępnie wybrane. Sprawdź każdy wybór,
               popraw go lub pomiń. Konflikty wymagają ręcznego wyboru. Pomijamy
-              boty, ignorowane konta i osoby z powiązanym kontem.
+              boty, ignorowane konta i osoby z powiązanym kontem. Najpierw
+              pokazujemy konta wymagające uwagi, a pełne dopasowania na końcu.
             </DialogDescription>
           </DialogHeader>
           <form
             noValidate
             onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
-            className="space-y-4"
+            className="flex min-h-0 flex-col gap-4"
           >
-            <p className="text-muted-foreground text-sm">
+            <p className="text-muted-foreground shrink-0 text-sm">
               Do zapisania: {selectedCount} z {rows.length}. Puste wiersze
               pozostaną bez zmian. Jednorazowo możesz zapisać do 500 powiązań.
             </p>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Konto na Discordzie</TableHead>
-                  <TableHead>Członek w HRowniku</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((row, index) => (
-                  <TableRow key={row.id}>
-                    <TableCell className="align-top whitespace-normal">
-                      <p className="font-medium">
-                        {row.displayName ?? row.handle ?? "Nieznane konto"}
-                      </p>
-                      {row.handle === null ? null : (
-                        <p className="text-muted-foreground text-xs">
-                          @{row.handle}
-                        </p>
-                      )}
-                      <Badge variant="secondary" className="mt-1">
-                        {row.memberId === ""
-                          ? "Sprawdź ręcznie"
-                          : "Jednoznaczne dopasowanie"}
-                      </Badge>
-                      {row.suggestions.length > 0 ? (
-                        <p className="text-muted-foreground mt-1 text-xs">
-                          Podpowiedzi:{" "}
-                          {row.suggestions
-                            .map(
-                              (suggestion) =>
-                                `${suggestion.fullName} (${suggestion.reason === "account" ? "zapisany nick" : suggestion.reason === "exact" ? "imię i nazwisko" : "podobne nazwisko"}${linkedMemberIds.includes(suggestion.id) ? ", konto już powiązane" : ""})`,
-                            )
-                            .join(", ")}
-                        </p>
-                      ) : (
-                        <p className="text-muted-foreground mt-1 text-xs">
-                          Brak dopasowania
-                        </p>
-                      )}
-                    </TableCell>
-                    <TableCell className="min-w-64 align-top">
-                      <Controller
-                        name={`links.${index}.memberId`}
-                        control={form.control}
-                        render={({ field, fieldState }) => (
-                          <Field data-invalid={fieldState.invalid}>
-                            <FieldLabel
-                              htmlFor={`bulk-discord-${row.id}`}
-                              className="sr-only"
-                            >
-                              Członek dla {row.displayName ?? row.handle}
-                            </FieldLabel>
-                            <Combobox
-                              id={`bulk-discord-${row.id}`}
-                              aria-invalid={fieldState.invalid}
-                              value={field.value}
-                              onValueChange={field.onChange}
-                              options={options}
-                              disabled={pending}
-                              placeholder="Pomiń lub wybierz członka"
-                              searchPlaceholder="Szukaj po imieniu lub nazwisku…"
-                            />
-                            {field.value === "" ? null : (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                disabled={pending}
-                                onClick={() => {
-                                  field.onChange("");
-                                }}
-                              >
-                                Pomiń konto
-                              </Button>
+            <div
+              role="region"
+              aria-label="Sugerowane powiązania kont Discorda"
+              className="min-h-0 [scrollbar-gutter:stable] overflow-y-auto overscroll-contain px-1 py-1"
+            >
+              <div className="space-y-3">
+                {rows.map((row, index) => {
+                  const presentation = matchPresentation[row.match];
+                  const Icon = presentation.icon;
+                  const severity =
+                    row.match === "conflict" || row.match === "none"
+                      ? "text-destructive"
+                      : row.match === "exact"
+                        ? "text-muted-foreground"
+                        : "text-warning";
+
+                  return (
+                    <Card
+                      key={row.id}
+                      size="sm"
+                      className={presentation.className}
+                    >
+                      <CardContent className="grid gap-4 sm:grid-cols-2">
+                        <div className="min-w-0 space-y-2">
+                          <div>
+                            <p className="font-medium">
+                              {row.displayName ??
+                                row.handle ??
+                                "Nieznane konto"}
+                            </p>
+                            {row.handle === null ? null : (
+                              <p className="text-muted-foreground text-xs">
+                                @{row.handle}
+                              </p>
                             )}
-                            {fieldState.invalid ? (
-                              <FieldError errors={[fieldState.error]} />
-                            ) : null}
-                          </Field>
-                        )}
-                      />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                          </div>
+                          <Badge
+                            variant="outline"
+                            className={cn("h-auto whitespace-normal", severity)}
+                          >
+                            <Icon aria-hidden="true" />
+                            {presentation.label}
+                          </Badge>
+                          <p className={cn("text-xs", severity)}>
+                            {presentation.description}
+                          </p>
+                          {row.suggestions.length > 0 ? (
+                            <p className="text-muted-foreground mt-1 text-xs">
+                              Podpowiedzi:{" "}
+                              {row.suggestions
+                                .map(
+                                  (suggestion) =>
+                                    `${suggestion.fullName} (${suggestion.reason === "account" ? "zapisany nick" : suggestion.reason === "exact" ? "imię i nazwisko" : suggestion.reason === "surname" ? "zgodne nazwisko" : "podobne nazwisko"}${linkedMemberIds.includes(suggestion.id) ? ", konto już powiązane" : ""})`,
+                                )
+                                .join(", ")}
+                            </p>
+                          ) : null}
+                        </div>
+                        <div className="min-w-0">
+                          <Controller
+                            name={`links.${index}.memberId`}
+                            control={form.control}
+                            render={({ field, fieldState }) => (
+                              <Field data-invalid={fieldState.invalid}>
+                                <FieldLabel htmlFor={`bulk-discord-${row.id}`}>
+                                  Członek w HRowniku
+                                </FieldLabel>
+                                <Combobox
+                                  id={`bulk-discord-${row.id}`}
+                                  aria-label={`Członek dla ${row.displayName ?? row.handle ?? "nieznanego konta"}`}
+                                  aria-invalid={fieldState.invalid}
+                                  value={field.value}
+                                  onValueChange={field.onChange}
+                                  options={options}
+                                  disabled={pending}
+                                  placeholder="Pomiń lub wybierz członka"
+                                  searchPlaceholder="Szukaj po imieniu lub nazwisku…"
+                                />
+                                {field.value === "" ? null : (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="w-fit"
+                                    disabled={pending}
+                                    onClick={() => {
+                                      field.onChange("");
+                                    }}
+                                  >
+                                    <SkipForward aria-hidden="true" />
+                                    Pomiń konto
+                                  </Button>
+                                )}
+                                {fieldState.invalid ? (
+                                  <FieldError errors={[fieldState.error]} />
+                                ) : null}
+                              </Field>
+                            )}
+                          />
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            </div>
             <FieldError errors={[form.formState.errors.links]} />
-            <DialogFooter>
+            <DialogFooter className="shrink-0">
               <Button
                 type="button"
                 variant="outline"
@@ -244,6 +314,7 @@ export function BulkDiscordLinksDialog({
                 Anuluj
               </Button>
               <Button type="submit" disabled={pending || selectedCount === 0}>
+                <Save aria-hidden="true" />
                 {pending ? "Sprawdzanie…" : `Zapisz wybrane (${selectedCount})`}
               </Button>
             </DialogFooter>

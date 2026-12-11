@@ -10,6 +10,18 @@ export interface AccountNameSuggestion extends MemberOption {
   reason: "exact" | "surname" | "similar";
 }
 
+export type BulkAccountMatch =
+  "conflict" | "none" | "similar" | "surname" | "account" | "exact";
+
+const bulkMatchOrder: Record<BulkAccountMatch, number> = {
+  conflict: 0,
+  none: 1,
+  similar: 2,
+  surname: 3,
+  account: 4,
+  exact: 5,
+};
+
 function normalizeHandle(value: string | null | undefined) {
   return value?.trim().replace(/^@/u, "").toLowerCase() ?? "";
 }
@@ -43,6 +55,13 @@ export function suggestBulkAccountMembers(
     return {
       ...account,
       suggestions,
+      match: names.some(
+        ({ id, reason }) => id === candidate && reason === "exact",
+      )
+        ? ("exact" as const)
+        : suggestions.length === 0
+          ? ("none" as const)
+          : suggestions[0].reason,
       memberId:
         confident.size === 1 && !linkedMemberIds.includes(candidate)
           ? candidate
@@ -55,10 +74,27 @@ export function suggestBulkAccountMembers(
       counts.set(memberId, (counts.get(memberId) ?? 0) + 1);
     }
   }
-  return rows.map((row) => ({
-    ...row,
-    memberId: counts.get(row.memberId) === 1 ? row.memberId : "",
-  }));
+  return rows
+    .map((row) => {
+      const memberId = counts.get(row.memberId) === 1 ? row.memberId : "";
+      return {
+        ...row,
+        memberId,
+        match:
+          memberId === "" && (row.match === "exact" || row.match === "account")
+            ? ("conflict" as const)
+            : row.match,
+      };
+    })
+    .toSorted(
+      (left, right) =>
+        bulkMatchOrder[left.match] - bulkMatchOrder[right.match] ||
+        (left.displayName ?? left.handle ?? "").localeCompare(
+          right.displayName ?? right.handle ?? "",
+          "pl",
+        ) ||
+        left.id.localeCompare(right.id),
+    );
 }
 
 function words(value: string): string[] {
