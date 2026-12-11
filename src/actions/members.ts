@@ -13,9 +13,11 @@ import {
   previewAccessChanges,
 } from "@/lib/access/operations";
 import { resolveGithubAccount } from "@/lib/access/providers/github-identity";
+import { recordGithubLoginCheck } from "@/lib/access/providers/github-missing-logins";
 import type { CommittedWithRedirect } from "@/lib/access/redirect";
 import { redirectUnlessResultsMatter } from "@/lib/access/redirect";
 import { getCurrentMember } from "@/lib/current-member";
+import { isGithubConfigured } from "@/lib/integrations/github";
 import { getUniversityInfoOptionsOrEmpty } from "@/lib/integrations/topwr";
 import type {
   ImportAccessApprovals,
@@ -116,6 +118,7 @@ async function prepareCreateMember(input: MemberFormValues) {
     values,
     mutate,
     githubUnavailable,
+    githubAccount,
     createdMemberIds: (created: { id: string }) => [created.id],
   };
 }
@@ -144,8 +147,14 @@ export async function createMember(
   input: MemberFormValues,
   approved: AccessApprovals = {},
 ) {
-  const { permissions, mutate, createdMemberIds } =
-    await prepareCreateMember(input);
+  const {
+    permissions,
+    values,
+    mutate,
+    createdMemberIds,
+    githubAccount,
+    githubUnavailable,
+  } = await prepareCreateMember(input);
   const { result: created, executions } = await commitWithAccessChanges(
     mutate,
     {
@@ -155,6 +164,17 @@ export async function createMember(
       origin: "member.create",
     },
   );
+
+  const githubLogin = emptyToNull(values.githubUsername);
+  // Without GitHub configured nothing was asked, so "no account" means nothing.
+  if (githubLogin !== null && !githubUnavailable && isGithubConfigured()) {
+    // Keeps the "login doesn't exist" mark fresh until the next full scan.
+    try {
+      await recordGithubLoginCheck(db, githubLogin, githubAccount !== null);
+    } catch (error) {
+      console.warn("Could not record the GitHub login check", error);
+    }
+  }
 
   await runOnboardingAutomations();
 
