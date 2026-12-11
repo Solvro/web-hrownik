@@ -46,7 +46,7 @@ export function toOperationIdentity(
 }
 
 const rejectionMessages = {
-  stale: "Stan zmienił się od wczytania strony — odśwież widok.",
+  stale: "Coś się zmieniło w międzyczasie. Odśwież stronę.",
   unauthorized: "Wymaga zarządu.",
   precondition: "Nie da się jej teraz wykonać (brak konta lub członkostwa).",
 };
@@ -110,7 +110,7 @@ export function useApplyOperations(labels: DescribeLabels) {
       ) {
         setResult(outcome);
       } else {
-        toast.success("Zmiany zostały wykonane");
+        toast.success("Zmiany wprowadzone");
       }
       router.refresh();
       return true;
@@ -137,8 +137,8 @@ export function useApplyOperations(labels: DescribeLabels) {
             <DialogTitle>Potwierdź zmiany na platformach</DialogTitle>
             <DialogDescription>
               {toConfirm.some((operation) => isDestructiveOperation(operation))
-                ? "Część zmian odbiera dostęp. Sprawdź, co zostanie wykonane."
-                : "Sprawdź, co zostanie wykonane."}
+                ? "Część zmian odbiera dostęp. Sprawdź, co się zmieni."
+                : "Sprawdź, co się zmieni."}
             </DialogDescription>
           </DialogHeader>
           <ul className="space-y-1">

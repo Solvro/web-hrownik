@@ -419,7 +419,7 @@ export async function loadSubjectOptions(): Promise<AccessSubjectOptions> {
     roles,
     teams: teams.map((row) => ({
       id: row.id,
-      name: `${row.projectName} · ${row.name}`,
+      name: `${row.projectName}, ${row.name}`,
     })),
     projects,
   };
@@ -724,7 +724,7 @@ export async function listAccessEvents(
         subject:
           [row.subjectSnapshot.memberName, handle]
             .filter((part) => part !== null)
-            .join(" · ") || "—",
+            .join(", ") || "—",
         result: row.result,
         detail: row.detail,
         triggeredBy:
@@ -787,7 +787,7 @@ export async function listOpenOperations(
       subject:
         [row.payload.memberName, handle === null ? null : `@${handle}`]
           .filter((part) => part !== null)
-          .join(" · ") || "—",
+          .join(", ") || "—",
       status: row.status === "failed" ? "failed" : "pending",
       attempts: row.attempts,
       lastError: row.lastError,

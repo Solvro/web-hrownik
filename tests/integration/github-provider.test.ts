@@ -273,7 +273,7 @@ describe("provider scan and identity on GitHub", () => {
         where: eq(accessEvent.action, "login_rename"),
       });
       expect(events).toHaveLength(1);
-      expect(events[0].detail).toContain("old-login → new-login");
+      expect(events[0].detail).toContain("z old-login na new-login");
       expect(await listGithubLoginRenames()).toEqual([
         expect.objectContaining({
           accountId: before.id,

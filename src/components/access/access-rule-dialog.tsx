@@ -164,7 +164,8 @@ export function AccessRuleDialog({
             {rule === undefined ? "Nowa reguła" : "Edytuj regułę"}
           </DialogTitle>
           <DialogDescription>
-            Kto (status, sekcja, rola, zespół, projekt) ma mieć jaki dostęp.
+            Określ, kto dostaje jaki dostęp: według statusu, sekcji, roli,
+            zespołu albo projektu.
           </DialogDescription>
         </DialogHeader>
         <form

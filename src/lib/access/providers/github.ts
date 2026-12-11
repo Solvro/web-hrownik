@@ -622,7 +622,7 @@ async function persistGithubScan(
             displayName: account.displayName,
           },
         },
-        detail: `Zmiana loginu GitHub: ${rename.from} → ${rename.to}.`,
+        detail: `Zmiana loginu GitHub z ${rename.from} na ${rename.to}.`,
       });
     }
     if (result.extra.teamRepos !== undefined) {

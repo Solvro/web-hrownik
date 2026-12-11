@@ -115,7 +115,7 @@ export function accountName(account: AccountSnapshot | null): string {
 
 function where(target: TargetRef, labels: DescribeLabels) {
   const noun = TARGET_NOUNS[target.kind];
-  return `${noun.genitive} „${targetLabel(target, labels)}"`;
+  return `${noun.genitive} „${targetLabel(target, labels)}”`;
 }
 
 /** One sentence per operation, e.g. „Nadaj rolę „Backend"". */
@@ -134,7 +134,7 @@ export function describeOperation(
     case "invite": {
       if (operation.account === null) {
         return target.kind === "discord_guild"
-          ? `Utwórz jednorazowy link zaproszenia na serwer Discord „${name}"`
+          ? `Utwórz jednorazowy link zaproszenia na serwer Discord „${name}”`
           : `Wyślij zaproszenie do ${where(target, labels)}`;
       }
       return `Zaproś do ${where(target, labels)}`;
@@ -144,22 +144,22 @@ export function describeOperation(
     }
     case "add": {
       if (target.kind === "discord_role") {
-        return `Nadaj rolę „${name}"`;
+        return `Nadaj rolę „${name}”`;
       }
       const level =
         operation.level === null
           ? ""
-          : ` (poziom: ${levelLabel(operation.level)})`;
+          : `, poziom: ${levelLabel(operation.level)}`;
       return `Dodaj do ${where(target, labels)}${level}`;
     }
     case "remove": {
       if (target.kind === "discord_role") {
-        return `Odbierz rolę „${name}"`;
+        return `Odbierz rolę „${name}”`;
       }
       return `Usuń z ${where(target, labels)}`;
     }
     case "set_level": {
-      return `Zmień poziom ${TARGET_NOUNS[target.kind].locative} „${name}": ${levelLabel(operation.previousLevel)} → ${levelLabel(operation.level)}`;
+      return `Zmień poziom ${TARGET_NOUNS[target.kind].locative} „${name}”: teraz ${levelLabel(operation.previousLevel)}, po zmianie ${levelLabel(operation.level)}`;
     }
     case "remove_from_platform": {
       return isRootTarget(target)
@@ -171,7 +171,7 @@ export function describeOperation(
         operation.grantee === null
           ? ""
           : ` dla ${where(operation.grantee, labels)}`;
-      return `Ustaw dostęp do ${where(target, labels)}${grantee}: ${levelLabel(operation.previousLevel)} → ${levelLabel(operation.level)}`;
+      return `Ustaw dostęp do ${where(target, labels)}${grantee}: teraz ${levelLabel(operation.previousLevel)}, po zmianie ${levelLabel(operation.level)}`;
     }
   }
 }
@@ -225,7 +225,7 @@ export function describePrecondition(
 }
 
 export const BLOCKED_UNAUTHORIZED_MESSAGE =
-  "Wymaga zarządu — zmiana zostanie zapisana jako rozbieżność do przejrzenia.";
+  "Tę zmianę może zatwierdzić tylko zarząd. Zapiszemy ją jako rozbieżność do przejrzenia.";
 
 export const OPERATION_STATUS_LABELS: Record<OperationStatus, string> = {
   pending: "W kolejce",
@@ -371,7 +371,7 @@ export function describeDelegation(
   projectName: string | null,
 ): string {
   if (status.delegated) {
-    return `Delegowane: liderzy projektu ${projectName ?? "—"}`;
+    return `Delegowane liderom projektu${projectName === null ? "" : ` ${projectName}`}`;
   }
   switch (status.reason) {
     case "platform": {

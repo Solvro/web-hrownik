@@ -77,7 +77,7 @@ export function MemberAccessCard({
                     : `@${provider.account.handle}`}
                   {provider.account.linkSource === null
                     ? ""
-                    : ` · ${linkSourceLabels[provider.account.linkSource]}`}
+                    : ` (${linkSourceLabels[provider.account.linkSource]})`}
                 </Badge>
               )}
             </div>

@@ -37,7 +37,7 @@ export function TargetCombobox({
       }}
       placeholder="Wybierz cel"
       searchPlaceholder="Szukaj celu…"
-      emptyText="Brak celów — uruchom skan, żeby pobrać listę."
+      emptyText="Lista jest pusta. Uruchom skan, żeby ją pobrać."
     />
   );
 }

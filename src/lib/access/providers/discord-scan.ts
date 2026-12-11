@@ -30,7 +30,7 @@ import type {
 const AVATAR_SIZE = 64;
 
 export const MEMBERS_INTENT_MESSAGE =
-  "Bot nie może odczytać listy członków serwera. Włącz „Server Members Intent” w Discord Developer Portal (Bot → Privileged Gateway Intents).";
+  "Bot nie może odczytać listy członków serwera. W Discord Developer Portal otwórz zakładkę Bot i włącz Server Members Intent.";
 
 export function guildTarget(guildId: string): TargetRef {
   return { provider: "discord", kind: "discord_guild", id: guildId };

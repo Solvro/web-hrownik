@@ -52,22 +52,22 @@ describe("describeOperation", () => {
     [
       "invite link without an account",
       operation({ kind: "invite", account: null }),
-      'Utwórz jednorazowy link zaproszenia na serwer Discord „KN Solvro"',
+      "Utwórz jednorazowy link zaproszenia na serwer Discord „KN Solvro”",
     ],
     [
       "org invite",
       operation({ kind: "invite", provider: "github", target: ORG }),
-      'Zaproś do organizacji GitHub „Solvro"',
+      "Zaproś do organizacji GitHub „Solvro”",
     ],
     [
       "role grant",
       operation({ kind: "add", target: discordRole("backend") }),
-      'Nadaj rolę „Backend"',
+      "Nadaj rolę „Backend”",
     ],
     [
       "role removal",
       operation({ kind: "remove", target: discordRole("backend") }),
-      'Odbierz rolę „Backend"',
+      "Odbierz rolę „Backend”",
     ],
     [
       "team with a level",
@@ -77,7 +77,7 @@ describe("describeOperation", () => {
         target: githubTeam("topwr"),
         level: "maintainer",
       }),
-      'Dodaj do zespołu „ToPWR Frontend" (poziom: opiekun (maintainer))',
+      "Dodaj do zespołu „ToPWR Frontend”, poziom: opiekun (maintainer)",
     ],
     [
       "level change",
@@ -88,17 +88,17 @@ describe("describeOperation", () => {
         previousLevel: "member",
         level: "maintainer",
       }),
-      'Zmień poziom w zespole „ToPWR Frontend": członek → opiekun (maintainer)',
+      "Zmień poziom w zespole „ToPWR Frontend”: teraz członek, po zmianie opiekun (maintainer)",
     ],
     [
       "server removal",
       operation({ kind: "remove_from_platform" }),
-      'Usuń z serwera Discord „KN Solvro"',
+      "Usuń z serwera Discord „KN Solvro”",
     ],
     [
       "unknown target falls back to its id",
       operation({ kind: "add", target: discordRole("x1") }),
-      'Nadaj rolę „x1"',
+      "Nadaj rolę „x1”",
     ],
   ])("%s", (_, input, expected) => {
     expect(describeOperation(input, labels)).toBe(expected);

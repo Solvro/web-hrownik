@@ -300,8 +300,7 @@ export function MemberForm({
               />
               {fullAccess ? null : (
                 <FieldDescription>
-                  Konto GitHub łączysz przyciskiem „Połącz GitHub” na swoim
-                  profilu.
+                  Konto GitHub połączysz na swoim profilu.
                 </FieldDescription>
               )}
               {fieldState.invalid ? (
@@ -326,7 +325,7 @@ export function MemberForm({
                 aria-invalid={fieldState.invalid}
               />
               <FieldDescription>
-                Wskazówka do znalezienia konta na serwerze. Konto łączy zarząd.
+                Pomaga znaleźć konto na serwerze. Samo konto łączy zarząd.
               </FieldDescription>
               {fieldState.invalid ? (
                 <FieldError errors={[fieldState.error]} />

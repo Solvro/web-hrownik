@@ -22,8 +22,8 @@ export function GithubConnectCard({
       <CardContent className="space-y-3 text-sm">
         {linkedHandle === null ? (
           <p className="text-muted-foreground">
-            Połącz swoje konto GitHub, żeby dostać dostęp do organizacji i żeby
-            Twoja aktywność była przypisana do Ciebie.
+            Połącz konto GitHub, żeby dołączyć do organizacji i mieć przypisaną
+            swoją aktywność.
           </p>
         ) : (
           <p>
@@ -32,8 +32,7 @@ export function GithubConnectCard({
         )}
         {pendingHandle === null ? null : (
           <p className="text-muted-foreground">
-            Oczekuje na zatwierdzenie przez zarząd: zmiana konta na @
-            {pendingHandle}.
+            Zarząd musi jeszcze zatwierdzić zmianę konta na @{pendingHandle}.
           </p>
         )}
         <Button asChild variant="outline">

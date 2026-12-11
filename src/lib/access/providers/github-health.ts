@@ -110,7 +110,7 @@ export function buildGithubHealth(health: InstallationHealth): ProviderHealth {
   );
   if (missingEvents.length > 0) {
     warnings.push(
-      `Aplikacja nie nasłuchuje zdarzeń: ${missingEvents.join(", ")}. Stan GitHuba odświeża się wtedy tylko podczas skanu.`,
+      `Aplikacja nie dostaje powiadomień o zdarzeniach: ${missingEvents.join(", ")}. Stan GitHuba odświeża się wtedy tylko podczas skanu.`,
     );
   }
 

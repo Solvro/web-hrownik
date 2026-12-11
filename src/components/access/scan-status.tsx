@@ -33,7 +33,7 @@ export function ScanStatus({
     setPending(true);
     try {
       await runScanNow(provider);
-      toast.success("Stan dostępów został odświeżony");
+      toast.success("Stan dostępów odświeżony");
       router.refresh();
     } catch (error) {
       showActionError(error);
@@ -55,7 +55,7 @@ export function ScanStatus({
             Stan z <RelativeTime date={lastScanAt} />
           </>
         )}
-        {stale && lastScanAt !== null ? " — może być nieaktualny" : null}
+        {stale && lastScanAt !== null ? ", może być nieaktualny" : null}
       </span>
       {canScan ? (
         <Button

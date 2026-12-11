@@ -113,8 +113,8 @@ export function AccessExceptionDialog({
         <DialogHeader>
           <DialogTitle>Nowy wyjątek</DialogTitle>
           <DialogDescription>
-            Wyjątek nigdy nie nadaje roli — tylko chroni dostęp albo wstrzymuje
-            jego nadanie.
+            Wyjątek niczego nie nadaje. Może tylko zachować dostęp albo
+            wstrzymać jego nadanie.
           </DialogDescription>
         </DialogHeader>
         <form

@@ -248,7 +248,7 @@ export function DiscrepancyTable({
                 </p>
                 {discrepancy.candidates.length === 0 ? null : (
                   <p>
-                    Może to:{" "}
+                    Może to być:{" "}
                     {discrepancy.candidates
                       .map(({ fullName }) => fullName)
                       .join(", ")}

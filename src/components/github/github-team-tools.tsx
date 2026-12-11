@@ -75,8 +75,7 @@ export function CreateTeamDialog({
         <DialogHeader>
           <DialogTitle>Utwórz zespół GitHub</DialogTitle>
           <DialogDescription>
-            Zespół powstanie w organizacji jako zamknięty. Możesz wskazać zespół
-            nadrzędny.
+            Zespół będzie zamknięty. Możesz wybrać zespół nadrzędny.
           </DialogDescription>
         </DialogHeader>
         <form

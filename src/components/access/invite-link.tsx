@@ -50,8 +50,7 @@ export function InviteLink({ url }: { url: string }) {
         </Button>
       </div>
       <p className="text-muted-foreground text-xs">
-        Link jest jednorazowy i nie zostanie pokazany ponownie. Przekaż go tej
-        osobie.
+        Link działa tylko raz i nie pokażemy go ponownie. Wyślij go tej osobie.
       </p>
     </div>
   );

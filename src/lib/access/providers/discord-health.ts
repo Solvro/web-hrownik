@@ -259,7 +259,7 @@ export async function getDiscordHealth(): Promise<ProviderHealth> {
       "Bot na serwerze",
       connected !== null,
       connected === null
-        ? "Nie znaleziono bota na serwerze. Dodaj go i sprawdź DISCORD_GUILD_ID."
+        ? "Bota nie ma na serwerze. Dodaj go i sprawdź DISCORD_GUILD_ID."
         : undefined,
     ),
     check(
@@ -268,12 +268,12 @@ export async function getDiscordHealth(): Promise<ProviderHealth> {
       intent,
       intent
         ? undefined
-        : "Włącz „Server Members Intent” w Discord Developer Portal (Bot → Privileged Gateway Intents).",
+        : "W Discord Developer Portal otwórz zakładkę Bot i włącz Server Members Intent.",
     ),
   ];
   const scanBlockers = [
     connected === null ? "bota nie ma na serwerze" : null,
-    intent ? null : "wyłączony „Server Members Intent”",
+    intent ? null : "wyłączony Server Members Intent",
   ].filter((reason) => reason !== null);
   checks.push(
     check(
@@ -282,7 +282,7 @@ export async function getDiscordHealth(): Promise<ProviderHealth> {
       scanBlockers.length === 0,
       scanBlockers.length === 0
         ? undefined
-        : `Skan nie jest możliwy: ${scanBlockers.join(", ")}.`,
+        : `Skan nie jest teraz możliwy: ${scanBlockers.join(", ")}.`,
     ),
   );
 

@@ -52,7 +52,7 @@ export function OpenOperationsList({
   if (operations.length === 0) {
     return (
       <p className="text-muted-foreground text-sm">
-        Brak operacji oczekujących na ponowienie.
+        Nic nie czeka na ponowienie.
       </p>
     );
   }

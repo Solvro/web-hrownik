@@ -272,7 +272,7 @@ export async function acceptLoginRename(
     .limit(1);
   if (clash.length > 0) {
     throw new Error(
-      "Ten login jest już zapisany u innego członka. Najpierw rozstrzygnij kolizję.",
+      "Ten login jest już zapisany u innego członka. Najpierw rozwiąż ten konflikt.",
     );
   }
   const current = await executor.query.member.findFirst({
@@ -296,7 +296,10 @@ export async function acceptLoginRename(
         displayName: account.displayName,
       },
     },
-    detail: `Login w profilu: ${current?.githubUsername ?? "brak"} → ${login}.`,
+    detail:
+      current?.githubUsername == null
+        ? `Login GitHub w profilu ustawiony na ${login}.`
+        : `Zmiana loginu GitHub w profilu z ${current.githubUsername} na ${login}.`,
     triggeredByMemberId: actorMemberId,
   });
   return { memberId: account.memberId, login };

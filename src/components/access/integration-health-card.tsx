@@ -93,8 +93,7 @@ export async function IntegrationHealthCard({
                   {check.label}
                   {check.detail === undefined ? null : (
                     <span className="text-muted-foreground">
-                      {" "}
-                      — {check.detail}
+                      : {check.detail}
                     </span>
                   )}
                 </span>

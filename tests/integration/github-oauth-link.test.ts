@@ -452,7 +452,7 @@ describe("editing the GitHub login", () => {
     actor.memberId = selfId;
     await expect(
       updateMember(selfId, { githubUsername: "someone-else" }),
-    ).rejects.toThrow("Połącz GitHub");
+    ).rejects.toThrow("gdy połączysz konto GitHub");
     await updateMember(selfId, { githubUsername: "original" });
     const row = await db.query.member.findFirst({
       where: eq(member.id, selfId),
@@ -486,7 +486,7 @@ describe("editing the GitHub login", () => {
     });
     await expect(
       updateMember(selfId, { githubUsername: "other" }, {}),
-    ).rejects.toThrow("Powiąż po loginie");
+    ).rejects.toThrow("Powiąż konto po loginie");
     await updateMember(selfId, { githubUsername: "ORIGINAL" }, {});
     const row = await db.query.member.findFirst({
       where: eq(member.id, selfId),

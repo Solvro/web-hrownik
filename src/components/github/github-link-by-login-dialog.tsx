@@ -163,8 +163,8 @@ export function GithubLinkByLoginDialog({
             </div>
             {lookup.linkedMember === null ? null : (
               <p className="text-destructive text-sm">
-                To konto jest już powiązane z: {lookup.linkedMember.fullName}.
-                Najpierw trzeba je odłączyć.
+                To konto jest już powiązane z {lookup.linkedMember.fullName}.
+                Najpierw je odłącz.
               </p>
             )}
             <Combobox

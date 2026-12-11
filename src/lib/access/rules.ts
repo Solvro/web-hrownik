@@ -22,7 +22,7 @@ function describeRule(rule: AccessRuleValues): string {
     rule.accessLevel === null || rule.accessLevel === undefined
       ? ""
       : ` (${rule.accessLevel})`;
-  return `${subject} → ${rule.targetLabel ?? rule.targetId}${level}`;
+  return `${subject}: ${rule.targetLabel ?? rule.targetId}${level}`;
 }
 
 /** Rules may reference targets not scanned yet; delegation settings need a catalogue row. */
