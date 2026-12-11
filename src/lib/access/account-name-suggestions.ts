@@ -3,10 +3,62 @@ import { foldCaseAndDiacritics } from "@/lib/text-matching";
 interface MemberOption {
   id: string;
   fullName: string;
+  discordHandleHint?: string | null;
 }
 
 export interface AccountNameSuggestion extends MemberOption {
   reason: "exact" | "surname" | "similar";
+}
+
+function normalizeHandle(value: string | null | undefined) {
+  return value?.trim().replace(/^@/u, "").toLowerCase() ?? "";
+}
+
+/** Preselect only full names or saved handles unique in both directions. */
+export function suggestBulkAccountMembers(
+  accounts: readonly {
+    id: string;
+    displayName: string | null;
+    handle?: string | null;
+  }[],
+  members: readonly MemberOption[],
+  linkedMemberIds: readonly string[] = [],
+) {
+  const rows = accounts.map((account) => {
+    const names = suggestAccountMembers(account.displayName, members);
+    const handle = normalizeHandle(account.handle);
+    const handles = members.filter(
+      (member) =>
+        handle !== "" && normalizeHandle(member.discordHandleHint) === handle,
+    );
+    const confident = new Set([
+      ...names.filter(({ reason }) => reason === "exact").map(({ id }) => id),
+      ...handles.map(({ id }) => id),
+    ]);
+    const [candidate] = confident;
+    const suggestions = [
+      ...handles.map((member) => ({ ...member, reason: "account" as const })),
+      ...names.filter(({ id }) => !handles.some((member) => member.id === id)),
+    ];
+    return {
+      ...account,
+      suggestions,
+      memberId:
+        confident.size === 1 && !linkedMemberIds.includes(candidate)
+          ? candidate
+          : "",
+    };
+  });
+  const counts = new Map<string, number>();
+  for (const { memberId } of rows) {
+    if (memberId !== "") {
+      counts.set(memberId, (counts.get(memberId) ?? 0) + 1);
+    }
+  }
+  return rows.map((row) => ({
+    ...row,
+    memberId: counts.get(row.memberId) === 1 ? row.memberId : "",
+  }));
 }
 
 function words(value: string): string[] {
@@ -54,7 +106,11 @@ export function suggestAccountMembers(
     const memberWords = words(member.fullName);
     const fullName = memberWords.join(" ");
     const surname = memberWords.at(-1);
-    if (name === fullName) {
+    if (
+      name === fullName ||
+      (memberWords.length >= 2 &&
+        memberWords.every((word) => nameWords.includes(word)))
+    ) {
       results.push({ ...member, reason: "exact", rank: 0 });
     } else if (surname !== undefined && nameWords.includes(surname)) {
       results.push({ ...member, reason: "surname", rank: 1 });

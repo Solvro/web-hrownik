@@ -202,3 +202,50 @@ export const accountLinkInputSchema = z.union([
 ]);
 
 export type AccountLinkInput = z.infer<typeof accountLinkInputSchema>;
+
+export const bulkDiscordLinkFormSchema = z
+  .object({
+    links: z.array(
+      z.object({
+        accountId: accessIdSchema,
+        memberId: z.union([accessIdSchema, z.literal("")]),
+      }),
+    ),
+  })
+  .superRefine(({ links }, context) => {
+    const seen = new Set<string>();
+    for (const [index, link] of links.entries()) {
+      if (link.memberId === "") {
+        continue;
+      }
+      if (seen.has(link.memberId)) {
+        context.addIssue({
+          code: "custom",
+          path: ["links", index, "memberId"],
+          message:
+            "Ta osoba została wybrana przy więcej niż jednym koncie. Wybierz inne konto lub pomiń ten wiersz.",
+        });
+      }
+      seen.add(link.memberId);
+    }
+  });
+
+export type BulkDiscordLinkFormValues = z.infer<
+  typeof bulkDiscordLinkFormSchema
+>;
+
+export const bulkDiscordLinksSchema = bulkDiscordLinkFormSchema
+  .refine(
+    ({ links }) =>
+      links.filter(({ memberId }) => memberId !== "").length <= 500,
+    "Wybierz najwyżej 500 powiązań jednocześnie",
+  )
+  .refine(
+    ({ links }) => links.some(({ memberId }) => memberId !== ""),
+    "Wybierz co najmniej jedno powiązanie",
+  )
+  .refine(
+    ({ links }) =>
+      new Set(links.map(({ accountId }) => accountId)).size === links.length,
+    "To samo konto pojawia się na liście więcej niż raz",
+  );

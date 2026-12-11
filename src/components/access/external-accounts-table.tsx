@@ -46,6 +46,7 @@ import { ignoreExternalAccountSchema } from "@/lib/schemas/access";
 import { showActionError } from "@/lib/show-action-error";
 
 import { AccessExceptionDialog } from "./access-exception-dialog";
+import { BulkDiscordLinksDialog } from "./bulk-discord-links-dialog";
 import { useAccessConfirmedSubmit } from "./use-access-confirmed-submit";
 import { useApplyOperations } from "./use-apply-operations";
 
@@ -135,7 +136,11 @@ function LinkDialog({
 }: {
   provider: AccessProviderKey;
   account: ExternalAccountRow;
-  members: { id: string; fullName: string }[];
+  members: {
+    id: string;
+    fullName: string;
+    discordHandleHint?: string | null;
+  }[];
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -305,13 +310,19 @@ export function ExternalAccountsTable({
   provider,
   accounts,
   members,
+  linkedMemberIds = [],
   labels,
   canEdit,
   exceptions,
 }: {
   provider: AccessProviderKey;
   accounts: ExternalAccountRow[];
-  members: { id: string; fullName: string }[];
+  members: {
+    id: string;
+    fullName: string;
+    discordHandleHint?: string | null;
+  }[];
+  linkedMemberIds?: string[];
   labels: DescribeLabels;
   canEdit: boolean;
   /** Offers „Dodaj do wyjątków" per account. */
@@ -322,6 +333,13 @@ export function ExternalAccountsTable({
   return (
     <div className="space-y-3">
       {dialog}
+      {provider === "discord" && canEdit ? (
+        <BulkDiscordLinksDialog
+          accounts={accounts}
+          members={members}
+          linkedMemberIds={linkedMemberIds}
+        />
+      ) : null}
       {provider === "discord" ? (
         <p className="text-muted-foreground mb-4 text-sm">
           Konta Discorda bez powiązania w HRowniku. Powiąż konto z członkiem lub
