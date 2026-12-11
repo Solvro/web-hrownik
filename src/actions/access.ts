@@ -425,6 +425,11 @@ export async function ignoreExternalAccount(
   const permissions = await requireIntegrationsWrite();
   const { reason } = ignoreExternalAccountSchema.parse(input);
   const account = await findAccount(accountId);
+  if (account.provider === "discord") {
+    throw new Error(
+      "Dla kont Discorda dodaj wyjątek zamiast ignorowania konta.",
+    );
+  }
   if (account.memberId !== null) {
     throw new Error("Nie można ignorować konta powiązanego z członkiem.");
   }

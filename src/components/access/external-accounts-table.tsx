@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 
@@ -35,6 +35,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { suggestAccountMembers } from "@/lib/access/account-name-suggestions";
 import type { DescribeLabels } from "@/lib/access/describe";
 import type { AccessProviderKey } from "@/lib/access/types";
 import type { AccessTargetRow, ExternalAccountRow } from "@/lib/access/views";
@@ -125,18 +126,52 @@ function IgnoreDialog({ accountId }: { accountId: string }) {
 function LinkDialog({
   account,
   members,
+  provider,
 }: {
+  provider: AccessProviderKey;
   account: ExternalAccountRow;
   members: { id: string; fullName: string }[];
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const suggestions = useMemo(() => {
+    const names =
+      provider === "discord" && !account.isBot
+        ? suggestAccountMembers(account.displayName, members)
+        : [];
+    const suggestedIds = new Set(names.map(({ id }) => id));
+    const accountMatches = (account.discrepancy?.candidates ?? [])
+      .filter(
+        ({ memberId }) =>
+          !suggestedIds.has(memberId) &&
+          members.some(({ id }) => id === memberId),
+      )
+      .map(({ memberId, fullName }) => ({
+        id: memberId,
+        fullName,
+        reason: "account" as const,
+      }));
+    return [...names, ...accountMatches];
+  }, [
+    provider,
+    account.isBot,
+    account.displayName,
+    account.discrepancy,
+    members,
+  ]);
+  const exactMatches = suggestions.filter(({ reason }) => reason === "exact");
   const [memberId, setMemberId] = useState(
-    account.discrepancy?.candidates[0]?.memberId ?? "",
+    provider === "discord"
+      ? exactMatches.length === 1
+        ? exactMatches[0].id
+        : ""
+      : (account.discrepancy?.candidates[0]?.memberId ?? ""),
   );
+  const [pending, setPending] = useState(false);
   const confirmAccess = useAccessConfirmedSubmit();
 
   async function link() {
+    setPending(true);
     try {
       const input = { accountId: account.id };
       const saved = await confirmAccess.run({
@@ -152,6 +187,8 @@ function LinkDialog({
       }
     } catch (error) {
       showActionError(error);
+    } finally {
+      setPending(false);
     }
   }
 
@@ -167,18 +204,66 @@ function LinkDialog({
         <DialogHeader>
           <DialogTitle>Powiąż konto z członkiem</DialogTitle>
           <DialogDescription>
-            Przed zapisaniem zobaczysz, jakie dostępy się zmienią.
+            Wybierz osobę, do której należy konto
+            {account.displayName !== null && account.displayName !== ""
+              ? ` „${account.displayName}”`
+              : ""}
+            {account.handle !== null && account.handle !== ""
+              ? ` (@${account.handle})`
+              : ""}
+            . Przed zapisaniem zobaczysz, jakie dostępy się zmienią.
           </DialogDescription>
         </DialogHeader>
+        {suggestions.length > 0 ? (
+          <div className="space-y-2">
+            <p className="text-sm font-medium">
+              {provider === "discord"
+                ? "Podpowiedzi na podstawie nazwy i danych konta"
+                : "Sugerowani członkowie"}
+            </p>
+            <div className="max-h-48 space-y-1 overflow-y-auto">
+              {suggestions.map((suggestion) => (
+                <Button
+                  key={suggestion.id}
+                  type="button"
+                  variant={memberId === suggestion.id ? "secondary" : "outline"}
+                  className="h-auto w-full flex-wrap justify-between gap-1 text-left whitespace-normal"
+                  aria-pressed={memberId === suggestion.id}
+                  disabled={pending}
+                  onClick={() => {
+                    setMemberId(suggestion.id);
+                  }}
+                >
+                  <span>{suggestion.fullName}</span>
+                  <span className="text-muted-foreground text-xs">
+                    {suggestion.reason === "exact"
+                      ? "Zgodne imię i nazwisko"
+                      : suggestion.reason === "surname"
+                        ? "Zgodne nazwisko"
+                        : suggestion.reason === "similar"
+                          ? "Podobne nazwisko"
+                          : "Zgodne dane konta"}
+                  </span>
+                </Button>
+              ))}
+            </div>
+          </div>
+        ) : provider === "discord" ? (
+          <p className="text-muted-foreground text-sm">
+            Brak podpowiedzi. Wyszukaj członka na liście poniżej.
+          </p>
+        ) : null}
         <Combobox
           aria-label="Członek"
+          disabled={pending}
           options={members.map((member) => ({
             value: member.id,
             label: member.fullName,
           }))}
           value={memberId}
           onValueChange={setMemberId}
-          placeholder="Wybierz członka"
+          placeholder="Wyszukaj dowolnego członka"
+          searchPlaceholder="Szukaj po imieniu lub nazwisku…"
         />
         <DialogFooter>
           <Button
@@ -192,10 +277,10 @@ function LinkDialog({
           </Button>
           <Button
             type="button"
-            disabled={memberId === ""}
+            disabled={memberId === "" || pending}
             onClick={() => void link()}
           >
-            Dalej
+            {pending ? "Sprawdzanie…" : "Dalej"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -205,15 +290,17 @@ function LinkDialog({
 
 /**
  * Accounts on the platform without a member in HRownik (unknown and
- * ignored), with match proposals, linking, ignoring and removal.
+ * ignored on GitHub), with linking, exceptions and removal.
  */
 export function ExternalAccountsTable({
+  provider,
   accounts,
   members,
   labels,
   canEdit,
   exceptions,
 }: {
+  provider: AccessProviderKey;
   accounts: ExternalAccountRow[];
   members: { id: string; fullName: string }[];
   labels: DescribeLabels;
@@ -225,13 +312,20 @@ export function ExternalAccountsTable({
   return (
     <>
       {dialog}
+      {provider === "discord" ? (
+        <p className="text-muted-foreground mb-4 text-sm">
+          Konta Discorda bez powiązania w HRowniku. Powiąż konto z członkiem lub
+          dodaj wyjątek, jeśli ta osoba ma pozostać na serwerze.
+        </p>
+      ) : null}
       <Table>
         <TableHeader>
           <TableRow>
             <TableHead>Konto</TableHead>
             <TableHead>Stan</TableHead>
-            <TableHead>Szczegóły</TableHead>
-            <TableHead>Propozycje</TableHead>
+            <TableHead>
+              {provider === "discord" ? "Role na serwerze" : "Uprawnienia"}
+            </TableHead>
             {canEdit ? <TableHead>Akcje</TableHead> : null}
           </TableRow>
         </TableHeader>
@@ -250,15 +344,38 @@ export function ExternalAccountsTable({
                         {(account.handle ?? "?").slice(0, 1).toUpperCase()}
                       </AvatarFallback>
                     </Avatar>
-                    <span>
-                      {account.handle === null
-                        ? account.displayName
-                        : `@${account.handle}`}
+                    <span className="flex flex-col">
+                      <span className="font-medium">
+                        {account.displayName ??
+                          account.handle ??
+                          "Nieznane konto"}
+                      </span>
+                      {account.handle === null ? null : (
+                        <span className="text-muted-foreground text-xs">
+                          @{account.handle}
+                        </span>
+                      )}
+                      <span className="text-muted-foreground text-xs">
+                        Widoczne od{" "}
+                        {account.firstSeenAt.toLocaleDateString("pl-PL")}
+                      </span>
                     </span>
                   </span>
                 </TableCell>
                 <TableCell className="space-x-1">
-                  {account.disposition === "ignored" ? (
+                  {provider === "discord" ? (
+                    <Badge
+                      variant={
+                        account.discrepancy === null
+                          ? "secondary"
+                          : "destructive"
+                      }
+                    >
+                      {account.discrepancy === null
+                        ? "Brak konfliktu"
+                        : "Niepowiązane konto"}
+                    </Badge>
+                  ) : account.disposition === "ignored" ? (
                     <Badge variant="secondary">
                       Ignorowane: {account.ignoreReason}
                     </Badge>
@@ -270,34 +387,37 @@ export function ExternalAccountsTable({
                     <Badge variant="outline">Właściciel</Badge>
                   ) : null}
                 </TableCell>
-                <TableCell className="space-y-1 text-sm">
-                  {account.orgRole === null ? null : (
-                    <p>
-                      Rola:{" "}
-                      {account.orgRole === "admin" ? "właściciel" : "członek"}
-                    </p>
-                  )}
-                  {account.teams.length === 0 ? null : (
-                    <p>Zespoły: {account.teams.join(", ")}</p>
-                  )}
-                  <p className="text-muted-foreground">
-                    Widoczne od{" "}
-                    {account.firstSeenAt.toLocaleDateString("pl-PL")}
-                  </p>
-                </TableCell>
-                <TableCell className="text-sm">
-                  {account.discrepancy === null ||
-                  account.discrepancy.candidates.length === 0
-                    ? "—"
-                    : account.discrepancy.candidates
-                        .map(({ fullName }) => fullName)
-                        .join(", ")}
+                <TableCell className="w-64 max-w-64 text-sm whitespace-normal">
+                  <div className="max-w-[35ch] space-y-1 wrap-anywhere">
+                    {account.orgRole === null ? null : (
+                      <p>
+                        Rola:{" "}
+                        {account.orgRole === "admin" ? "właściciel" : "członek"}
+                      </p>
+                    )}
+                    {account.teams.length === 0 ? null : (
+                      <p>
+                        {provider === "discord" ? "" : "Zespoły: "}
+                        {account.teams.join(", ")}
+                      </p>
+                    )}
+                    {account.orgRole === null && account.teams.length === 0 ? (
+                      <span className="text-muted-foreground">
+                        {provider === "discord" ? "Brak ról" : "Brak uprawnień"}
+                      </span>
+                    ) : null}
+                  </div>
                 </TableCell>
                 {canEdit ? (
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
-                      <LinkDialog account={account} members={members} />
-                      {account.disposition === "ignored" ? null : (
+                      <LinkDialog
+                        provider={provider}
+                        account={account}
+                        members={members}
+                      />
+                      {provider === "discord" ||
+                      account.disposition === "ignored" ? null : (
                         <IgnoreDialog accountId={account.id} />
                       )}
                       {exceptions === undefined ? null : (
@@ -317,9 +437,15 @@ export function ExternalAccountsTable({
                         <DeleteButton
                           size="sm"
                           action={async () => apply([removal])}
-                          confirmMessage="Usunąć to konto z platformy? HRownik nie zrobi tego automatycznie, decyzja należy do Ciebie."
+                          confirmMessage={
+                            provider === "discord"
+                              ? "Usunąć to konto z serwera Discord? Ta osoba straci dostęp do serwera."
+                              : "Usunąć to konto z platformy? HRownik nie zrobi tego automatycznie, decyzja należy do Ciebie."
+                          }
                         >
-                          Usuń z platformy
+                          {provider === "discord"
+                            ? "Usuń z serwera"
+                            : "Usuń z platformy"}
                         </DeleteButton>
                       )}
                     </div>
@@ -331,7 +457,7 @@ export function ExternalAccountsTable({
           {accounts.length === 0 ? (
             <TableRow>
               <TableCell
-                colSpan={5}
+                colSpan={canEdit ? 4 : 3}
                 className="text-muted-foreground text-center"
               >
                 Wszystkie konta są powiązane z członkami.
