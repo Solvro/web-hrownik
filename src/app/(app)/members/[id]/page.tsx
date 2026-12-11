@@ -1,4 +1,5 @@
 import { and, asc, desc, eq } from "drizzle-orm";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
@@ -171,6 +172,12 @@ export default async function MemberProfilePage({
 
   return (
     <div className="max-w-5xl space-y-8">
+      <Button asChild variant="ghost" size="sm">
+        <Link href="/members" transitionTypes={["nav-back"]}>
+          <ArrowLeft aria-hidden="true" />
+          Wróć do listy członków
+        </Link>
+      </Button>
       <GithubLinkNotice result={isOwnProfile ? githubResult : undefined} />
       {githubWarnings.length > 0 ? (
         <div className="border-warning/40 bg-warning/10 space-y-1 rounded-md border p-3 text-sm">

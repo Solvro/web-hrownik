@@ -56,6 +56,7 @@ export default async function MembersPage() {
         members={members.map((memberRow) => ({
           id: memberRow.id,
           fullName: memberRow.fullName,
+          studentIndex: memberRow.studentIndex,
           githubUsername: memberRow.githubUsername,
           status: memberRow.status,
           sections: activeSectionMemberships(memberRow.roleAssignments),
