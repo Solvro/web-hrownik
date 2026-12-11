@@ -325,7 +325,7 @@ export function MemberForm({
                 aria-invalid={fieldState.invalid}
               />
               <FieldDescription>
-                Pomaga znaleźć konto na serwerze. Samo konto łączy zarząd.
+                Ułatwia znalezienie konta na serwerze. Konto połączy zarząd.
               </FieldDescription>
               {fieldState.invalid ? (
                 <FieldError errors={[fieldState.error]} />

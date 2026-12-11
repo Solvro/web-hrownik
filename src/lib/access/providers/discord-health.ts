@@ -150,7 +150,7 @@ function roleCheck(guild: DiscordGuild, bot: DiscordBotMember) {
       "roles",
       label,
       false,
-      "Wszystkie role są nad rolą bota. Przesuń rolę bota wyżej w ustawieniach serwera.",
+      "Wszystkie role są wyżej niż rola bota. Przesuń rolę bota wyżej w ustawieniach serwera.",
     );
   }
   const listed = blocked
@@ -164,7 +164,7 @@ function roleCheck(guild: DiscordGuild, bot: DiscordBotMember) {
     true,
     blocked.length === 0
       ? `Bot może przydzielać wszystkie role (${roles.length}).`
-      : `Bot może przydzielać ${roles.length - blocked.length} z ${roles.length} ról. Nad rolą bota lub zarządzane przez integracje: ${listed}${more}.`,
+      : `Bot może przydzielać ${roles.length - blocked.length} z ${roles.length} ról. Pozostałe są wyżej niż rola bota albo należą do integracji: ${listed}${more}.`,
   );
 }
 
@@ -192,7 +192,7 @@ function checksForConnectedBot(
 }
 
 function unavailable(key: string, label: string, reason: string) {
-  return check(key, label, false, `Niedostępne: ${reason}`);
+  return check(key, label, false, `Nie da się sprawdzić: ${reason}`);
 }
 
 export async function getDiscordHealth(): Promise<ProviderHealth> {

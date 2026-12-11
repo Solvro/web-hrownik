@@ -101,7 +101,7 @@ export function MemberAccessCard({
                       {target.exception === null
                         ? (target.expected?.reasons
                             .map(({ label }) => label)
-                            .join(", ") ?? "żadna reguła nie przyznaje")
+                            .join(", ") ?? "żadna reguła tego nie przyznaje")
                         : `wyjątek: ${target.exception.reason}`}
                     </span>
                   </li>

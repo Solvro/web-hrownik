@@ -13,7 +13,7 @@ import { isScanStale } from "@/lib/access/describe";
 import type { AccessProviderKey } from "@/lib/access/types";
 import { showActionError } from "@/lib/show-action-error";
 
-/** „stan z 12 min temu", „Skanuj teraz" and a warning once the state is a day old. */
+/** „Ostatni skan: 12 min temu", „Skanuj teraz" and a warning once the state is a day old. */
 export function ScanStatus({
   provider,
   lastScanAt,
@@ -49,13 +49,13 @@ export function ScanStatus({
       ) : null}
       <span className={stale ? "text-warning" : "text-muted-foreground"}>
         {lastScanAt === null ? (
-          "Jeszcze nie skanowano"
+          "Nie było jeszcze skanu"
         ) : (
           <>
-            Stan z <RelativeTime date={lastScanAt} />
+            Ostatni skan: <RelativeTime date={lastScanAt} />
           </>
         )}
-        {stale && lastScanAt !== null ? ", może być nieaktualny" : null}
+        {stale && lastScanAt !== null ? ". Dane mogą być nieaktualne." : null}
       </span>
       {canScan ? (
         <Button

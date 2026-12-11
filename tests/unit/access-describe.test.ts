@@ -88,7 +88,7 @@ describe("describeOperation", () => {
         previousLevel: "member",
         level: "maintainer",
       }),
-      "Zmień poziom w zespole „ToPWR Frontend”: teraz członek, po zmianie opiekun (maintainer)",
+      "Zmień poziom w zespole „ToPWR Frontend” z „członek” na „opiekun (maintainer)”",
     ],
     [
       "server removal",

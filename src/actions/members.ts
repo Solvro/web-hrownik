@@ -205,7 +205,7 @@ async function prepareUpdateMember(
       emptyToNull(values.githubUsername) !== (current?.githubUsername ?? null)
     ) {
       throw new Error(
-        "Login GitHub zmieni się sam, gdy połączysz konto GitHub na swoim profilu.",
+        "Loginu GitHub nie zmienisz ręcznie. Połącz konto GitHub na swoim profilu, a login uzupełni się sam.",
       );
     }
   }
@@ -223,7 +223,7 @@ async function prepareUpdateMember(
       (linked.handle ?? "").toLowerCase() !== (next ?? "").trim().toLowerCase()
     ) {
       throw new Error(
-        "To zmiana konta GitHub. Powiąż konto po loginie w ustawieniach GitHuba, żeby zobaczyć zmiany dostępów.",
+        "To zmiana konta GitHub. Powiąż konto po loginie na stronie GitHub w ustawieniach HRownika, żeby zobaczyć zmiany dostępów.",
       );
     }
   }

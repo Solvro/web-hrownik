@@ -47,8 +47,9 @@ export function toOperationIdentity(
 
 const rejectionMessages = {
   stale: "Coś się zmieniło w międzyczasie. Odśwież stronę.",
-  unauthorized: "Wymaga zarządu.",
-  precondition: "Nie da się jej teraz wykonać (brak konta lub członkostwa).",
+  unauthorized: "Może to zrobić tylko zarząd.",
+  precondition:
+    "Nie da się tego teraz zrobić: brakuje powiązanego konta albo osoba nie dołączyła jeszcze do platformy.",
 };
 
 /** Single non-destructive operations run at once; everything else asks first. */

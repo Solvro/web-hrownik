@@ -57,7 +57,7 @@ function IgnoreDialog({ accountId }: { accountId: string }) {
   async function onSubmit(values: IgnoreExternalAccountValues) {
     try {
       await ignoreExternalAccount(accountId, values);
-      toast.success("Konto oznaczone jako znane");
+      toast.success("Konto zignorowane");
       setOpen(false);
       router.refresh();
     } catch (error) {
@@ -263,7 +263,7 @@ export function ExternalAccountsTable({
                       Ignorowane: {account.ignoreReason}
                     </Badge>
                   ) : (
-                    <Badge variant="outline">Bez członka</Badge>
+                    <Badge variant="outline">Spoza HRownika</Badge>
                   )}
                   {account.isBot ? <Badge variant="outline">Bot</Badge> : null}
                   {account.isOwner ? (

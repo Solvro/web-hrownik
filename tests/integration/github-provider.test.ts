@@ -792,8 +792,8 @@ describe("provider scan and identity on GitHub", () => {
         health.checks.map((check) => [check.key, check]),
       );
       expect(byKey.scan.ok).toBe(true);
-      expect(byKey.members_write.detail).toContain("Members: zapis");
-      expect(byKey.activity.detail).toContain("Contents: odczyt");
+      expect(byKey.members_write.detail).toContain("Members (zapis)");
+      expect(byKey.activity.detail).toContain("Contents (odczyt)");
     });
   });
 

@@ -71,7 +71,7 @@ export function failureOf(
   if (error instanceof DiscordRateLimitError) {
     return {
       ...fail(
-        "Discord ograniczył liczbę zapytań. Spróbujemy ponownie automatycznie.",
+        "Discord chwilowo ogranicza liczbę zapytań. Ponowimy to automatycznie.",
         true,
       ),
       retryAfterMs: error.retryAfterMs,

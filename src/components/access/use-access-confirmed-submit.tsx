@@ -213,7 +213,7 @@ export function useAccessConfirmedSubmit() {
             </DialogTitle>
             <DialogDescription>
               {state.phase === "results"
-                ? "Zmiana została zapisana w HRowniku. Tak poszło na platformach:"
+                ? "Zapisaliśmy zmianę w HRowniku. Oto, co się stało na platformach:"
                 : "Ta zmiana wpływa na dostępy poza HRownikiem. Sprawdź, co się zmieni, zanim zapiszesz."}
             </DialogDescription>
           </DialogHeader>

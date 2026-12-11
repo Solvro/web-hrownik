@@ -69,7 +69,7 @@ describe("groupDashboardDiscrepancies", () => {
       { label: "2 osoby bez powiązanego konta", count: 2 },
       { label: "2 nadmiarowe dostępy", count: 2 },
       { label: "1 login nie istnieje", count: 1 },
-      { label: "1 zły poziom uprawnień", count: 1 },
+      { label: "1 inny poziom dostępu", count: 1 },
       { label: "1 konto spoza HRownika", count: 1 },
       { label: "1 zaproszenie czeka", count: 1 },
     ]);

@@ -142,7 +142,11 @@ export function AccessOperationRow({
           />
         )}
         {reasons.length === 0 ? null : (
-          <p className="text-muted-foreground text-xs">{reasons.join(", ")}</p>
+          <p className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
+            {reasons.map((reason) => (
+              <span key={reason}>{reason}</span>
+            ))}
+          </p>
         )}
         {note === undefined ? null : (
           <p className="text-muted-foreground text-xs">{note}</p>

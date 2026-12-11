@@ -352,7 +352,7 @@ describe("executeGithubOperation", () => {
       status: "failed",
       retryable: true,
       retryAfterMs: 90_000,
-      error: expect.stringContaining("Limit zapytań") as unknown,
+      error: expect.stringContaining("ogranicza liczbę zapytań") as unknown,
     });
 
     client.inviteToOrg.mockRejectedValue(

@@ -48,6 +48,11 @@ export const polishNouns = {
     paucal: "wyniki",
     plural: "wyników",
   },
+  osoba: {
+    singular: "osoba",
+    paucal: "osoby",
+    plural: "osób",
+  },
   element: {
     singular: "element",
     paucal: "elementy",

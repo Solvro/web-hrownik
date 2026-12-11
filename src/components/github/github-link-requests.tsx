@@ -61,7 +61,9 @@ export async function GithubLinkRequests() {
                     {request.currentHandle === null
                       ? `Chce połączyć konto @${request.handle}`
                       : `Chce zmienić konto z @${request.currentHandle} na @${request.handle}`}
-                    , prośba z {request.createdAt.toLocaleDateString("pl-PL")}
+                  </p>
+                  <p className="text-muted-foreground text-xs">
+                    Wysłana {request.createdAt.toLocaleDateString("pl-PL")}
                   </p>
                 </div>
               </div>

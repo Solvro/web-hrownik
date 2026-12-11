@@ -71,8 +71,8 @@ function LinkContributorDialog({
         <DialogHeader>
           <DialogTitle>Powiąż @{login} z członkiem</DialogTitle>
           <DialogDescription>
-            Login trafi do profilu członka, a dotychczasowa aktywność zostanie
-            do niego przypisana.
+            Zapiszemy login w profilu członka i przypiszemy mu dotychczasową
+            aktywność z tego konta.
           </DialogDescription>
         </DialogHeader>
         <Combobox

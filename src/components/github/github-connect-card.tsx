@@ -22,8 +22,8 @@ export function GithubConnectCard({
       <CardContent className="space-y-3 text-sm">
         {linkedHandle === null ? (
           <p className="text-muted-foreground">
-            Połącz konto GitHub, żeby dołączyć do organizacji i mieć przypisaną
-            swoją aktywność.
+            Połącz konto GitHub, żeby dołączyć do organizacji. Twoja aktywność z
+            GitHuba pojawi się wtedy na Twoim profilu.
           </p>
         ) : (
           <p>

@@ -553,7 +553,7 @@ describe("discord provider", () => {
 
       expect(roles.ok).toBe(true);
       expect(roles.detail).toBe(
-        "Bot może przydzielać 2 z 4 ról. Nad rolą bota lub zarządzane przez integracje: HRownik, Zarząd.",
+        "Bot może przydzielać 2 z 4 ról. Pozostałe są wyżej niż rola bota albo należą do integracji: HRownik, Zarząd.",
       );
     });
 

@@ -159,7 +159,15 @@ export function describeOperation(
       return `Usuń z ${where(target, labels)}`;
     }
     case "set_level": {
-      return `Zmień poziom ${TARGET_NOUNS[target.kind].locative} „${name}”: teraz ${levelLabel(operation.previousLevel)}, po zmianie ${levelLabel(operation.level)}`;
+      const base = `Zmień poziom ${TARGET_NOUNS[target.kind].locative} „${name}”`;
+      if (operation.previousLevel === null) {
+        return operation.level === null
+          ? base
+          : `${base} na „${levelLabel(operation.level)}”`;
+      }
+      return operation.level === null
+        ? base
+        : `${base} z „${levelLabel(operation.previousLevel)}” na „${levelLabel(operation.level)}”`;
     }
     case "remove_from_platform": {
       return isRootTarget(target)
@@ -171,7 +179,13 @@ export function describeOperation(
         operation.grantee === null
           ? ""
           : ` dla ${where(operation.grantee, labels)}`;
-      return `Ustaw dostęp do ${where(target, labels)}${grantee}: teraz ${levelLabel(operation.previousLevel)}, po zmianie ${levelLabel(operation.level)}`;
+      if (operation.level === null) {
+        return `Odbierz dostęp do ${where(target, labels)}${grantee}`;
+      }
+      if (operation.previousLevel === null) {
+        return `Daj dostęp do ${where(target, labels)}${grantee}: ${levelLabel(operation.level)}`;
+      }
+      return `Zmień dostęp do ${where(target, labels)}${grantee} z „${levelLabel(operation.previousLevel)}” na „${levelLabel(operation.level)}”`;
     }
   }
 }
@@ -213,19 +227,19 @@ export function describePrecondition(
         : "Najpierw konto musi dołączyć do organizacji.";
     }
     case "sends_invite": {
-      return "Wyśle też zaproszenie do organizacji.";
+      return "Wyślemy też zaproszenie do organizacji.";
     }
     case "target_missing": {
-      return `Ten cel nie istnieje już na platformie ${platform}.`;
+      return `Tego już nie ma ${PROVIDER_LOCATIVE[target.provider]}.`;
     }
     case "not_manageable": {
-      return `HRownik nie ma uprawnień do zmiany tego celu na platformie ${platform}.`;
+      return `HRownik nie ma uprawnień, żeby to zmienić ${PROVIDER_LOCATIVE[target.provider]}.`;
     }
   }
 }
 
 export const BLOCKED_UNAUTHORIZED_MESSAGE =
-  "Tę zmianę może zatwierdzić tylko zarząd. Zapiszemy ją jako rozbieżność do przejrzenia.";
+  "Na platformie może to zrobić tylko zarząd. Do tego czasu będzie to widoczne jako rozbieżność.";
 
 export const OPERATION_STATUS_LABELS: Record<OperationStatus, string> = {
   pending: "W kolejce",
@@ -378,7 +392,7 @@ export function describeDelegation(
       return "Członkostwo na platformie zawsze zatwierdza zarząd.";
     }
     case "no_rules": {
-      return "Brak reguł.";
+      return "Nie ma reguł dla tego dostępu.";
     }
     case "not_project_only": {
       return "Reguły dotyczą też statusu, sekcji lub roli, więc zatwierdza zarząd.";
@@ -387,7 +401,7 @@ export function describeDelegation(
       return "Reguły wskazują kilka projektów, więc zatwierdza zarząd.";
     }
     case "unknown_target": {
-      return "Cel nie był jeszcze widziany w skanie.";
+      return "Skan jeszcze tego nie znalazł.";
     }
     case "disabled": {
       return "Zarząd wyłączył delegowanie.";

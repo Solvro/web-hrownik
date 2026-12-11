@@ -17,7 +17,7 @@ export function RepoStatusBadge({ status }: { status: RepoGithubStatus }) {
   return (
     <Badge
       variant={status === "archived" ? "secondary" : "destructive"}
-      title="To repozytorium wymaga uwagi zarządu — aktywność może nie być zbierana."
+      title="To repozytorium wymaga uwagi zarządu. Aktywność może się nie zbierać."
     >
       {labels[status]}
     </Badge>

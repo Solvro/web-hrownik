@@ -16,7 +16,7 @@ function TeamRow({ node, depth }: { node: GithubTeamNode; depth: number }) {
           <span className="text-muted-foreground text-xs">@{node.slug}</span>
         )}
         <span className="text-muted-foreground flex gap-2 text-xs">
-          <span>{declineNumeric(node.memberCount, "członek")}</span>
+          <span>{declineNumeric(node.memberCount, "osoba")}</span>
           <span>{declineNumeric(node.repoCount, "repozytorium")}</span>
         </span>
         {node.deleted ? <Badge variant="destructive">Usunięty</Badge> : null}

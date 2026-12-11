@@ -58,9 +58,9 @@ const BUCKET_FORMS: Record<BucketKey, PluralForms> = {
     many: "nadmiarowych dostępów",
   },
   level: {
-    one: "zły poziom uprawnień",
-    few: "złe poziomy uprawnień",
-    many: "złych poziomów uprawnień",
+    one: "inny poziom dostępu",
+    few: "inne poziomy dostępu",
+    many: "innych poziomów dostępu",
   },
   unknown: {
     one: "konto spoza HRownika",
