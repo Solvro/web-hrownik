@@ -129,6 +129,19 @@ describe("missing GitHub logins", () => {
       details: { reason: "login_not_found", login: "Ghost" },
     });
   });
+
+  it("skips members the board withheld access from", () => {
+    expect(
+      buildMissingLoginDiscrepancies({
+        members: [{ id: "m1", login: "ghost" }],
+        missingLogins: new Set(["ghost"]),
+        linkedMembers: new Set(),
+        skippedMembers: new Set(["m1"]),
+        collidingLogins: new Set(),
+        rootTarget: ORG,
+      }),
+    ).toEqual([]);
+  });
 });
 
 describe("mergeMissingIdentity", () => {
@@ -177,6 +190,9 @@ describe("describeMissingIdentity", () => {
     expect(describeMissingIdentity({ reason: "login_collision" })).toContain(
       "Ten sam login GitHub ma kilka osób",
     );
+    expect(
+      describeMissingIdentity({ reason: "login_not_found", login: "@ghost" }),
+    ).toContain("Login @ghost nie");
     expect(describeMissingIdentity(null)).toBeNull();
   });
 });

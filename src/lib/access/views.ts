@@ -152,6 +152,8 @@ export interface DashboardAccessSummary {
   key: AccessProviderKey;
   label: string;
   total: number;
+  /** Listed under the platform's accounts, not its discrepancies. */
+  unknownAccounts: number;
   groups: DashboardAccessGroup[];
 }
 
@@ -170,6 +172,8 @@ export async function getDashboardAccessSummary(
       key,
       label,
       total: own.length,
+      unknownAccounts: own.filter(({ kind }) => kind === "unknown_account")
+        .length,
       groups: groupDashboardDiscrepancies(own),
     };
   });

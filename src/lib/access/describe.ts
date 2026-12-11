@@ -263,8 +263,9 @@ export function describeMissingIdentity(
   details: Record<string, unknown> | null,
 ): string | null {
   const login =
-    typeof details?.login === "string" && details.login !== ""
-      ? details.login
+    typeof details?.login === "string" &&
+    details.login.replace(/^@+/u, "") !== ""
+      ? details.login.replace(/^@+/u, "")
       : null;
   switch (details?.reason) {
     case "login_not_found": {

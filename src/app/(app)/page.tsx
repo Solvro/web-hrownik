@@ -71,22 +71,25 @@ export default async function DashboardPage() {
   const accessSummary = can(permissions, "integrations", "read")
     ? await getDashboardAccessSummary(permissions)
     : [];
-  const integrations = accessSummary.map(({ key, label, total, groups }) => {
-    const href = integrationSettingsHref(key);
-    return {
-      href: total === 0 ? href : `${href}/discrepancies`,
-      label,
-      icon: PROVIDER_ICONS[key],
-      summary: {
-        value: total,
-        description: (
-          <IntegrationStatus
-            groups={groups.slice(0, 3).map(({ label: text }) => text)}
-          />
-        ),
-      },
-    };
-  });
+  const integrations = accessSummary.map(
+    ({ key, label, total, unknownAccounts, groups }) => {
+      const href = integrationSettingsHref(key);
+      return {
+        href:
+          total === 0
+            ? href
+            : total === unknownAccounts
+              ? `${href}/accounts`
+              : `${href}/discrepancies`,
+        label,
+        icon: PROVIDER_ICONS[key],
+        summary: {
+          value: total,
+          description: <IntegrationStatus groups={groups} />,
+        },
+      };
+    },
+  );
   const integrationHrefs = new Set(
     accessSummary.map(({ key }) => integrationSettingsHref(key)),
   );

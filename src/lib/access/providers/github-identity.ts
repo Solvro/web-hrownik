@@ -59,6 +59,8 @@ export function buildMissingLoginDiscrepancies(input: {
   members: readonly MemberLogin[];
   missingLogins: ReadonlySet<string>;
   linkedMembers: ReadonlySet<string>;
+  /** Members the board withheld GitHub access from (`skip` exception). */
+  skippedMembers?: ReadonlySet<string>;
   collidingLogins: ReadonlySet<string>;
   rootTarget: TargetRef | null;
 }): Discrepancy[] {
@@ -67,7 +69,8 @@ export function buildMissingLoginDiscrepancies(input: {
     if (
       !input.missingLogins.has(key) ||
       input.collidingLogins.has(key) ||
-      input.linkedMembers.has(id)
+      input.linkedMembers.has(id) ||
+      input.skippedMembers?.has(id) === true
     ) {
       return [];
     }
@@ -94,8 +97,10 @@ export function buildMissingLoginDiscrepancies(input: {
 export async function listGithubIdentityDiscrepancies(
   context: ProviderDiscrepancyContext,
 ): Promise<Discrepancy[]> {
+  // A renamed organization leaves its old (deleted) target with stale metadata.
   const rootTarget = context.targets.find(
-    ({ target }) => target.kind === "github_org",
+    ({ target, deletedAt }) =>
+      target.kind === "github_org" && deletedAt === null,
   );
   const missingLogins = readMissingLogins(rootTarget?.metadata);
   const collisions = await listGithubLoginCollisions();
@@ -164,6 +169,17 @@ export async function listGithubIdentityDiscrepancies(
         members,
         missingLogins,
         linkedMembers,
+        skippedMembers: new Set(
+          context.exceptions.flatMap((exception) =>
+            exception.kind === "skip" &&
+            exception.provider === "github" &&
+            exception.target.kind === "github_org" &&
+            exception.memberId !== null &&
+            (exception.expiresAt === null || exception.expiresAt > context.now)
+              ? [exception.memberId]
+              : [],
+          ),
+        ),
         collidingLogins: new Set(collisions.keys()),
         rootTarget: rootTarget?.target ?? null,
       }),

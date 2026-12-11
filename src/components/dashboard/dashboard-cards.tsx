@@ -9,6 +9,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import type { DashboardAccessGroup } from "@/lib/access/dashboard";
+import { pluralPl } from "@/lib/access/dashboard";
 import { cn } from "@/lib/utils";
 
 export interface DashboardCardItem {
@@ -79,27 +81,56 @@ export function DashboardCards({
   );
 }
 
-/** Status line of an integration card: green check, or the largest groups of discrepancies. */
-export function IntegrationStatus({ groups }: { groups: string[] }) {
+const VISIBLE_GROUPS = 3;
+
+const statusIconClassName =
+  "group-hover:text-primary-foreground group-focus-visible:text-primary-foreground size-4 shrink-0 motion-safe:transition-colors motion-safe:duration-320 motion-safe:ease-in-out";
+
+/** Status of an integration card: a check mark, or the largest groups of discrepancies. */
+export function IntegrationStatus({
+  groups,
+}: {
+  groups: readonly DashboardAccessGroup[];
+}) {
   if (groups.length === 0) {
     return (
       <span className="flex items-center gap-1.5">
         <CircleCheck
           aria-hidden="true"
-          className="text-success group-hover:text-primary-foreground group-focus-visible:text-primary-foreground size-4 shrink-0 transition-colors duration-320 ease-in-out"
+          className={cn("text-success", statusIconClassName)}
         />
         Wszystko się zgadza
       </span>
     );
   }
+  // Four lines would show as many as three plus "1 inna".
+  const visible =
+    groups.length > VISIBLE_GROUPS + 1
+      ? groups.slice(0, VISIBLE_GROUPS)
+      : groups;
+  const hidden = groups
+    .slice(visible.length)
+    .reduce((sum, { count }) => sum + count, 0);
+  const lines = [
+    ...visible.map(({ label }) => label),
+    ...(hidden === 0
+      ? []
+      : [
+          `i ${pluralPl(hidden, {
+            one: "inna",
+            few: "inne",
+            many: "innych",
+          })}`,
+        ]),
+  ];
   return (
     <span className="flex flex-col gap-0.5">
-      {groups.map((label, index) => (
+      {lines.map((label, index) => (
         <span key={label} className="flex items-center gap-1.5">
           {index === 0 ? (
             <TriangleAlert
               aria-hidden="true"
-              className="text-warning group-hover:text-primary-foreground group-focus-visible:text-primary-foreground size-4 shrink-0 transition-colors duration-320 ease-in-out"
+              className={cn("text-warning", statusIconClassName)}
             />
           ) : (
             <span aria-hidden="true" className="size-4 shrink-0" />
