@@ -73,6 +73,97 @@ const account = (
 ) => ({ id, displayName, handle });
 
 describe("bulk Discord suggestions", () => {
+  it("orders review levels before exact matches, keeping account selections attached", () => {
+    const result = suggestBulkAccountMembers(
+      [
+        account("exact", "Łukasz Żółć"),
+        account("handle", "nickname", "saved.handle"),
+        account("surname", "Kowalski"),
+        account("similar", "Kowalskii"),
+        account("unknown", "unrelated"),
+        account("conflict", "Jan Kowalski"),
+      ],
+      [
+        ...members,
+        {
+          id: "hint",
+          fullName: "Anna Nowak",
+          discordHandleHint: "saved.handle",
+        },
+      ],
+      ["exact"],
+    );
+
+    expect(
+      result.map(({ id, match, memberId }) => ({ id, match, memberId })),
+    ).toEqual([
+      { id: "conflict", match: "conflict", memberId: "" },
+      { id: "unknown", match: "none", memberId: "" },
+      { id: "similar", match: "similar", memberId: "" },
+      { id: "surname", match: "surname", memberId: "" },
+      { id: "handle", match: "account", memberId: "hint" },
+      { id: "exact", match: "exact", memberId: "polish" },
+    ]);
+  });
+
+  it("marks ambiguous names, conflicting hints and duplicate accounts as conflicts", () => {
+    const scenarios = [
+      {
+        accounts: [account("a")],
+        members: [...members, { id: "duplicate", fullName: "Jan Kowalski" }],
+      },
+      {
+        accounts: [account("a")],
+        members: [
+          ...members,
+          { id: "hint", fullName: "Anna Nowak", discordHandleHint: "jan.dc" },
+        ],
+      },
+      { accounts: [account("a"), account("b")], members },
+    ];
+    for (const scenario of scenarios) {
+      const result = suggestBulkAccountMembers(
+        scenario.accounts,
+        scenario.members,
+      );
+      expect(result).toHaveLength(scenario.accounts.length);
+      for (const [index, item] of scenario.accounts.entries()) {
+        expect(result[index]).toMatchObject({
+          id: item.id,
+          match: "conflict",
+          memberId: "",
+        });
+      }
+    }
+  });
+
+  it("keeps a full name exact when the saved handle points to the same person", () => {
+    expect(
+      suggestBulkAccountMembers(
+        [account("a")],
+        [
+          {
+            id: "exact",
+            fullName: "Jan Kowalski",
+            discordHandleHint: "jan.dc",
+          },
+        ],
+      )[0],
+    ).toMatchObject({ match: "exact", memberId: "exact" });
+  });
+
+  it("sorts names alphabetically within a level without changing the source order", () => {
+    const accounts = [
+      account("z", "Zebra"),
+      account("a", "Ala"),
+      account("b", "Ala"),
+    ];
+    expect(
+      suggestBulkAccountMembers(accounts, members).map(({ id }) => id),
+    ).toEqual(["a", "b", "z"]);
+    expect(accounts.map(({ id }) => id)).toEqual(["z", "a", "b"]);
+  });
+
   it("preselects unique full names, but never surname-only matches", () => {
     expect(suggestBulkAccountMembers([account("a")], members)[0].memberId).toBe(
       "exact",
