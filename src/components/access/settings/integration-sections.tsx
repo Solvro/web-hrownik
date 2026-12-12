@@ -52,6 +52,7 @@ async function memberOptions() {
       id: member.id,
       fullName: member.fullName,
       discordHandleHint: member.discordHandleHint,
+      githubUsername: member.githubUsername,
     })
     .from(member)
     .orderBy(asc(member.fullName));

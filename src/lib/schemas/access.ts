@@ -203,7 +203,12 @@ export const accountLinkInputSchema = z.union([
 
 export type AccountLinkInput = z.infer<typeof accountLinkInputSchema>;
 
-export const bulkDiscordLinkFormSchema = z
+export const bulkAccountLinkProviderSchema = z.enum(["discord", "github"]);
+export type BulkAccountLinkProvider = z.infer<
+  typeof bulkAccountLinkProviderSchema
+>;
+
+export const bulkAccountLinkFormSchema = z
   .object({
     links: z.array(
       z.object({
@@ -230,11 +235,11 @@ export const bulkDiscordLinkFormSchema = z
     }
   });
 
-export type BulkDiscordLinkFormValues = z.infer<
-  typeof bulkDiscordLinkFormSchema
+export type BulkAccountLinkFormValues = z.infer<
+  typeof bulkAccountLinkFormSchema
 >;
 
-export const bulkDiscordLinksSchema = bulkDiscordLinkFormSchema
+export const bulkAccountLinksSchema = bulkAccountLinkFormSchema
   .refine(
     ({ links }) =>
       links.filter(({ memberId }) => memberId !== "").length <= 500,

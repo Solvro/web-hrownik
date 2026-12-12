@@ -215,6 +215,19 @@ export function installFakeGithubOrg(
     world.writes.push(description);
   };
 
+  client.getGithubUserNames.mockImplementation(async (accounts) => {
+    if (world.readError !== null) {
+      throw world.readError;
+    }
+    return new Map(
+      accounts
+        .filter(({ isBot }) => !isBot)
+        .map(({ externalId }) => [
+          externalId,
+          userById(world, Number(externalId))?.name ?? null,
+        ]),
+    );
+  });
   client.listOrgMembers.mockImplementation(
     read(() =>
       [...world.members].map(([id, role]) => ({

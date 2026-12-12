@@ -1,9 +1,11 @@
+import type { BulkAccountLinkProvider } from "@/lib/schemas/access";
 import { foldCaseAndDiacritics } from "@/lib/text-matching";
 
 interface MemberOption {
   id: string;
   fullName: string;
   discordHandleHint?: string | null;
+  githubUsername?: string | null;
 }
 
 export interface AccountNameSuggestion extends MemberOption {
@@ -35,13 +37,19 @@ export function suggestBulkAccountMembers(
   }[],
   members: readonly MemberOption[],
   linkedMemberIds: readonly string[] = [],
+  provider: BulkAccountLinkProvider = "discord",
 ) {
   const rows = accounts.map((account) => {
     const names = suggestAccountMembers(account.displayName, members);
     const handle = normalizeHandle(account.handle);
     const handles = members.filter(
       (member) =>
-        handle !== "" && normalizeHandle(member.discordHandleHint) === handle,
+        handle !== "" &&
+        normalizeHandle(
+          provider === "github"
+            ? member.githubUsername
+            : member.discordHandleHint,
+        ) === handle,
     );
     const confident = new Set([
       ...names.filter(({ reason }) => reason === "exact").map(({ id }) => id),

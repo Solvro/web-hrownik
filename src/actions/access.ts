@@ -17,7 +17,7 @@ import { section } from "@/db/schema/sections";
 import { linkAccountToMember } from "@/lib/access/accounts";
 import { recordAccessEvent } from "@/lib/access/audit";
 import { canApplyOperation } from "@/lib/access/authorization";
-import { linkDiscordAccounts } from "@/lib/access/bulk-discord-links";
+import { linkAccounts } from "@/lib/access/bulk-account-links";
 import {
   ROOT_TARGET_KIND,
   keyOfOperation,
@@ -76,7 +76,8 @@ import type {
   AccessExceptionFormValues,
   AccessRuleFormValues,
   AccountLinkInput,
-  BulkDiscordLinkFormValues,
+  BulkAccountLinkFormValues,
+  BulkAccountLinkProvider,
   IgnoreExternalAccountValues,
   OperationIdentity,
   ParsedOperationIdentity,
@@ -89,7 +90,8 @@ import {
   accessRuleFormSchema,
   accountLinkInputSchema,
   applyAccessActionsSchema,
-  bulkDiscordLinksSchema,
+  bulkAccountLinkProviderSchema,
+  bulkAccountLinksSchema,
   ignoreExternalAccountSchema,
 } from "@/lib/schemas/access";
 import { emptyToNull } from "@/lib/utils";
@@ -391,36 +393,42 @@ export async function commitAccountLink(
   return { executions };
 }
 
-function bulkDiscordLinkMutation(
-  input: BulkDiscordLinkFormValues,
+function bulkAccountLinkMutation(
+  provider: BulkAccountLinkProvider,
+  input: BulkAccountLinkFormValues,
   actorMemberId: string,
 ) {
-  const { links } = bulkDiscordLinksSchema.parse(input);
+  const parsedProvider = bulkAccountLinkProviderSchema.parse(provider);
+  const { links } = bulkAccountLinksSchema.parse(input);
   const selected = links.filter(({ memberId }) => memberId !== "");
   return {
     mutate: async (tx: Transaction) =>
-      linkDiscordAccounts(tx, selected, actorMemberId),
+      linkAccounts(tx, parsedProvider, selected, actorMemberId),
     memberIds: selected.map(({ memberId }) => memberId),
   };
 }
 
-export async function previewBulkDiscordLinks(
-  input: BulkDiscordLinkFormValues,
+export async function previewBulkAccountLinks(
+  provider: BulkAccountLinkProvider,
+  input: BulkAccountLinkFormValues,
 ): Promise<AccessPreview> {
   const permissions = await requireIntegrationsWrite();
-  const { mutate, memberIds } = bulkDiscordLinkMutation(
+  const { mutate, memberIds } = bulkAccountLinkMutation(
+    provider,
     input,
     permissions.memberId,
   );
   return previewAccessChanges(mutate, { memberIds, permissions });
 }
 
-export async function commitBulkDiscordLinks(
-  input: BulkDiscordLinkFormValues,
+export async function commitBulkAccountLinks(
+  provider: BulkAccountLinkProvider,
+  input: BulkAccountLinkFormValues,
   approved: AccessApprovals,
 ) {
   const permissions = await requireIntegrationsWrite();
-  const { mutate, memberIds } = bulkDiscordLinkMutation(
+  const { mutate, memberIds } = bulkAccountLinkMutation(
+    provider,
     input,
     permissions.memberId,
   );

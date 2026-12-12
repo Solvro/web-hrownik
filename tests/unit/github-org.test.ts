@@ -10,6 +10,7 @@ import {
   createOrgTeam,
   getGithubUserById,
   getGithubUserByLogin,
+  getGithubUserNames,
   getInstallationHealth,
   getOrgMembership,
   getRepoById,
@@ -536,5 +537,122 @@ describe("listTeamImmediateMembers", () => {
     expect(fake.calls).toHaveLength(2);
     const second = fake.calls[1]?.body as { variables: Record<string, string> };
     expect(second.variables).toMatchObject({ n0: "T_big", c0: "CUR1" });
+  });
+});
+
+const profileAccount = (id: number) => ({
+  externalId: String(id),
+  handle: `user-${String(id)}`,
+  isBot: false,
+});
+
+describe("getGithubUserNames", () => {
+  it("batches profiles, deduplicates ids and skips bots and email invitations", async () => {
+    const fake = createFake((_url, _init, body) => {
+      const request = body as {
+        query: string;
+        variables: Record<string, string>;
+      };
+      expect(request.query).toContain("databaseId name");
+      return {
+        body: {
+          data: Object.fromEntries(
+            Object.entries(request.variables).map(([key, login]) => [
+              key.replace("l", "u"),
+              {
+                databaseId: Number(login.replace("user-", "")),
+                name: ` Name ${login} `,
+              },
+            ]),
+          ),
+        },
+      };
+    });
+    const accounts = Array.from({ length: 103 }, (_, index) =>
+      profileAccount(index + 1),
+    );
+    const names = await getGithubUserNames([
+      ...accounts,
+      profileAccount(1),
+      { ...profileAccount(104), isBot: true },
+      { ...profileAccount(105), handle: "dependabot[bot]" },
+      { externalId: "email:a@example.com", handle: null, isBot: false },
+    ]);
+    expect(fake.calls).toHaveLength(3);
+    expect(names.size).toBe(103);
+    expect(names.get("1")).toBe("Name user-1");
+    expect(names.get("103")).toBe("Name user-103");
+  });
+
+  it("does not assign a reused login's name to the old numeric id", async () => {
+    createFake(() => ({
+      body: {
+        data: {
+          u0: { databaseId: 99, name: "Someone else" },
+          u1: { databaseId: 2, name: null },
+          u2: null,
+          u3: { databaseId: 4, name: "  " },
+        },
+      },
+    }));
+    expect(
+      await getGithubUserNames([
+        profileAccount(1),
+        profileAccount(2),
+        profileAccount(3),
+        profileAccount(4),
+      ]),
+    ).toEqual(
+      new Map([
+        ["2", null],
+        ["4", null],
+      ]),
+    );
+  });
+
+  it("keeps partial data when a profile disappeared during the scan", async () => {
+    createFake(() => ({
+      body: {
+        data: { u0: null, u1: { databaseId: 2, name: "Anna Nowak" } },
+        errors: [
+          {
+            type: "NOT_FOUND",
+            path: ["u0"],
+            message: "Could not resolve to a User",
+          },
+        ],
+      },
+    }));
+    expect(
+      await getGithubUserNames([profileAccount(1), profileAccount(2)]),
+    ).toEqual(new Map([["2", "Anna Nowak"]]));
+  });
+
+  it("does not swallow permission errors mixed with missing users", async () => {
+    createFake(() => ({
+      body: {
+        data: { u0: null, u1: null },
+        errors: [
+          { type: "NOT_FOUND", path: ["u0"], message: "User missing" },
+          { type: "FORBIDDEN", path: ["u1"], message: "Denied" },
+        ],
+      },
+    }));
+    await expect(
+      getGithubUserNames([profileAccount(1), profileAccount(2)]),
+    ).rejects.toThrow();
+  });
+
+  it("does not call GitHub for an empty inventory", async () => {
+    const fake = createFake(() => {
+      throw new Error("unexpected API call");
+    });
+    expect(await getGithubUserNames([])).toEqual(new Map());
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("propagates failures rather than publishing partially enriched inventory", async () => {
+    createFake(() => ({ status: 500, body: { message: "unavailable" } }));
+    await expect(getGithubUserNames([profileAccount(1)])).rejects.toThrow();
   });
 });

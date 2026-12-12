@@ -46,7 +46,7 @@ import { ignoreExternalAccountSchema } from "@/lib/schemas/access";
 import { showActionError } from "@/lib/show-action-error";
 
 import { AccessExceptionDialog } from "./access-exception-dialog";
-import { BulkDiscordLinksDialog } from "./bulk-discord-links-dialog";
+import { BulkAccountLinksDialog } from "./bulk-account-links-dialog";
 import { useAccessConfirmedSubmit } from "./use-access-confirmed-submit";
 import { useApplyOperations } from "./use-apply-operations";
 
@@ -140,6 +140,7 @@ function LinkDialog({
     id: string;
     fullName: string;
     discordHandleHint?: string | null;
+    githubUsername?: string | null;
   }[];
 }) {
   const router = useRouter();
@@ -321,6 +322,7 @@ export function ExternalAccountsTable({
     id: string;
     fullName: string;
     discordHandleHint?: string | null;
+    githubUsername?: string | null;
   }[];
   linkedMemberIds?: string[];
   labels: DescribeLabels;
@@ -333,8 +335,9 @@ export function ExternalAccountsTable({
   return (
     <div className="space-y-3">
       {dialog}
-      {provider === "discord" && canEdit ? (
-        <BulkDiscordLinksDialog
+      {(provider === "discord" || provider === "github") && canEdit ? (
+        <BulkAccountLinksDialog
+          provider={provider}
           accounts={accounts}
           members={members}
           linkedMemberIds={linkedMemberIds}
