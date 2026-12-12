@@ -34,6 +34,7 @@ import type {
   ScanScope,
   ScannedAccount,
 } from "./providers/types";
+import { deduplicateScanMemberships } from "./scan-memberships";
 import type { AccessProviderKey } from "./types";
 
 export interface ScanOutcome {
@@ -135,10 +136,18 @@ export async function upsertAccounts(
   if (accounts.length === 0) {
     return new Map();
   }
+  // A collaborator may appear in several repository responses. Keep the
+  // first account, preserving richer org/team data over repo-only data.
+  const uniqueAccounts = new Map<string, ScannedAccount>();
+  for (const account of accounts) {
+    if (!uniqueAccounts.has(account.externalId)) {
+      uniqueAccounts.set(account.externalId, account);
+    }
+  }
   const rows = await executor
     .insert(externalAccount)
     .values(
-      accounts.map((account) => ({
+      [...uniqueAccounts.values()].map((account) => ({
         provider,
         externalId: account.externalId,
         handle: account.handle,
@@ -342,26 +351,28 @@ async function replaceMemberships(
     }
   }
 
-  const rows = result.memberships.flatMap((membership) => {
-    const accountId = accountIds.get(membership.accountExternalId);
-    return accountId === undefined
-      ? []
-      : [
-          {
-            externalAccountId: accountId,
-            provider: provider.key,
-            targetKind: membership.targetKind,
-            targetId: membership.targetId,
-            state: membership.state,
-            accessLevel: membership.level,
-            externalRef: membership.externalRef,
-            expiresAt: membership.expiresAt,
-            detail: membership.detail,
-            seenVia: "scan" as const,
-            seenAt: now,
-          },
-        ];
-  });
+  const rows = deduplicateScanMemberships(result.memberships).flatMap(
+    (membership) => {
+      const accountId = accountIds.get(membership.accountExternalId);
+      return accountId === undefined
+        ? []
+        : [
+            {
+              externalAccountId: accountId,
+              provider: provider.key,
+              targetKind: membership.targetKind,
+              targetId: membership.targetId,
+              state: membership.state,
+              accessLevel: membership.level,
+              externalRef: membership.externalRef,
+              expiresAt: membership.expiresAt,
+              detail: membership.detail,
+              seenVia: "scan" as const,
+              seenAt: now,
+            },
+          ];
+    },
+  );
   if (rows.length > 0) {
     await tx
       .insert(externalMembership)

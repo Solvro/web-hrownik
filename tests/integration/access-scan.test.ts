@@ -120,6 +120,44 @@ describe("runAccessScan", () => {
     expect(scan?.finishedAt).not.toBeNull();
   });
 
+  it("deduplicates accounts from multiple sources and keeps the first profile", async () => {
+    provider.platform.accounts.push(
+      scannedAccount("1", { handle: "repo-only" }),
+    );
+    const outcome = await runAccessScan(provider);
+    expect(outcome.status).toBe("succeeded");
+    expect(outcome.stats.accounts).toBe(2);
+    expect((await accountByExternalId("1")).handle).toBe("user-1");
+  });
+
+  it("deduplicates overlapping membership observations before upserting", async () => {
+    const active = scannedMembership("1", discordRole("r1"), {
+      level: "member",
+    });
+    provider.platform.accounts.push(
+      scannedAccount("1", { handle: "repo-only" }),
+    );
+    provider.platform.memberships.push(
+      active,
+      { ...active },
+      { ...active, state: "invited", externalRef: "invite" },
+      { ...active, state: "invite_failed", detail: "Zaproszenie wygasło." },
+    );
+
+    // Exercise both an initial snapshot and a repeated refresh.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const outcome = await runAccessScan(provider);
+      expect(outcome.status).toBe("succeeded");
+      expect(outcome.stats).toMatchObject({ accounts: 2, memberships: 3 });
+      const account = await accountByExternalId("1");
+      expect(account.handle).toBe("user-1");
+      expect(await membershipsOf(account.id)).toEqual([
+        "discord_guild:guild:member",
+        "discord_role:r1:member",
+      ]);
+    }
+  });
+
   it("replaces the previous snapshot and marks vanished targets", async () => {
     await runAccessScan(provider);
     provider.platform.memberships = [scannedMembership("1", provider.root)];
