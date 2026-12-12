@@ -1,7 +1,15 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check, FileWarning, Plus, Save, Trash2, X } from "lucide-react";
+import {
+  Check,
+  FileWarning,
+  Plus,
+  Save,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
 
@@ -187,7 +195,10 @@ export function ProjectForm({
                     className="max-w-48 shrink-0 truncate"
                     title={suggestedSlug}
                   >
-                    {suggestedSlug === "" ? "Sugestia" : suggestedSlug}
+                    <Sparkles aria-hidden="true" data-icon="inline-start" />
+                    <span className="truncate">
+                      {suggestedSlug === "" ? "Sugestia" : suggestedSlug}
+                    </span>
                   </Button>
                 ) : null}
               </div>

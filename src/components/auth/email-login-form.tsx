@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { LogIn } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
 
 import { Button } from "@/components/ui/button";
@@ -97,6 +98,7 @@ export function EmailLoginForm() {
           )}
         />
         <Button type="submit" size="lg" disabled={isSubmitting}>
+          <LogIn aria-hidden="true" data-icon="inline-start" />
           {isSubmitting ? "Logowanie…" : "Zaloguj się"}
         </Button>
       </FieldGroup>

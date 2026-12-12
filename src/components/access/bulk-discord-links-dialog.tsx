@@ -5,8 +5,10 @@ import {
   AlertTriangle,
   Check,
   CircleAlert,
+  Link2,
   Save,
   SkipForward,
+  X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -172,6 +174,7 @@ export function BulkDiscordLinksDialog({
       >
         <DialogTrigger asChild>
           <Button type="button" variant="outline" disabled={rows.length === 0}>
+            <Link2 aria-hidden="true" data-icon="inline-start" />
             Powiąż konta hurtowo…
           </Button>
         </DialogTrigger>
@@ -284,7 +287,10 @@ export function BulkDiscordLinksDialog({
                                       field.onChange("");
                                     }}
                                   >
-                                    <SkipForward aria-hidden="true" />
+                                    <SkipForward
+                                      aria-hidden="true"
+                                      data-icon="inline-start"
+                                    />
                                     Pomiń konto
                                   </Button>
                                 )}
@@ -311,10 +317,11 @@ export function BulkDiscordLinksDialog({
                   setOpen(false);
                 }}
               >
+                <X aria-hidden="true" data-icon="inline-start" />
                 Anuluj
               </Button>
               <Button type="submit" disabled={pending || selectedCount === 0}>
-                <Save aria-hidden="true" />
+                <Save aria-hidden="true" data-icon="inline-start" />
                 {pending ? "Sprawdzanie…" : `Zapisz wybrane (${selectedCount})`}
               </Button>
             </DialogFooter>
