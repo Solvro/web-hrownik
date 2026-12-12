@@ -3,8 +3,9 @@ import type { IssuesEvent } from "@octokit/webhooks-types";
 import { db } from "@/db";
 import { githubActivityEvent } from "@/db/schema/github";
 import { isBotLogin } from "@/lib/integrations/github-activity";
-import { findMemberIdByGithubLogin } from "@/lib/integrations/github-members";
 import { resolveRepo } from "@/lib/integrations/github-repositories";
+
+import { memberForWebhookUser } from "./accounts";
 
 export async function handleIssuesEvent(payload: IssuesEvent) {
   if (payload.action !== "opened") {
@@ -25,7 +26,7 @@ export async function handleIssuesEvent(payload: IssuesEvent) {
     .values({
       projectRepositoryId: repo.id,
       projectId: repo.projectId,
-      memberId: await findMemberIdByGithubLogin(login),
+      memberId: await memberForWebhookUser(payload.issue.user),
       githubLogin: login,
       authorName: null,
       authorEmail: null,

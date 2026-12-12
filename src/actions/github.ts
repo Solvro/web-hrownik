@@ -32,10 +32,8 @@ import {
   previewAccessChanges,
 } from "@/lib/access/operations";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
-import { acceptLoginRename } from "@/lib/access/providers/github-identity";
 import { insertAccessRule } from "@/lib/access/rules";
 import { getCurrentMember } from "@/lib/current-member";
-import { reattributeActivityForMember } from "@/lib/integrations/github-activity";
 import { githubLoginEquals } from "@/lib/integrations/github-members";
 import type { OrgTeam } from "@/lib/integrations/github-org";
 import {
@@ -175,26 +173,6 @@ async function requireIntegrationsWrite() {
     throw new Error("Tylko zarząd może zarządzać integracjami.");
   }
   return permissions;
-}
-
-/**
- * Makes the member's profile login follow the linked GitHub account after a
- * rename on GitHub, and re-attributes activity to it. Changes no access.
- */
-export async function acceptGithubLoginRename(accountId: string) {
-  const permissions = await requireIntegrationsWrite();
-  const { memberId } = await db.transaction(async (tx) => {
-    const accepted = await acceptLoginRename(
-      tx,
-      accountId,
-      permissions.memberId,
-    );
-    await reattributeActivityForMember(accepted.memberId, accepted.login, tx);
-    return accepted;
-  });
-  revalidatePath("/settings/github");
-  revalidatePath(`/members/${memberId}`);
-  revalidatePath("/members");
 }
 
 export interface GithubAccountLookup {

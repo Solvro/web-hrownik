@@ -1,8 +1,10 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { Transaction } from "@/db";
+import { externalAccount } from "@/db/schema/access";
 import { member, memberEmail } from "@/db/schema/members";
 import { roleAssignment } from "@/db/schema/roles";
+import { syncLinkedGithubProfiles } from "@/lib/access/github-profile";
 import { reattributeActivityForMember } from "@/lib/integrations/github-activity";
 import { setMemberHrNote } from "@/lib/member-hr-notes";
 import type { MemberFormValues } from "@/lib/schemas/members";
@@ -30,6 +32,18 @@ export async function updateMemberRecord(
   tx: Transaction,
   { memberId, values, fullAccess, roleAssignments }: UpdateMemberRecordInput,
 ): Promise<void> {
+  // Match scan/link lock ordering (account before profile). Once a concurrent
+  // rename commits, the following UPDATE reads the new handle in a fresh snapshot.
+  await tx
+    .select({ id: externalAccount.id })
+    .from(externalAccount)
+    .where(
+      and(
+        eq(externalAccount.memberId, memberId),
+        eq(externalAccount.provider, "github"),
+      ),
+    )
+    .for("update");
   await tx
     .update(member)
     .set({
@@ -41,7 +55,9 @@ export async function updateMemberRecord(
         }),
       ...(fullAccess &&
         values.githubUsername !== undefined && {
-          githubUsername: emptyToNull(values.githubUsername),
+          // Read the linked handle in the UPDATE itself: a scan can rename
+          // the account after the form was validated.
+          githubUsername: sql`coalesce((select ${externalAccount.handle} from ${externalAccount} where ${externalAccount.memberId} = ${member.id} and ${externalAccount.provider} = 'github'), ${emptyToNull(values.githubUsername)})`,
         }),
       ...(fullAccess &&
         values.discordHandleHint !== undefined && {
@@ -126,7 +142,23 @@ export async function updateMemberRecord(
     }
   }
 
-  const githubUsername = emptyToNull(values.githubUsername);
+  // A first link may have committed while this edit waited for the profile
+  // row. Reconcile from a fresh statement snapshot before completing the edit.
+  const linked = await tx.query.externalAccount.findFirst({
+    columns: { id: true },
+    where: and(
+      eq(externalAccount.memberId, memberId),
+      eq(externalAccount.provider, "github"),
+    ),
+  });
+  if (linked !== undefined) {
+    await syncLinkedGithubProfiles(tx, [linked.id]);
+  }
+  const saved = await tx.query.member.findFirst({
+    columns: { githubUsername: true },
+    where: eq(member.id, memberId),
+  });
+  const githubUsername = saved?.githubUsername ?? null;
   if (githubUsername !== null) {
     await reattributeActivityForMember(memberId, githubUsername, tx);
   }

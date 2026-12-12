@@ -11,9 +11,8 @@ import {
 } from "@/lib/integrations/github-members";
 import { getGithubUserByLogin } from "@/lib/integrations/github-org";
 import { GithubRateLimitError } from "@/lib/integrations/github-rate-limit";
-import { accessIdSchema } from "@/lib/schemas/access";
 
-import { recordAccessEvent } from "../audit";
+import { syncLinkedGithubProfiles } from "../github-profile";
 import type { Discrepancy, TargetRef } from "../types";
 import { readMissingLogins } from "./github-scan";
 import type { ProviderDiscrepancyContext } from "./types";
@@ -188,123 +187,6 @@ export async function listGithubIdentityDiscrepancies(
   return discrepancies;
 }
 
-export interface GithubLoginRenameProposal {
-  accountId: string;
-  memberId: string;
-  memberName: string;
-  /** What `member.github_username` says now. */
-  currentLogin: string | null;
-  /** The linked account's login on GitHub. */
-  githubLogin: string;
-}
-
-/**
- * Linked accounts whose login differs from the member's profile — after a
- * rename on GitHub, or a manual link by the board.
- */
-export async function listGithubLoginRenames(
-  executor: DatabaseExecutor = db,
-): Promise<GithubLoginRenameProposal[]> {
-  const rows = await executor
-    .select({
-      accountId: externalAccount.id,
-      handle: externalAccount.handle,
-      memberId: member.id,
-      memberName: member.fullName,
-      login: member.githubUsername,
-    })
-    .from(externalAccount)
-    .innerJoin(member, eq(member.id, externalAccount.memberId))
-    .where(
-      and(
-        eq(externalAccount.provider, "github"),
-        isNotNull(externalAccount.handle),
-      ),
-    );
-  return rows.flatMap((row) =>
-    row.handle !== null &&
-    normalizeGithubLogin(row.handle) !== normalizeGithubLogin(row.login ?? "")
-      ? [
-          {
-            accountId: row.accountId,
-            memberId: row.memberId,
-            memberName: row.memberName,
-            currentLogin: row.login,
-            githubLogin: row.handle,
-          },
-        ]
-      : [],
-  );
-}
-
-/**
- * Makes the profile follow the linked account's login. Changes no access;
- * the caller re-attributes activity to the new login.
- */
-export async function acceptLoginRename(
-  executor: DatabaseExecutor,
-  accountId: string,
-  actorMemberId: string | null,
-): Promise<{ memberId: string; login: string }> {
-  const account = await executor.query.externalAccount.findFirst({
-    where: eq(externalAccount.id, accessIdSchema.parse(accountId)),
-  });
-  if (
-    account?.provider !== "github" ||
-    account.memberId === null ||
-    account.handle === null
-  ) {
-    throw new Error("To konto GitHub nie jest powiązane z członkiem.");
-  }
-  const login = account.handle;
-  const clash = await executor
-    .select({ id: member.id })
-    .from(member)
-    .where(
-      and(
-        ne(member.id, account.memberId),
-        githubLoginEquals(member.githubUsername, login),
-      ),
-    )
-    // Locks conflicting rows, so a concurrent edit can't slip in between
-    // this check and the update.
-    .for("update")
-    .limit(1);
-  if (clash.length > 0) {
-    throw new Error(
-      "Ten login jest już zapisany u innego członka. Najpierw rozwiąż ten konflikt.",
-    );
-  }
-  const current = await executor.query.member.findFirst({
-    where: eq(member.id, account.memberId),
-  });
-  await executor
-    .update(member)
-    .set({ githubUsername: login })
-    .where(eq(member.id, account.memberId));
-  await recordAccessEvent(executor, {
-    provider: "github",
-    action: "login_rename_accepted",
-    externalAccountId: account.id,
-    memberId: account.memberId,
-    subjectSnapshot: {
-      memberName: current?.fullName ?? null,
-      account: {
-        accountId: account.id,
-        externalId: account.externalId,
-        handle: login,
-        displayName: account.displayName,
-      },
-    },
-    detail:
-      current?.githubUsername == null
-        ? `Login GitHub w profilu ustawiony na ${login}.`
-        : `Zmiana loginu GitHub w profilu z ${current.githubUsername} na ${login}.`,
-    triggeredByMemberId: actorMemberId,
-  });
-  return { memberId: account.memberId, login };
-}
-
 export interface ResolvedGithubAccount {
   externalId: string;
   handle: string;
@@ -413,11 +295,23 @@ export async function linkResolvedGithubAccount(
     })
     .returning({ id: externalAccount.id });
   if (inserted.length > 0) {
+    await syncLinkedGithubProfiles(
+      executor,
+      inserted.map(({ id }) => id),
+      true,
+    );
     return;
   }
-  await executor
+  const linked = await executor
     .update(externalAccount)
-    .set(link)
+    .set({
+      ...link,
+      handle: account.handle,
+      avatarUrl: account.avatarUrl,
+      matchHints: [
+        { field: "githubUsername", value: account.handle, authoritative: true },
+      ],
+    })
     .where(
       and(
         eq(externalAccount.provider, "github"),
@@ -425,5 +319,11 @@ export async function linkResolvedGithubAccount(
         isNull(externalAccount.memberId),
         ne(externalAccount.disposition, "ignored"),
       ),
-    );
+    )
+    .returning({ id: externalAccount.id });
+  await syncLinkedGithubProfiles(
+    executor,
+    linked.map(({ id }) => id),
+    true,
+  );
 }

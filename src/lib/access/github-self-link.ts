@@ -8,6 +8,7 @@ import { reattributeActivityForMember } from "@/lib/integrations/github-activity
 import { githubLoginEquals } from "@/lib/integrations/github-members";
 
 import { AccountLinkConflictError, linkAccountToMember } from "./accounts";
+import { syncLinkedGithubProfiles } from "./github-profile";
 
 export interface GithubAccountToLink {
   externalId: string;
@@ -113,6 +114,7 @@ export async function selfLinkGithubAccount(
         .update(externalAccount)
         .set({ handle: identity.handle, displayName: identity.displayName })
         .where(eq(externalAccount.id, existing.id));
+      await syncLinkedGithubProfiles(tx, [existing.id]);
       return "same";
     }
     if (existing?.memberId !== null && existing?.memberId !== undefined) {

@@ -26,6 +26,7 @@ import {
   externalMembership,
 } from "@/db/schema/access";
 
+import { syncLinkedGithubProfiles } from "./github-profile";
 import { withProviderLock } from "./locks";
 import { findAuthoritativeMatch, loadMatchableMembers } from "./match";
 import type {
@@ -177,6 +178,12 @@ export async function upsertAccounts(
       id: externalAccount.id,
       externalId: externalAccount.externalId,
     });
+  if (provider === "github") {
+    await syncLinkedGithubProfiles(
+      executor,
+      rows.map(({ id }) => id),
+    );
+  }
   return new Map(rows.map((row) => [row.externalId, row.id]));
 }
 
@@ -233,6 +240,9 @@ async function linkAuthoritativeMatches(
       .set({ memberId, disposition: "linked", linkSource: "matched" })
       .where(eq(externalAccount.id, ids[0]))
       .returning();
+    if (provider.key === "github") {
+      await syncLinkedGithubProfiles(tx, [account.id], true);
+    }
     await tx.insert(accessEvent).values({
       provider: provider.key,
       action: "link",

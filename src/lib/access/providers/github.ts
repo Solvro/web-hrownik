@@ -382,20 +382,51 @@ async function scanAll(): Promise<ScanResult> {
   const scannedIds = new Set(
     result.accounts.map(({ externalId }) => externalId),
   );
-  const extra: GithubScanExtra = {
-    renames: findRenames(result.accounts, storedHandles),
-    teamRepos: repos?.teamRepos,
-  };
-  const accounts = [
+  const allAccounts = [
     ...result.accounts,
     ...(repos?.accounts.filter(
       ({ externalId }) => !scannedIds.has(externalId),
     ) ?? []),
   ];
-  const names = await getGithubUserNames(accounts);
+  // Linked accounts can be outside the organization and all repositories.
+  // Resolve unseen identities by ID so an old login can never select a new owner.
+  const seenIds = new Set(allAccounts.map(({ externalId }) => externalId));
+  const linked = await db
+    .select({ externalId: externalAccount.externalId })
+    .from(externalAccount)
+    .where(
+      and(
+        eq(externalAccount.provider, "github"),
+        isNotNull(externalAccount.memberId),
+      ),
+    );
+  const unseenIds = linked
+    .map(({ externalId }) => externalId)
+    .filter((id) => !seenIds.has(id) && !isEmailAccountId(id));
+  for (
+    let offset = 0;
+    offset < unseenIds.length;
+    offset += LOOKUP_CONCURRENCY
+  ) {
+    const users = await Promise.all(
+      unseenIds
+        .slice(offset, offset + LOOKUP_CONCURRENCY)
+        .map(async (id) => getGithubUserById(Number(id))),
+    );
+    for (const user of users) {
+      if (user !== null) {
+        allAccounts.push(userAccount(user, { isBot: user.type === "Bot" }));
+      }
+    }
+  }
+  const extra: GithubScanExtra = {
+    renames: findRenames(allAccounts, storedHandles),
+    teamRepos: repos?.teamRepos,
+  };
+  const names = await getGithubUserNames(allAccounts);
   return {
     ...result,
-    accounts: accounts.map((account) => ({
+    accounts: allAccounts.map((account) => ({
       ...account,
       displayName: names.get(account.externalId) ?? account.displayName,
     })),
@@ -587,8 +618,7 @@ function orgMembershipOf(
 
 /**
  * Writes what a scan learned that isn't part of the generic snapshot: login
- * changes (audit only — `member.github_username` follows when the board
- * accepts).
+ * changes in the audit log. Linked profiles are mirrored by upsertAccounts.
  */
 async function persistGithubScan(
   tx: Transaction,

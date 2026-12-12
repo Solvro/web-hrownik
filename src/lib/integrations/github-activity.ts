@@ -13,12 +13,15 @@ import {
 
 import type { DatabaseExecutor } from "@/db";
 import { db } from "@/db";
+import { externalAccount } from "@/db/schema/access";
 import { githubActivityEvent, projectRepository } from "@/db/schema/github";
 import { member, memberEmail } from "@/db/schema/members";
 import { env } from "@/env";
 
 import { getGithubOctokit } from "./github";
 import {
+  findMemberIdByGithubLogin,
+  getMemberIdsByGithubLogin,
   githubLoginEquals,
   normalizeEmail,
   normalizeGithubLogin,
@@ -78,25 +81,6 @@ interface NewActivityEvent {
   title: string;
 }
 
-async function getMemberIdByGithubLogin(): Promise<Map<string, string>> {
-  const membersWithGithub = await db.query.member.findMany({
-    where: isNotNull(member.githubUsername),
-    columns: { id: true, githubUsername: true },
-    orderBy: [asc(member.createdAt), asc(member.id)],
-  });
-  const map = new Map<string, string>();
-  for (const row of membersWithGithub) {
-    if (row.githubUsername === null) {
-      continue;
-    }
-    const key = normalizeGithubLogin(row.githubUsername);
-    if (key !== "" && !map.has(key)) {
-      map.set(key, row.id);
-    }
-  }
-  return map;
-}
-
 async function getMemberIdByEmail(): Promise<Map<string, string>> {
   const rows = await db
     .select({ id: member.id, email: memberEmail.email })
@@ -125,6 +109,12 @@ export async function reattributeActivityForMember(
   githubUsername: string,
   executor: DatabaseExecutor = db,
 ): Promise<number> {
+  // A typed hint must never claim activity belonging to a linked account.
+  if (
+    (await findMemberIdByGithubLogin(githubUsername, executor)) !== memberId
+  ) {
+    return 0;
+  }
   const updated = await executor
     .update(githubActivityEvent)
     .set({ memberId })
@@ -236,6 +226,39 @@ export async function syncProjectRepositoryActivity(
   fullHistory = true,
   memberIdByEmail = new Map<string, string>(),
 ): Promise<number> {
+  const linked = await db
+    .select({
+      externalId: externalAccount.externalId,
+      memberId: externalAccount.memberId,
+    })
+    .from(externalAccount)
+    .where(
+      and(
+        eq(externalAccount.provider, "github"),
+        isNotNull(externalAccount.memberId),
+      ),
+    );
+  const byId = new Map(
+    linked.map((account) => [account.externalId, account.memberId]),
+  );
+  const linkedMembers = new Set(linked.map((account) => account.memberId));
+  const authorMember = (id: number | undefined, login: string | null) => {
+    if (id !== undefined) {
+      const owner = byId.get(String(id));
+      if (owner !== undefined) {
+        return owner;
+      }
+    }
+    const candidate =
+      login === null
+        ? undefined
+        : memberIdByLogin.get(normalizeGithubLogin(login));
+    return id !== undefined &&
+      candidate !== undefined &&
+      linkedMembers.has(candidate)
+      ? undefined
+      : candidate;
+  };
   const [owner, repoName] = repo.githubRepoFullName.split("/");
 
   const since = fullHistory ? undefined : await getSinceDate(repo.id);
@@ -263,9 +286,7 @@ export async function syncProjectRepositoryActivity(
       projectRepositoryId: repo.id,
       projectId: repo.projectId,
       memberId:
-        (author.githubLogin === null
-          ? undefined
-          : memberIdByLogin.get(normalizeGithubLogin(author.githubLogin))) ??
+        authorMember(commit.author?.id, author.githubLogin) ??
         (author.emailKey === null
           ? undefined
           : memberIdByEmail.get(author.emailKey)) ??
@@ -298,7 +319,7 @@ export async function syncProjectRepositoryActivity(
     events.push({
       projectRepositoryId: repo.id,
       projectId: repo.projectId,
-      memberId: memberIdByLogin.get(normalizeGithubLogin(login)) ?? null,
+      memberId: authorMember(item.user?.id, login) ?? null,
       githubLogin: login,
       authorName: null,
       authorEmail: null,
@@ -424,7 +445,7 @@ export async function syncRepositories(
     }));
   }
 
-  const memberIdByLogin = await getMemberIdByGithubLogin();
+  const memberIdByLogin = await getMemberIdsByGithubLogin();
   const memberIdByEmail = await getMemberIdByEmail();
   const fullHistory = options.fullHistory ?? true;
 
