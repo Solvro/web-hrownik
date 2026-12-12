@@ -162,6 +162,7 @@ const sectionAliasGroups = [
 ];
 
 const exactSectionAliases = new Map([
+  ["Machine Learning", "AI/ML"],
   ["Project management", "Management"],
   ["Project Management", "Management"],
   ["Promotion", "Promo"],
