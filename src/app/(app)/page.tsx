@@ -1,8 +1,8 @@
 import { inArray } from "drizzle-orm";
-import { HardDrive } from "lucide-react";
 
 import {
   appNavItems,
+  googleDrivePlaceholder,
   integrationSettingsHref,
 } from "@/components/app-nav-items";
 import type { DashboardCardItem } from "@/components/dashboard/dashboard-cards";
@@ -11,7 +11,11 @@ import {
   IntegrationStatus,
 } from "@/components/dashboard/dashboard-cards";
 import { OnboardingChecklist } from "@/components/members/onboarding-checklist";
-import { DiscordIcon, GithubIcon } from "@/components/social-icons";
+import {
+  DiscordIcon,
+  GithubIcon,
+  GoogleDriveIcon,
+} from "@/components/social-icons";
 import { db } from "@/db";
 import { member } from "@/db/schema/members";
 import { project } from "@/db/schema/projects";
@@ -24,7 +28,7 @@ import { can, filterNavItems, getMemberPermissions } from "@/lib/permissions";
 const PROVIDER_ICONS = {
   discord: DiscordIcon,
   github: GithubIcon,
-  google_drive: HardDrive,
+  google_drive: GoogleDriveIcon,
 } satisfies Record<AccessProviderKey, DashboardCardItem["icon"]>;
 
 export default async function DashboardPage() {
@@ -71,7 +75,7 @@ export default async function DashboardPage() {
   const accessSummary = can(permissions, "integrations", "read")
     ? await getDashboardAccessSummary(permissions)
     : [];
-  const integrations = accessSummary.map(
+  const integrations: DashboardCardItem[] = accessSummary.map(
     ({ key, label, total, unknownAccounts, groups }) => {
       const href = integrationSettingsHref(key);
       return {
@@ -90,6 +94,16 @@ export default async function DashboardPage() {
       };
     },
   );
+  if (can(permissions, "integrations", "read")) {
+    integrations.push({
+      ...googleDrivePlaceholder,
+      icon: GoogleDriveIcon,
+      summary: {
+        value: "Wkrótce",
+        description: "Integracja z Dyskiem Google",
+      },
+    });
+  }
   const integrationHrefs = new Set(
     accessSummary.map(({ key }) => integrationSettingsHref(key)),
   );

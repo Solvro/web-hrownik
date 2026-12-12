@@ -4,11 +4,16 @@ import { ChevronsUpDown, LogOut, Plug, User } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { toast } from "sonner";
 
 import logoSolvro from "@/assets/logo_solvro.svg";
 import type { IntegrationNavItem } from "@/components/app-nav-items";
 import { appNavItems } from "@/components/app-nav-items";
-import { DiscordIcon, GithubIcon } from "@/components/social-icons";
+import {
+  DiscordIcon,
+  GithubIcon,
+  GoogleDriveIcon,
+} from "@/components/social-icons";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -48,6 +53,9 @@ function IntegrationIcon({ href }: { href: string }) {
     case "github": {
       return <GithubIcon />;
     }
+    case "google-drive": {
+      return <GoogleDriveIcon />;
+    }
     default: {
       return <Plug />;
     }
@@ -77,7 +85,7 @@ export function AppSidebar({
   memberPhotoUrl: string | null;
   memberEmail: string;
   grantKeys: string[];
-  /** Registered and configured platforms (empty hides the group). */
+  /** Available platforms and previews (empty hides the group). */
   integrationNavItems?: IntegrationNavItem[];
 }) {
   const pathname = usePathname();
@@ -185,14 +193,29 @@ export function AppSidebar({
                 {integrationNavItems.map((item) => (
                   <SidebarMenuItem key={item.href}>
                     <SidebarMenuButton
-                      asChild
+                      asChild={item.comingSoonMessage === undefined}
                       isActive={pathname.startsWith(item.href)}
                       tooltip={item.label}
+                      onClick={
+                        item.comingSoonMessage === undefined
+                          ? undefined
+                          : () => {
+                              closeMobileSidebar();
+                              toast.info(item.comingSoonMessage);
+                            }
+                      }
                     >
-                      <Link href={item.href} onClick={closeMobileSidebar}>
-                        <IntegrationIcon href={item.href} />
-                        <span>{item.label}</span>
-                      </Link>
+                      {item.comingSoonMessage === undefined ? (
+                        <Link href={item.href} onClick={closeMobileSidebar}>
+                          <IntegrationIcon href={item.href} />
+                          <span>{item.label}</span>
+                        </Link>
+                      ) : (
+                        <>
+                          <IntegrationIcon href={item.href} />
+                          <span>{item.label}</span>
+                        </>
+                      )}
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}

@@ -4,7 +4,10 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
 import { signOutAction } from "@/actions/auth";
-import { integrationSettingsHref } from "@/components/app-nav-items";
+import {
+  googleDrivePlaceholder,
+  integrationSettingsHref,
+} from "@/components/app-nav-items";
 import { AppSidebar } from "@/components/app-sidebar";
 import { AppNavigation } from "@/components/page-navigation";
 import { Button } from "@/components/ui/button";
@@ -98,12 +101,15 @@ export default async function AppLayout({
   // Project leaders only see the discrepancies of what is delegated to them.
   const integrationNavItems =
     isBoardViewer || permissions.leadProjectIds.length > 0
-      ? listIntegrationProviders().map((provider) => ({
-          href: isBoardViewer
-            ? integrationSettingsHref(provider.key)
-            : `${integrationSettingsHref(provider.key)}/discrepancies`,
-          label: provider.label,
-        }))
+      ? [
+          ...listIntegrationProviders().map((provider) => ({
+            href: isBoardViewer
+              ? integrationSettingsHref(provider.key)
+              : `${integrationSettingsHref(provider.key)}/discrepancies`,
+            label: provider.label,
+          })),
+          googleDrivePlaceholder,
+        ]
       : [];
 
   return (
