@@ -16,8 +16,8 @@ import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 
 import {
-  commitBulkDiscordLinks,
-  previewBulkDiscordLinks,
+  commitBulkAccountLinks,
+  previewBulkAccountLinks,
 } from "@/actions/access";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,8 +36,12 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { suggestBulkAccountMembers } from "@/lib/access/account-name-suggestions";
 import type { BulkAccountMatch } from "@/lib/access/account-name-suggestions";
 import type { ExternalAccountRow } from "@/lib/access/views";
-import { bulkDiscordLinkFormSchema } from "@/lib/schemas/access";
-import type { BulkDiscordLinkFormValues } from "@/lib/schemas/access";
+import { bulkAccountLinkFormSchema } from "@/lib/schemas/access";
+import type {
+  BulkAccountLinkFormValues,
+  BulkAccountLinkProvider,
+} from "@/lib/schemas/access";
+import { githubLoginSchema } from "@/lib/schemas/github";
 import { showActionError } from "@/lib/show-action-error";
 import { cn } from "@/lib/utils";
 
@@ -78,7 +82,7 @@ const matchPresentation: Record<
   account: {
     label: "Zgodny zapisany nick",
     description:
-      "Zgadza się zapisany nick Discorda. Przed zapisem sprawdź nazwę konta.",
+      "Zgadza się zapisany login lub nick. Przed zapisem sprawdź nazwę konta.",
     className: "bg-warning/10 ring-warning/30",
     icon: AlertTriangle,
   },
@@ -90,19 +94,23 @@ const matchPresentation: Record<
   },
 };
 
-export function BulkDiscordLinksDialog({
+export function BulkAccountLinksDialog({
+  provider,
   accounts,
   members,
   linkedMemberIds,
 }: {
+  provider: BulkAccountLinkProvider;
   accounts: ExternalAccountRow[];
   members: {
     id: string;
     fullName: string;
     discordHandleHint?: string | null;
+    githubUsername?: string | null;
   }[];
   linkedMemberIds: string[];
 }) {
+  const providerName = provider === "discord" ? "Discorda" : "GitHuba";
   const [open, setOpen] = useState(false);
   const router = useRouter();
   const confirmAccess = useAccessConfirmedSubmit();
@@ -110,12 +118,17 @@ export function BulkDiscordLinksDialog({
     () =>
       suggestBulkAccountMembers(
         accounts.filter(
-          (account) => !account.isBot && account.disposition === "unmatched",
+          (account) =>
+            !account.isBot &&
+            account.disposition === "unmatched" &&
+            (provider !== "github" ||
+              githubLoginSchema.safeParse(account.handle).success),
         ),
         members,
         linkedMemberIds,
+        provider,
       ),
-    [accounts, members, linkedMemberIds],
+    [accounts, members, linkedMemberIds, provider],
   );
   const options = useMemo(
     () =>
@@ -124,22 +137,23 @@ export function BulkDiscordLinksDialog({
         .map(({ id, fullName }) => ({ value: id, label: fullName })),
     [members, linkedMemberIds],
   );
-  const form = useForm<BulkDiscordLinkFormValues>({
-    resolver: zodResolver(bulkDiscordLinkFormSchema),
+  const form = useForm<BulkAccountLinkFormValues>({
+    resolver: zodResolver(bulkAccountLinkFormSchema),
     defaultValues: { links: [] },
   });
   const links = useWatch({ control: form.control, name: "links" });
   const selectedCount = links.filter(({ memberId }) => memberId !== "").length;
   const pending = form.formState.isSubmitting;
 
-  async function onSubmit(values: BulkDiscordLinkFormValues) {
+  async function onSubmit(values: BulkAccountLinkFormValues) {
     try {
       const selected = {
         links: values.links.filter(({ memberId }) => memberId !== ""),
       };
       const saved = await confirmAccess.run({
-        preview: async () => previewBulkDiscordLinks(selected),
-        commit: async (approved) => commitBulkDiscordLinks(selected, approved),
+        preview: async () => previewBulkAccountLinks(provider, selected),
+        commit: async (approved) =>
+          commitBulkAccountLinks(provider, selected, approved),
         confirmLabel: "Zapisz powiązania",
       });
       if (saved !== null) {
@@ -180,13 +194,22 @@ export function BulkDiscordLinksDialog({
         </DialogTrigger>
         <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-4xl">
           <DialogHeader className="shrink-0">
-            <DialogTitle>Przejrzyj sugerowane powiązania Discorda</DialogTitle>
+            <DialogTitle>
+              Przejrzyj sugerowane powiązania {providerName}
+            </DialogTitle>
             <DialogDescription>
-              Dopasowujemy zapisany nick Discorda oraz imię i nazwisko.
-              Jednoznaczne dopasowania są wstępnie wybrane. Sprawdź każdy wybór,
-              popraw go lub pomiń. Konflikty wymagają ręcznego wyboru. Pomijamy
-              boty, ignorowane konta i osoby z powiązanym kontem. Najpierw
-              pokazujemy konta wymagające uwagi, a pełne dopasowania na końcu.
+              Dopasowujemy{" "}
+              {provider === "discord"
+                ? "zapisany nick Discorda"
+                : "zapisany login GitHuba"}{" "}
+              oraz imię i nazwisko. Jednoznaczne dopasowania są wstępnie
+              wybrane. Sprawdź każdy wybór, popraw go lub pomiń. Konflikty
+              wymagają ręcznego wyboru. Pomijamy boty, ignorowane konta i osoby
+              z powiązanym kontem. Najpierw pokazujemy konta wymagające uwagi, a
+              pełne dopasowania na końcu.
+              {provider === "github"
+                ? " Zaproszenia znane tylko z adresu e-mail pomijamy do czasu ustalenia loginu GitHub. Jeśli brakuje nazw profili, uruchom ponownie skanowanie GitHuba."
+                : null}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -200,7 +223,7 @@ export function BulkDiscordLinksDialog({
             </p>
             <div
               role="region"
-              aria-label="Sugerowane powiązania kont Discorda"
+              aria-label={`Sugerowane powiązania kont ${providerName}`}
               className="min-h-0 [scrollbar-gutter:stable] overflow-y-auto overscroll-contain px-1 py-1"
             >
               <div className="space-y-3">
@@ -262,11 +285,13 @@ export function BulkDiscordLinksDialog({
                             control={form.control}
                             render={({ field, fieldState }) => (
                               <Field data-invalid={fieldState.invalid}>
-                                <FieldLabel htmlFor={`bulk-discord-${row.id}`}>
+                                <FieldLabel
+                                  htmlFor={`bulk-${provider}-${row.id}`}
+                                >
                                   Członek w HRowniku
                                 </FieldLabel>
                                 <Combobox
-                                  id={`bulk-discord-${row.id}`}
+                                  id={`bulk-${provider}-${row.id}`}
                                   aria-label={`Członek dla ${row.displayName ?? row.handle ?? "nieznanego konta"}`}
                                   aria-invalid={fieldState.invalid}
                                   value={field.value}

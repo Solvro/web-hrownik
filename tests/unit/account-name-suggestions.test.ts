@@ -5,8 +5,8 @@ import {
   suggestBulkAccountMembers,
 } from "@/lib/access/account-name-suggestions";
 import {
-  bulkDiscordLinkFormSchema,
-  bulkDiscordLinksSchema,
+  bulkAccountLinkFormSchema,
+  bulkAccountLinksSchema,
 } from "@/lib/schemas/access";
 
 const members = [
@@ -235,12 +235,12 @@ describe("bulk Discord suggestions", () => {
 describe("bulk Discord link validation", () => {
   it("allows skipped rows and rejects empty batches", () => {
     expect(
-      bulkDiscordLinkFormSchema.safeParse({
+      bulkAccountLinkFormSchema.safeParse({
         links: [{ accountId: "a", memberId: "" }],
       }).success,
     ).toBe(true);
     expect(
-      bulkDiscordLinksSchema.safeParse({
+      bulkAccountLinksSchema.safeParse({
         links: [{ accountId: "a", memberId: "" }],
       }).success,
     ).toBe(false);
@@ -248,7 +248,7 @@ describe("bulk Discord link validation", () => {
 
   it("rejects duplicate members and duplicate accounts", () => {
     expect(
-      bulkDiscordLinksSchema.safeParse({
+      bulkAccountLinksSchema.safeParse({
         links: [
           { accountId: "a", memberId: "person" },
           { accountId: "b", memberId: "person" },
@@ -256,12 +256,41 @@ describe("bulk Discord link validation", () => {
       }).success,
     ).toBe(false);
     expect(
-      bulkDiscordLinksSchema.safeParse({
+      bulkAccountLinksSchema.safeParse({
         links: [
           { accountId: "a", memberId: "one" },
           { accountId: "a", memberId: "two" },
         ],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("bulk GitHub suggestions", () => {
+  it("uses GitHub logins independently from Discord hints", () => {
+    const result = suggestBulkAccountMembers(
+      [account("a", "nickname", "jan-gh")],
+      [
+        { id: "github", fullName: "Jan Kowalski", githubUsername: " @JAN-GH " },
+        { id: "discord", fullName: "Anna Nowak", discordHandleHint: "jan-gh" },
+      ],
+      [],
+      "github",
+    );
+    expect(result[0]).toMatchObject({ memberId: "github", match: "account" });
+    expect(result[0].suggestions.map(({ id }) => id)).toEqual(["github"]);
+  });
+
+  it("requires review when a name conflicts with the saved GitHub login", () => {
+    const [result] = suggestBulkAccountMembers(
+      [account("a", "Jan Kowalski", "anna")],
+      [
+        { id: "jan", fullName: "Jan Kowalski" },
+        { id: "anna", fullName: "Anna Nowak", githubUsername: "anna" },
+      ],
+      [],
+      "github",
+    );
+    expect(result).toMatchObject({ memberId: "", match: "conflict" });
   });
 });

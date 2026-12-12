@@ -152,6 +152,25 @@ describe("provider scan and identity on GitHub", () => {
     expect(getAccessProvider("github")).toBe(githubAccessProvider);
   });
 
+  it("stores scanned public names for bulk suggestions without linking by name", async () => {
+    addMember(world, 10, "janK", "member", { name: "Jan Kowalski" });
+    addUser(world, 11, "visitor", { name: "Anna Nowak" });
+    world.outsideCollaborators.add(11);
+    await memberWithLogin("Jan Kowalski", null);
+    const outcome = await scanGithub();
+    expect(outcome.status).toBe("succeeded");
+    expect(await accountOf("10")).toMatchObject({
+      displayName: "Jan Kowalski",
+      memberId: null,
+    });
+    expect(await accountOf("11")).toMatchObject({
+      displayName: "Anna Nowak",
+      memberId: null,
+    });
+    expect(githubOrg.getGithubUserNames).toHaveBeenCalled();
+    expect(world.writes).toEqual([]);
+  });
+
   describe("identity", () => {
     it("links a stored login to its numeric id without touching GitHub", async () => {
       addMember(world, 10, "janK");

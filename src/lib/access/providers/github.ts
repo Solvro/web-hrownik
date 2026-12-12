@@ -15,6 +15,7 @@ import {
   GithubTargetMissingError,
   getGithubUserById,
   getGithubUserByLogin,
+  getGithubUserNames,
   getInstallationHealth,
   getOrgMembershipDetails,
   getTeamMembership,
@@ -385,14 +386,19 @@ async function scanAll(): Promise<ScanResult> {
     renames: findRenames(result.accounts, storedHandles),
     teamRepos: repos?.teamRepos,
   };
+  const accounts = [
+    ...result.accounts,
+    ...(repos?.accounts.filter(
+      ({ externalId }) => !scannedIds.has(externalId),
+    ) ?? []),
+  ];
+  const names = await getGithubUserNames(accounts);
   return {
     ...result,
-    accounts: [
-      ...result.accounts,
-      ...(repos?.accounts.filter(
-        ({ externalId }) => !scannedIds.has(externalId),
-      ) ?? []),
-    ],
+    accounts: accounts.map((account) => ({
+      ...account,
+      displayName: names.get(account.externalId) ?? account.displayName,
+    })),
     memberships: [
       ...result.memberships,
       ...pendingTeams,

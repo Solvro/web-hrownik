@@ -7,6 +7,7 @@ import {
   getGithubOrgClient,
 } from "@/lib/integrations/github";
 import { GithubRateLimitError } from "@/lib/integrations/github-rate-limit";
+import { githubLoginSchema } from "@/lib/schemas/github";
 
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** GitHub's invitation quota resets on a rolling 24 h window; an hour is a polite first retry. */
@@ -14,6 +15,7 @@ const INVITATION_LIMIT_RETRY_MS = 60 * 60 * 1000;
 const PER_PAGE = 100;
 const GRAPHQL_PAGE_SIZE = 100;
 const GRAPHQL_TEAMS_PER_QUERY = 10;
+const GRAPHQL_USERS_PER_QUERY = 50;
 
 export type RepoPermission = "admin" | "maintain" | "push" | "triage" | "pull";
 /** `admin` is deliberately not assignable: HRownik never grants it. */
@@ -213,6 +215,111 @@ export async function listOrgMembers(): Promise<OrgMember[]> {
     }
   }
   return [...result.values()];
+}
+
+/**
+ * Public profile names for the scanned inventory, in bounded GraphQL batches.
+ * Check numeric ids too: a login renamed/reused during the scan must never
+ * lend another person's name to an account. Bots and email-only invitations
+ * are not GitHub User profiles.
+ */
+export async function getGithubUserNames(
+  accounts: readonly {
+    externalId: string;
+    handle: string | null;
+    isBot: boolean;
+  }[],
+): Promise<Map<string, string | null>> {
+  const users = [
+    ...new Map(
+      accounts
+        .filter(
+          (account) =>
+            !account.isBot &&
+            account.handle !== null &&
+            githubLoginSchema.safeParse(account.handle).success &&
+            /^\d+$/u.test(account.externalId),
+        )
+        .map((account) => [account.externalId, account]),
+    ).values(),
+  ];
+  const names = new Map<string, string | null>();
+  if (users.length === 0) {
+    return names;
+  }
+  const { octokit } = await requireOrgClient();
+  for (
+    let offset = 0;
+    offset < users.length;
+    offset += GRAPHQL_USERS_PER_QUERY
+  ) {
+    const batch = users.slice(offset, offset + GRAPHQL_USERS_PER_QUERY);
+    const definitions = batch
+      .map((_, index) => `$l${String(index)}: String!`)
+      .join(", ");
+    const aliases = batch
+      .map(
+        (_, index) =>
+          `u${String(index)}: user(login: $l${String(index)}) { databaseId name }`,
+      )
+      .join("\n");
+    const variables = Object.fromEntries(
+      batch.map((account, index) => [`l${String(index)}`, account.handle]),
+    );
+    type ProfileNames = Record<
+      string,
+      { databaseId: number | null; name: string | null } | null
+    >;
+    let data: ProfileNames;
+    try {
+      data = await octokit.graphql<ProfileNames>(
+        `query(${definitions}) { ${aliases} }`,
+        variables,
+      );
+    } catch (error) {
+      // A user can disappear or rename between REST inventory and GraphQL.
+      // Octokit throws even when the remaining aliases returned good data.
+      // Only a missing top-level profile is harmless; auth/rate/API errors
+      // still abort the scan rather than publishing an incomplete snapshot.
+      if (
+        !(error instanceof Error) ||
+        !("errors" in error) ||
+        !Array.isArray(error.errors) ||
+        error.errors.length === 0 ||
+        !error.errors.every(
+          (entry: unknown) =>
+            typeof entry === "object" &&
+            entry !== null &&
+            "type" in entry &&
+            entry.type === "NOT_FOUND" &&
+            "path" in entry &&
+            Array.isArray(entry.path) &&
+            entry.path.length === 1 &&
+            typeof entry.path[0] === "string" &&
+            /^u\d+$/u.test(entry.path[0]) &&
+            Number(entry.path[0].slice(1)) < batch.length,
+        ) ||
+        !("data" in error) ||
+        typeof error.data !== "object" ||
+        error.data === null
+      ) {
+        throw error;
+      }
+      data = error.data as ProfileNames;
+    }
+    for (const [index, account] of batch.entries()) {
+      const user = data[`u${String(index)}`];
+      if (
+        user?.databaseId !== null &&
+        user?.databaseId !== undefined &&
+        String(user.databaseId) === account.externalId
+      ) {
+        const name = user.name?.trim() ?? "";
+        names.set(account.externalId, name === "" ? null : name);
+      }
+    }
+  }
+  return names;
 }
 
 export interface OrgMembership {
