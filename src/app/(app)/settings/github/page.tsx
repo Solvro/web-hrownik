@@ -196,15 +196,13 @@ async function UnlinkedCount() {
 
   const [linkedRepos, orgRepos] = await Promise.all([
     db.query.projectRepository.findMany({
-      columns: { githubRepoFullName: true },
+      columns: { githubRepoId: true },
     }),
     listOrgReposOrEmpty(),
   ]);
 
-  const linkedFullNames = new Set(
-    linkedRepos.map((repo) => repo.githubRepoFullName),
-  );
-  return orgRepos.filter((repo) => !linkedFullNames.has(repo.fullName)).length;
+  const linkedIds = new Set(linkedRepos.map((repo) => repo.githubRepoId));
+  return orgRepos.filter((repo) => !linkedIds.has(String(repo.id))).length;
 }
 
 async function ReposWithoutTeamCount() {

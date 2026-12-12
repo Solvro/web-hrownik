@@ -43,7 +43,7 @@ async function RepositoriesContent() {
 
   const [linkedRepos, orgRepos, projects, teams] = await Promise.all([
     db.query.projectRepository.findMany({
-      columns: { githubRepoFullName: true },
+      columns: { githubRepoId: true },
     }),
     listOrgReposOrEmpty(),
     db.query.project.findMany({
@@ -56,13 +56,10 @@ async function RepositoriesContent() {
     }),
   ]);
 
-  const linkedFullNames = new Set(
-    linkedRepos.map((repo) => repo.githubRepoFullName),
-  );
+  const linkedIds = new Set(linkedRepos.map((repo) => repo.githubRepoId));
   const unlinkedRepos = orgRepos
-    .filter((repo) => !linkedFullNames.has(repo.fullName))
-    .map((repo) => repo.fullName)
-    .toSorted((a, b) => a.localeCompare(b));
+    .filter((repo) => !linkedIds.has(String(repo.id)))
+    .toSorted((a, b) => a.fullName.localeCompare(b.fullName));
 
   const projectOptions: ProjectOption[] = projects.map((p) => ({
     id: p.id,

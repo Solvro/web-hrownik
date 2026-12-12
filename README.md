@@ -53,6 +53,20 @@ TEST_DATABASE_URL=postgresql://hrownik:hrownik@localhost:5432/hrownik pnpm test
 
 Integration tests create a throwaway database on the server `TEST_DATABASE_URL` points at (migrated and seeded from scratch) and drop it when they finish, so the database named in the URL is never modified.
 
+### Repository identity migration
+
+Migration `0029_repository_identity` enforces one project registration per known GitHub repository ID. Before upgrading an existing database, check for duplicates:
+
+```sql
+SELECT github_repo_id, array_agg(github_repo_full_name) AS names
+FROM project_repository
+WHERE github_repo_id <> '0'
+GROUP BY github_repo_id
+HAVING count(*) > 1;
+```
+
+Resolve any returned registrations deliberately before migrating; unlinking a registration cascades to its activity and team assignments. The migration does not merge or delete registrations. Legacy `"0"` IDs mean unknown and are excluded from the unique index until webhook or activity reconciliation recovers their real IDs. New registrations always require a real ID from GitHub. Repository names are display metadata and no longer unique.
+
 ## Integrations (Discord and GitHub)
 
 Integrations are optional: a provider whose variables are missing is simply disabled. Scans never change a platform. Access changes are always shown as a diff and applied only after confirmation.

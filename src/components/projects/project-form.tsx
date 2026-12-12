@@ -90,7 +90,7 @@ export function ProjectForm({
       leaderboardLimit: 5,
       leaderboardIncludeExternal: true,
       leaderboardIncludeBots: false,
-      repositoryFullNames: [],
+      repositoryIds: [],
       projectRoles: [],
     },
   });
@@ -104,18 +104,22 @@ export function ProjectForm({
   const slug = form.watch("slug");
   const suggestedSlug = slugify(projectName);
   const status = form.watch("status");
-  const selectedRepoFullNames = form.watch("repositoryFullNames");
+  const selectedRepoIds = form.watch("repositoryIds");
   const suggestedRepoOptions = repoOptions.filter(
     (repo) =>
-      !selectedRepoFullNames.includes(repo.value) &&
+      !selectedRepoIds.includes(repo.value) &&
       repo.label.toLowerCase().includes(slug.toLowerCase()),
   );
-  const initialRepoFullNames = defaultValues?.repositoryFullNames ?? [];
+  const initialRepoIds = defaultValues?.repositoryIds ?? [];
   const removedRepoFullNames =
     mode === "edit"
-      ? initialRepoFullNames.filter(
-          (fullName) => !selectedRepoFullNames.includes(fullName),
-        )
+      ? initialRepoIds
+          .filter((id) => !selectedRepoIds.includes(id))
+          .map(
+            (id) =>
+              repoOptions.find((option) => option.value === id)?.label ??
+              "Repozytorium",
+          )
       : [];
   const suggestedRepoValues = suggestedRepoOptions.map((repo) => repo.value);
 
@@ -359,7 +363,7 @@ export function ProjectForm({
           />
         ) : null}
         <Controller
-          name="repositoryFullNames"
+          name="repositoryIds"
           control={form.control}
           render={({ field }) => (
             <Field>

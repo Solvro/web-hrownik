@@ -18,9 +18,13 @@ import {
 import type { CommittedWithRedirect } from "@/lib/access/redirect";
 import { redirectUnlessResultsMatter } from "@/lib/access/redirect";
 import { getCurrentMember } from "@/lib/current-member";
+import { repositorySelectionId } from "@/lib/github-repository-id";
 import { syncRepositories } from "@/lib/integrations/github-activity";
 import type { SyncResult } from "@/lib/integrations/github-activity";
-import { requireOrgRepos } from "@/lib/integrations/github-repositories";
+import {
+  assertRepositoriesUnlinked,
+  requireOrgRepos,
+} from "@/lib/integrations/github-repositories";
 import { parseFormDate } from "@/lib/members/role-assignments";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import type {
@@ -68,51 +72,54 @@ export async function createProject(input: ProjectFormValues) {
 
   // Resolve GitHub ids before creating anything, so a GitHub outage doesn't
   // leave a half-created project behind.
-  const matchedRepos = await requireOrgRepos(values.repositoryFullNames);
+  const matchedRepos = await requireOrgRepos(values.repositoryIds);
+  await assertRepositoriesUnlinked(matchedRepos.map((repo) => String(repo.id)));
 
-  const [created] = await db
-    .insert(project)
-    .values({
-      name: values.name,
-      slug: values.slug,
+  const created = await db.transaction(async (tx) => {
+    const [projectRow] = await tx
+      .insert(project)
+      .values({
+        name: values.name,
+        slug: values.slug,
+        status: values.status,
+        visibility: values.visibility,
+        productionUrl: emptyToNull(values.productionUrl),
+        driveFolderUrl: emptyToNull(values.driveFolderUrl),
+        projectCardDriveUrl: emptyToNull(values.projectCardDriveUrl),
+        reportDriveUrl:
+          values.status === "completed"
+            ? emptyToNull(values.reportDriveUrl)
+            : null,
+        startedAt: parseFormDate(values.startedAt) ?? new Date(),
+        leaderboardLimit: values.leaderboardLimit,
+        leaderboardIncludeExternal: values.leaderboardIncludeExternal,
+        leaderboardIncludeBots: values.leaderboardIncludeBots,
+      })
+      .returning();
+
+    await tx.insert(projectStatus).values({
+      projectId: projectRow.id,
       status: values.status,
-      visibility: values.visibility,
-      productionUrl: emptyToNull(values.productionUrl),
-      driveFolderUrl: emptyToNull(values.driveFolderUrl),
-      projectCardDriveUrl: emptyToNull(values.projectCardDriveUrl),
-      reportDriveUrl:
-        values.status === "completed"
-          ? emptyToNull(values.reportDriveUrl)
-          : null,
-      startedAt: parseFormDate(values.startedAt) ?? new Date(),
-      leaderboardLimit: values.leaderboardLimit,
-      leaderboardIncludeExternal: values.leaderboardIncludeExternal,
-      leaderboardIncludeBots: values.leaderboardIncludeBots,
-    })
-    .returning();
+    });
 
-  await db.insert(projectStatus).values({
-    projectId: created.id,
-    status: values.status,
+    if (values.repositoryIds.length > 0) {
+      await tx
+        .insert(projectRepository)
+        .values(
+          matchedRepos.map((repo) => ({
+            projectId: projectRow.id,
+            githubRepoFullName: repo.fullName,
+            githubRepoId: String(repo.id),
+          })),
+        )
+        .returning();
+    }
+
+    return projectRow;
   });
 
-  let linkedRepositoryCount = 0;
-  if (values.repositoryFullNames.length > 0) {
-    const linkedRepos = await db
-      .insert(projectRepository)
-      .values(
-        matchedRepos.map((repo) => ({
-          projectId: created.id,
-          githubRepoFullName: repo.fullName,
-          githubRepoId: String(repo.id),
-        })),
-      )
-      .returning();
-    linkedRepositoryCount = linkedRepos.length;
-  }
-
   redirect(
-    `/projects/${created.slug}${linkedRepositoryCount > 0 ? "?ingestActivity=1" : ""}`,
+    `/projects/${created.slug}${matchedRepos.length > 0 ? "?ingestActivity=1" : ""}`,
   );
 }
 
@@ -139,8 +146,12 @@ export async function previewUpdateProject(
     projectId,
     input,
   );
+  const repositories = await resolveProjectRepositories(
+    projectId,
+    values.repositoryIds,
+  );
   return previewAccessChanges(
-    async (tx) => updateProjectRecord(tx, projectId, values, null),
+    async (tx) => updateProjectRecord(tx, projectId, values, repositories),
     { memberIds, permissions },
   );
 }
@@ -156,7 +167,7 @@ export async function updateProject(
   );
   const repositories = await resolveProjectRepositories(
     projectId,
-    values.repositoryFullNames,
+    values.repositoryIds,
   );
 
   const { result: addedRepositoryCount, executions } =
@@ -179,39 +190,27 @@ export async function updateProject(
 }
 
 /** Which linked repositories to unlink and which org repositories to link,
- * so the project's repositories match `repositoryFullNames`. Unlinking
+ * so the project's repositories match `repositoryIds`. Unlinking
  * takes collected activity and team assignments with it. Everything is
  * validated and resolved on GitHub before the database is touched. */
 async function resolveProjectRepositories(
   projectId: string,
-  repositoryFullNames: string[],
+  repositoryIds: string[],
 ): Promise<ProjectRepositoryChange> {
-  const wanted = new Set(repositoryFullNames);
+  const wanted = new Set(repositoryIds);
   const current = await db.query.projectRepository.findMany({
     where: eq(projectRepository.projectId, projectId),
   });
-  const currentFullNames = new Set(
-    current.map((repo) => repo.githubRepoFullName),
+  const currentIds = new Set(
+    current.map((repo) => repositorySelectionId(repo)),
   );
-
-  const toAdd = [...wanted].filter(
-    (fullName) => !currentFullNames.has(fullName),
-  );
-  if (toAdd.length > 0) {
-    const takenElsewhere = await db.query.projectRepository.findMany({
-      where: inArray(projectRepository.githubRepoFullName, toAdd),
-    });
-    if (takenElsewhere.length > 0) {
-      throw new Error(
-        `Repozytorium ${takenElsewhere[0].githubRepoFullName} jest już przypisane do innego projektu.`,
-      );
-    }
-  }
+  const toAdd = [...wanted].filter((id) => !currentIds.has(id));
   const matched = await requireOrgRepos(toAdd);
+  await assertRepositoriesUnlinked(matched.map((repo) => String(repo.id)));
 
   return {
     removedIds: current
-      .filter((repo) => !wanted.has(repo.githubRepoFullName))
+      .filter((repo) => !wanted.has(repositorySelectionId(repo)))
       .map((repo) => repo.id),
     added: matched.map((repo) => ({ fullName: repo.fullName, id: repo.id })),
   };

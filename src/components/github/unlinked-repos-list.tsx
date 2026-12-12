@@ -27,7 +27,7 @@ export function UnlinkedReposList({
   projects,
   teams,
 }: {
-  repos: string[];
+  repos: { id: number; fullName: string }[];
   projects: ProjectOption[];
   teams: TeamOption[];
 }) {
@@ -64,7 +64,7 @@ export function UnlinkedReposList({
     if (normalizedQuery === "") {
       return repos;
     }
-    return repos.filter((fullName) =>
+    return repos.filter(({ fullName }) =>
       fullName.toLowerCase().includes(normalizedQuery),
     );
   }, [repos, query]);
@@ -80,15 +80,15 @@ export function UnlinkedReposList({
     <div className="flex flex-1 flex-col gap-3">
       <div className="flex-1">
         <ul className="divide-y rounded-md border text-sm">
-          {paginated.map((fullName) => (
+          {paginated.map(({ id, fullName }) => (
             <li
-              key={fullName}
+              key={id}
               className="flex flex-col gap-2 p-2 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="flex min-w-0 items-center gap-2">
                 <GitHubRepoLink fullName={fullName} />
                 <Link
-                  href={`/projects/new?repository=${encodeURIComponent(fullName)}`}
+                  href={`/projects/new?repository=${String(id)}`}
                   className="hover:text-foreground text-muted-foreground flex shrink-0 items-center gap-0.5 text-xs transition-colors hover:underline"
                 >
                   <Plus className="size-3" />
@@ -96,7 +96,7 @@ export function UnlinkedReposList({
                 </Link>
               </div>
               <LinkRepoForm
-                fullName={fullName}
+                githubRepoId={String(id)}
                 projects={projects}
                 teams={teams}
               />

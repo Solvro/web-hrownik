@@ -22,7 +22,7 @@ export const projectFormSchema = z.object({
   leaderboardLimit: z.int().min(1).max(50),
   leaderboardIncludeExternal: z.boolean(),
   leaderboardIncludeBots: z.boolean(),
-  repositoryFullNames: z.array(z.string().trim()),
+  repositoryIds: z.array(z.string().trim()),
   projectRoles: z.array(
     z.object({
       memberId: z.string().trim().min(1, "Wybierz osobę"),

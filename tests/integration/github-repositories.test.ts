@@ -47,6 +47,22 @@ describe("github repository tracking", () => {
     return row;
   }
 
+  it("enforces unique known GitHub IDs even when names differ", async () => {
+    const original = await createRepo("org/unique-old", "9901");
+    await expect(createRepo("org/unique-new", "9901")).rejects.toMatchObject({
+      cause: { code: "23505" },
+    });
+    expect(await reload(original.id)).toMatchObject({
+      githubRepoId: original.githubRepoId,
+    });
+  });
+
+  it("preserves separate legacy repositories with unknown IDs", async () => {
+    const a = await createRepo("org/legacy-a", "0");
+    const b = await createRepo("org/legacy-b", "0");
+    expect(a.id).not.toBe(b.id);
+  });
+
   describe("resolveRepo", () => {
     it("finds a repository by id", async () => {
       const row = await createRepo("org/by-id", "1001");
@@ -117,7 +133,7 @@ describe("github repository tracking", () => {
       expect(after.githubStatus).toBe("active");
     });
 
-    it("skips a rename that collides with another row", async () => {
+    it("updates a reused name without changing either repository identity", async () => {
       const a = await createRepo("org/collide-a", "2002");
       const b = await createRepo("org/collide-b", "2003");
       await handleRepositoryEvent(
@@ -128,7 +144,8 @@ describe("github repository tracking", () => {
         "org",
       );
       await expect(reload(a.id)).resolves.toMatchObject({
-        githubRepoFullName: a.githubRepoFullName,
+        githubRepoFullName: b.githubRepoFullName,
+        githubRepoId: a.githubRepoId,
       });
     });
 
