@@ -12,6 +12,7 @@ import {
   previewAccountLink,
 } from "@/actions/access";
 import { DeleteButton } from "@/components/delete-button";
+import { GithubLinkByLoginDialog } from "@/components/github/github-link-by-login-dialog";
 import { ListPagination } from "@/components/list-pagination";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -336,12 +337,17 @@ export function ExternalAccountsTable({
     <div className="space-y-3">
       {dialog}
       {(provider === "discord" || provider === "github") && canEdit ? (
-        <BulkAccountLinksDialog
-          provider={provider}
-          accounts={accounts}
-          members={members}
-          linkedMemberIds={linkedMemberIds}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <BulkAccountLinksDialog
+            provider={provider}
+            accounts={accounts}
+            members={members}
+            linkedMemberIds={linkedMemberIds}
+          />
+          {provider === "github" ? (
+            <GithubLinkByLoginDialog members={members} />
+          ) : null}
+        </div>
       ) : null}
       {provider === "discord" ? (
         <p className="text-muted-foreground mb-4 text-sm">
