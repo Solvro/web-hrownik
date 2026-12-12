@@ -20,6 +20,10 @@ import {
   listIntegrationProviders,
 } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
+import {
+  isRepositoryRegistered,
+  repositorySelectionId,
+} from "@/lib/github-repository-id";
 import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import { toProjectStartDate } from "@/lib/project-dates";
@@ -109,31 +113,43 @@ export default async function EditProjectPage({
       ),
     listOrgReposOrEmpty(),
     db.query.projectRepository.findMany({
-      columns: { projectId: true, githubRepoFullName: true },
+      columns: {
+        projectId: true,
+        githubRepoId: true,
+        githubRepoFullName: true,
+      },
     }),
   ]);
 
   // Repos linked to this project stay selectable even when GitHub can't
   // list them (integration off, repo renamed or moved), so saving the form
   // doesn't silently unlink them.
-  const linkedRepoFullNames = projectRow.repositories.map(
-    (repo) => repo.githubRepoFullName,
+  const linkedRepoIds = projectRow.repositories.map((repo) =>
+    repositorySelectionId(repo),
   );
-  const linkedElsewhere = new Set(
-    allLinkedRepos
-      .filter((repo) => repo.projectId !== projectRow.id)
-      .map((repo) => repo.githubRepoFullName),
+  // Preserve this project's known selections; hide legacy matches everywhere
+  // until reconciliation recovers their IDs instead of offering a second row.
+  const unavailable = allLinkedRepos.filter(
+    (repo) => repo.projectId !== projectRow.id || repo.githubRepoId === "0",
   );
-  const repoOptions = [
-    ...new Set([
-      ...linkedRepoFullNames,
-      ...orgRepos
-        .map((repo) => repo.fullName)
-        .filter((fullName) => !linkedElsewhere.has(fullName)),
+  const optionsById = new Map(
+    projectRow.repositories.map((repo) => [
+      repositorySelectionId(repo),
+      {
+        value: repositorySelectionId(repo),
+        label: repo.githubRepoFullName,
+      },
     ]),
-  ]
-    .toSorted((a, b) => a.localeCompare(b))
-    .map((fullName) => ({ value: fullName, label: fullName }));
+  );
+  for (const repo of orgRepos) {
+    const id = String(repo.id);
+    if (!isRepositoryRegistered(repo, unavailable)) {
+      optionsById.set(id, { value: id, label: repo.fullName });
+    }
+  }
+  const repoOptions = [...optionsById.values()].toSorted((a, b) =>
+    a.label.localeCompare(b.label),
+  );
 
   const projectContributorIds = new Set(
     membersWithProjectEvents
@@ -184,7 +200,7 @@ export default async function EditProjectPage({
           leaderboardLimit: projectRow.leaderboardLimit,
           leaderboardIncludeExternal: projectRow.leaderboardIncludeExternal,
           leaderboardIncludeBots: projectRow.leaderboardIncludeBots,
-          repositoryFullNames: linkedRepoFullNames,
+          repositoryIds: linkedRepoIds,
           projectRoles: projectRow.roleAssignments
             .filter(
               (assignment) =>

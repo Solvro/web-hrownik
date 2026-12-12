@@ -75,7 +75,7 @@ describe("polish Zod error map", () => {
       leaderboardLimit: 0,
       leaderboardIncludeExternal: true,
       leaderboardIncludeBots: false,
-      repositoryFullNames: [],
+      repositoryIds: [],
       projectRoles: [],
     });
     // react-hook-form shows the first issue of each field.

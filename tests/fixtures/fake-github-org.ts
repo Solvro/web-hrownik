@@ -362,6 +362,14 @@ export function installFakeGithubOrg(
       }),
     );
   });
+  client.getRepoById.mockImplementation(async (id) => {
+    const entry = [...world.repoIds.entries()].find(
+      ([, repoId]) => repoId === id,
+    );
+    return entry === undefined
+      ? null
+      : { id, fullName: entry[0], archived: false };
+  });
   client.listRepoDirectCollaborators.mockImplementation(async (owner, repo) =>
     [...(world.repoCollaborators.get(`${owner}/${repo}`) ?? [])].map(
       ([userId, permission]) => ({

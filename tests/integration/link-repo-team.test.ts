@@ -51,7 +51,7 @@ describe("linkRepoToProjectAndTeam", () => {
 
   it("rejects a team that belongs to another project", async () => {
     await expect(
-      linkRepoToProjectAndTeam("org/repo-x", projectAId, teamBId),
+      linkRepoToProjectAndTeam("123", projectAId, teamBId),
     ).rejects.toThrow("Wybrany zespół nie należy do tego projektu.");
 
     const rows = await db.query.projectRepository.findMany({
@@ -62,12 +62,12 @@ describe("linkRepoToProjectAndTeam", () => {
 
   it("rejects an unknown team", async () => {
     await expect(
-      linkRepoToProjectAndTeam("org/repo-x", projectAId, randomUUID()),
+      linkRepoToProjectAndTeam("123", projectAId, randomUUID()),
     ).rejects.toThrow("Nie znaleziono zespołu.");
   });
 
   it("links the repository to the project and its team", async () => {
-    await linkRepoToProjectAndTeam("org/repo-y", projectBId, teamBId);
+    await linkRepoToProjectAndTeam("123", projectBId, teamBId);
 
     const linked = await db.query.projectRepository.findFirst({
       where: eq(projectRepository.githubRepoFullName, "org/repo-y"),

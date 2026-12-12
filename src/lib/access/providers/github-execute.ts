@@ -13,6 +13,7 @@ import {
   cancelOrgInvitation,
   getGithubUserById,
   getOrgMembershipDetails,
+  getRepoById,
   getTeamMembership,
   inviteToOrg,
   listOrgInvitations,
@@ -347,7 +348,13 @@ async function repoFullName(repoId: string): Promise<string> {
   if (stored === undefined) {
     throw new GithubTargetMissingError("repo", repoId);
   }
-  return stored.githubRepoFullName;
+  const live = /^[1-9]\d*$/.test(repoId)
+    ? await getRepoById(Number(repoId))
+    : null;
+  if (live === null || String(live.id) !== repoId) {
+    throw new GithubTargetMissingError("repo", repoId);
+  }
+  return live.fullName;
 }
 
 /**

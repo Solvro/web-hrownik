@@ -1,4 +1,11 @@
-import { pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
 
 import { id } from "./columns.helpers";
 import {
@@ -28,7 +35,10 @@ export const projectRepository = pgTable(
     addedAt: timestamp("added_at").defaultNow().notNull(),
   },
   (table) => [
-    unique("project_repository_full_name_unique").on(table.githubRepoFullName),
+    // "0" is a legacy unknown ID, not an actual repository identity.
+    uniqueIndex("project_repository_github_repo_id_unique")
+      .on(table.githubRepoId)
+      .where(sql`${table.githubRepoId} <> '0'`),
   ],
 );
 

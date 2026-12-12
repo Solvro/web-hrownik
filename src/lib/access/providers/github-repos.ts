@@ -15,6 +15,7 @@ import {
 } from "@/db/schema/github";
 import { team } from "@/db/schema/projects";
 import {
+  getRepoById,
   listRepoDirectCollaborators,
   listTeamRepos,
 } from "@/lib/integrations/github-org";
@@ -96,9 +97,18 @@ export async function collectRepoSnapshot(
       repos: await listTeamRepos(managed.slug),
     }));
     const collaborators = await inBatches(projectRepos, async (repo) => {
-      const [owner, name] = repo.fullName.split("/");
       try {
-        return { repo, users: await listRepoDirectCollaborators(owner, name) };
+        const live = /^[1-9]\d*$/.test(repo.id)
+          ? await getRepoById(Number(repo.id))
+          : null;
+        if (live === null || String(live.id) !== repo.id) {
+          return { repo, users: null };
+        }
+        const [owner, name] = live.fullName.split("/");
+        return {
+          repo: { ...repo, fullName: live.fullName },
+          users: await listRepoDirectCollaborators(owner, name),
+        };
       } catch (error) {
         // A repository we can't see is simply not part of the snapshot.
         if (isDenied(error)) {

@@ -32,7 +32,7 @@ describe("project start dates", () => {
     leaderboardLimit: 5,
     leaderboardIncludeExternal: true,
     leaderboardIncludeBots: false,
-    repositoryFullNames: [],
+    repositoryIds: [],
     projectRoles: [],
   } satisfies Omit<ProjectFormValues, "slug" | "startedAt">;
 

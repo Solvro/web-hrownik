@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { projectRepository } from "@/db/schema/github";
 import { project } from "@/db/schema/projects";
 import {
+  claimLegacyRepositoryId,
   handleRepositoryEvent,
   resolveRepo,
 } from "@/lib/integrations/github-repositories";
@@ -46,6 +47,37 @@ describe("github repository tracking", () => {
       .returning();
     return row;
   }
+
+  it("enforces unique known GitHub IDs even when names differ", async () => {
+    const original = await createRepo("org/unique-old", "9901");
+    await expect(createRepo("org/unique-new", "9901")).rejects.toMatchObject({
+      cause: { code: "23505" },
+    });
+    expect(await reload(original.id)).toMatchObject({
+      githubRepoId: original.githubRepoId,
+    });
+  });
+
+  it("preserves separate legacy repositories with unknown IDs", async () => {
+    const a = await createRepo("org/legacy-a", "0");
+    const b = await createRepo("org/legacy-b", "0");
+    expect(a.id).not.toBe(b.id);
+  });
+
+  it("does not let competing legacy recoveries overwrite a known ID", async () => {
+    const row = await createRepo("org/legacy-race", "0");
+    const ids = [String(base + 9910), String(base + 9911)];
+    const results = await Promise.all(
+      ids.map(async (id) => claimLegacyRepositoryId(row.id, id)),
+    );
+    expect(results.filter((result) => result !== null)).toHaveLength(1);
+    const winner = results.find((result) => result !== null);
+    const stored = await reload(row.id);
+    expect(stored.githubRepoId).toBe(winner?.githubRepoId);
+    expect(
+      await claimLegacyRepositoryId(row.id, winner?.githubRepoId ?? ""),
+    ).toMatchObject({ id: row.id });
+  });
 
   describe("resolveRepo", () => {
     it("finds a repository by id", async () => {
@@ -117,7 +149,7 @@ describe("github repository tracking", () => {
       expect(after.githubStatus).toBe("active");
     });
 
-    it("skips a rename that collides with another row", async () => {
+    it("updates a reused name without changing either repository identity", async () => {
       const a = await createRepo("org/collide-a", "2002");
       const b = await createRepo("org/collide-b", "2003");
       await handleRepositoryEvent(
@@ -128,7 +160,8 @@ describe("github repository tracking", () => {
         "org",
       );
       await expect(reload(a.id)).resolves.toMatchObject({
-        githubRepoFullName: a.githubRepoFullName,
+        githubRepoFullName: b.githubRepoFullName,
+        githubRepoId: a.githubRepoId,
       });
     });
 

@@ -43,7 +43,10 @@ import {
   getGithubUserDetails,
   listOrgTeams,
 } from "@/lib/integrations/github-org";
-import { requireOrgRepos } from "@/lib/integrations/github-repositories";
+import {
+  assertRepositoriesUnlinked,
+  requireOrgRepos,
+} from "@/lib/integrations/github-repositories";
 import { can, getMemberPermissions } from "@/lib/permissions";
 import {
   accessApprovalsSchema,
@@ -54,7 +57,7 @@ import type { IgnoreExternalAccountValues } from "@/lib/schemas/access";
 import { githubLoginSchema } from "@/lib/schemas/github";
 
 export async function linkRepoToProject(
-  githubRepoFullName: string,
+  githubRepoId: string,
   projectId: string,
 ) {
   const currentMember = await getCurrentMember();
@@ -66,19 +69,12 @@ export async function linkRepoToProject(
     throw new Error("Tylko zarząd może zarządzać repozytoriami.");
   }
 
-  const existing = await db.query.projectRepository.findFirst({
-    where: eq(projectRepository.githubRepoFullName, githubRepoFullName),
-  });
-  if (existing !== undefined) {
-    throw new Error("Repozytorium jest już przypisane do projektu.");
-  }
-
-  const [orgRepo] = await requireOrgRepos([githubRepoFullName]);
-  const githubRepoId = String(orgRepo.id);
+  const [orgRepo] = await requireOrgRepos([githubRepoId]);
+  await assertRepositoriesUnlinked([orgRepo]);
 
   await db.insert(projectRepository).values({
     projectId,
-    githubRepoFullName,
+    githubRepoFullName: orgRepo.fullName,
     githubRepoId,
   });
 
@@ -87,7 +83,7 @@ export async function linkRepoToProject(
 }
 
 async function prepareLinkRepoToProjectAndTeam(
-  githubRepoFullName: string,
+  githubRepoId: string,
   projectId: string,
   teamId: string,
 ) {
@@ -100,13 +96,6 @@ async function prepareLinkRepoToProjectAndTeam(
     throw new Error("Tylko zarząd może zarządzać repozytoriami.");
   }
 
-  const existing = await db.query.projectRepository.findFirst({
-    where: eq(projectRepository.githubRepoFullName, githubRepoFullName),
-  });
-  if (existing !== undefined) {
-    throw new Error("Repozytorium jest już przypisane do projektu.");
-  }
-
   const teamRow = await db.query.team.findFirst({
     where: eq(team.id, teamId),
   });
@@ -117,15 +106,15 @@ async function prepareLinkRepoToProjectAndTeam(
     throw new Error("Wybrany zespół nie należy do tego projektu.");
   }
 
-  const [orgRepo] = await requireOrgRepos([githubRepoFullName]);
-  const githubRepoId = String(orgRepo.id);
+  const [orgRepo] = await requireOrgRepos([githubRepoId]);
+  await assertRepositoriesUnlinked([orgRepo]);
 
   const mutate = async (tx: Transaction) => {
     const [created] = await tx
       .insert(projectRepository)
       .values({
         projectId,
-        githubRepoFullName,
+        githubRepoFullName: orgRepo.fullName,
         githubRepoId,
       })
       .returning();
@@ -140,12 +129,12 @@ async function prepareLinkRepoToProjectAndTeam(
 
 /** GitHub repository permissions linking the repository to a team would set. */
 export async function previewLinkRepoToProjectAndTeam(
-  githubRepoFullName: string,
+  githubRepoId: string,
   projectId: string,
   teamId: string,
 ): Promise<AccessPreview> {
   const { permissions, mutate } = await prepareLinkRepoToProjectAndTeam(
-    githubRepoFullName,
+    githubRepoId,
     projectId,
     teamId,
   );
@@ -153,13 +142,13 @@ export async function previewLinkRepoToProjectAndTeam(
 }
 
 export async function linkRepoToProjectAndTeam(
-  githubRepoFullName: string,
+  githubRepoId: string,
   projectId: string,
   teamId: string,
   approved: AccessApprovals = {},
 ) {
   const { permissions, mutate } = await prepareLinkRepoToProjectAndTeam(
-    githubRepoFullName,
+    githubRepoId,
     projectId,
     teamId,
   );

@@ -28,11 +28,11 @@ import { showActionError } from "@/lib/show-action-error";
 import { teamsForProject } from "@/lib/team-options";
 
 export function LinkRepoForm({
-  fullName,
+  githubRepoId,
   projects,
   teams,
 }: {
-  fullName: string;
+  githubRepoId: string;
   projects: ProjectOption[];
   teams: TeamOption[];
 }) {
@@ -45,14 +45,14 @@ export function LinkRepoForm({
   async function onSubmit({ projectId, teamId }: LinkRepoFormValues) {
     try {
       if (teamId === "" || teamId === "none") {
-        await linkRepoToProject(fullName, projectId);
+        await linkRepoToProject(githubRepoId, projectId);
         return;
       }
       await confirmAccess.run({
         preview: async () =>
-          previewLinkRepoToProjectAndTeam(fullName, projectId, teamId),
+          previewLinkRepoToProjectAndTeam(githubRepoId, projectId, teamId),
         commit: async (approved) =>
-          linkRepoToProjectAndTeam(fullName, projectId, teamId, approved),
+          linkRepoToProjectAndTeam(githubRepoId, projectId, teamId, approved),
       });
     } catch (error) {
       showActionError(error);
