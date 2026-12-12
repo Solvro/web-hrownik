@@ -379,6 +379,11 @@ describe("executeGithubOperation", () => {
   });
 
   it("never grants admin on a repository", async () => {
+    client.getRepoById.mockResolvedValue({
+      id: 42,
+      fullName: "Solvro/app",
+      archived: false,
+    });
     vi.mocked(db.query.projectRepository.findFirst).mockResolvedValue({
       githubRepoFullName: "Solvro/app",
     } as Awaited<ReturnType<typeof db.query.projectRepository.findFirst>>);

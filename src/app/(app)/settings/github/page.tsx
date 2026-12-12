@@ -17,6 +17,7 @@ import { githubActivityEvent } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
 import { getVisibleDiscrepancyCounts } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
+import { isRepositoryRegistered } from "@/lib/github-repository-id";
 import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, getMemberPermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -196,13 +197,13 @@ async function UnlinkedCount() {
 
   const [linkedRepos, orgRepos] = await Promise.all([
     db.query.projectRepository.findMany({
-      columns: { githubRepoId: true },
+      columns: { githubRepoId: true, githubRepoFullName: true },
     }),
     listOrgReposOrEmpty(),
   ]);
 
-  const linkedIds = new Set(linkedRepos.map((repo) => repo.githubRepoId));
-  return orgRepos.filter((repo) => !linkedIds.has(String(repo.id))).length;
+  return orgRepos.filter((repo) => !isRepositoryRegistered(repo, linkedRepos))
+    .length;
 }
 
 async function ReposWithoutTeamCount() {

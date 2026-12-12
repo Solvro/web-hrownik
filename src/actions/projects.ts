@@ -73,7 +73,7 @@ export async function createProject(input: ProjectFormValues) {
   // Resolve GitHub ids before creating anything, so a GitHub outage doesn't
   // leave a half-created project behind.
   const matchedRepos = await requireOrgRepos(values.repositoryIds);
-  await assertRepositoriesUnlinked(matchedRepos.map((repo) => String(repo.id)));
+  await assertRepositoriesUnlinked(matchedRepos);
 
   const created = await db.transaction(async (tx) => {
     const [projectRow] = await tx
@@ -206,7 +206,7 @@ async function resolveProjectRepositories(
   );
   const toAdd = [...wanted].filter((id) => !currentIds.has(id));
   const matched = await requireOrgRepos(toAdd);
-  await assertRepositoriesUnlinked(matched.map((repo) => String(repo.id)));
+  await assertRepositoriesUnlinked(matched);
 
   return {
     removedIds: current

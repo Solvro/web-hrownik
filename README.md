@@ -67,6 +67,8 @@ HAVING count(*) > 1;
 
 Resolve any returned registrations deliberately before migrating; unlinking a registration cascades to its activity and team assignments. The migration does not merge or delete registrations. Legacy `"0"` IDs mean unknown and are excluded from the unique index until webhook or activity reconciliation recovers their real IDs. New registrations always require a real ID from GitHub. Repository names are display metadata and no longer unique.
 
+Legacy registrations also reserve their stored name until an ID is recovered, so they cannot be registered again from the repository picker. Permission scans and changes resolve the current repository name by GitHub ID before using name-based API endpoints. Recovery of a legacy ID is conditional: a stale webhook or activity sync cannot overwrite an ID recovered by another request.
+
 ## Integrations (Discord and GitHub)
 
 Integrations are optional: a provider whose variables are missing is simply disabled. Scans never change a platform. Access changes are always shown as a diff and applied only after confirmation.

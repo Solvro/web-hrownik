@@ -20,7 +20,10 @@ import {
   listIntegrationProviders,
 } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
-import { repositorySelectionId } from "@/lib/github-repository-id";
+import {
+  isRepositoryRegistered,
+  repositorySelectionId,
+} from "@/lib/github-repository-id";
 import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import { toProjectStartDate } from "@/lib/project-dates";
@@ -110,7 +113,11 @@ export default async function EditProjectPage({
       ),
     listOrgReposOrEmpty(),
     db.query.projectRepository.findMany({
-      columns: { projectId: true, githubRepoId: true },
+      columns: {
+        projectId: true,
+        githubRepoId: true,
+        githubRepoFullName: true,
+      },
     }),
   ]);
 
@@ -120,10 +127,10 @@ export default async function EditProjectPage({
   const linkedRepoIds = projectRow.repositories.map((repo) =>
     repositorySelectionId(repo),
   );
-  const linkedElsewhere = new Set(
-    allLinkedRepos
-      .filter((repo) => repo.projectId !== projectRow.id)
-      .map((repo) => repo.githubRepoId),
+  // Preserve this project's known selections; hide legacy matches everywhere
+  // until reconciliation recovers their IDs instead of offering a second row.
+  const unavailable = allLinkedRepos.filter(
+    (repo) => repo.projectId !== projectRow.id || repo.githubRepoId === "0",
   );
   const optionsById = new Map(
     projectRow.repositories.map((repo) => [
@@ -136,7 +143,7 @@ export default async function EditProjectPage({
   );
   for (const repo of orgRepos) {
     const id = String(repo.id);
-    if (!linkedElsewhere.has(id)) {
+    if (!isRepositoryRegistered(repo, unavailable)) {
       optionsById.set(id, { value: id, label: repo.fullName });
     }
   }

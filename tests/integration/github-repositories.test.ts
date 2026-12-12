@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { projectRepository } from "@/db/schema/github";
 import { project } from "@/db/schema/projects";
 import {
+  claimLegacyRepositoryId,
   handleRepositoryEvent,
   resolveRepo,
 } from "@/lib/integrations/github-repositories";
@@ -61,6 +62,21 @@ describe("github repository tracking", () => {
     const a = await createRepo("org/legacy-a", "0");
     const b = await createRepo("org/legacy-b", "0");
     expect(a.id).not.toBe(b.id);
+  });
+
+  it("does not let competing legacy recoveries overwrite a known ID", async () => {
+    const row = await createRepo("org/legacy-race", "0");
+    const ids = [String(base + 9910), String(base + 9911)];
+    const results = await Promise.all(
+      ids.map(async (id) => claimLegacyRepositoryId(row.id, id)),
+    );
+    expect(results.filter((result) => result !== null)).toHaveLength(1);
+    const winner = results.find((result) => result !== null);
+    const stored = await reload(row.id);
+    expect(stored.githubRepoId).toBe(winner?.githubRepoId);
+    expect(
+      await claimLegacyRepositoryId(row.id, winner?.githubRepoId ?? ""),
+    ).toMatchObject({ id: row.id });
   });
 
   describe("resolveRepo", () => {

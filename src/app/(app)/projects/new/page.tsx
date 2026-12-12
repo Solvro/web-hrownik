@@ -1,6 +1,7 @@
 import { ProjectForm } from "@/components/projects/project-form";
 import { db } from "@/db";
 import { getCurrentMember } from "@/lib/current-member";
+import { isRepositoryRegistered } from "@/lib/github-repository-id";
 import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, getMemberPermissions } from "@/lib/permissions";
 
@@ -28,9 +29,8 @@ export default async function NewProjectPage({
     listOrgReposOrEmpty(),
     db.query.projectRepository.findMany(),
   ]);
-  const linkedIds = new Set(linkedRepos.map((repo) => repo.githubRepoId));
   const repoOptions = orgRepos
-    .filter((repo) => !linkedIds.has(String(repo.id)))
+    .filter((repo) => !isRepositoryRegistered(repo, linkedRepos))
     .map((repo) => ({ value: String(repo.id), label: repo.fullName }));
 
   const preselectedRepo = repoOptions.find(

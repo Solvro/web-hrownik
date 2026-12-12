@@ -93,6 +93,26 @@ describe("linkRepoToProject GitHub listing", () => {
     expect(rows[0].githubRepoFullName).toBe(oldName);
   });
 
+  it("does not register a repository already owned by a legacy unknown-ID row", async () => {
+    const name = `Solvro/legacy-${suffix}`;
+    await db.insert(projectRepository).values({
+      projectId,
+      githubRepoFullName: name.toLowerCase(),
+      githubRepoId: "0",
+    });
+    vi.mocked(listOrgRepos).mockResolvedValue([
+      { id: 996_801_639, fullName: name },
+    ]);
+    await expect(linkRepoToProject("996801639", projectId)).rejects.toThrow(
+      "jest już przypisane do projektu",
+    );
+    expect(
+      await db.query.projectRepository.findFirst({
+        where: eq(projectRepository.githubRepoId, "996801639"),
+      }),
+    ).toBeUndefined();
+  });
+
   it("allows only one concurrent link of the same GitHub ID", async () => {
     const id = "996801629";
     vi.mocked(listOrgRepos).mockResolvedValue([

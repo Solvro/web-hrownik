@@ -14,6 +14,7 @@ import type {
 import { db } from "@/db";
 import { project, team } from "@/db/schema/projects";
 import { getCurrentMember } from "@/lib/current-member";
+import { isRepositoryRegistered } from "@/lib/github-repository-id";
 import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, getMemberPermissions } from "@/lib/permissions";
 
@@ -43,7 +44,7 @@ async function RepositoriesContent() {
 
   const [linkedRepos, orgRepos, projects, teams] = await Promise.all([
     db.query.projectRepository.findMany({
-      columns: { githubRepoId: true },
+      columns: { githubRepoId: true, githubRepoFullName: true },
     }),
     listOrgReposOrEmpty(),
     db.query.project.findMany({
@@ -56,9 +57,8 @@ async function RepositoriesContent() {
     }),
   ]);
 
-  const linkedIds = new Set(linkedRepos.map((repo) => repo.githubRepoId));
   const unlinkedRepos = orgRepos
-    .filter((repo) => !linkedIds.has(String(repo.id)))
+    .filter((repo) => !isRepositoryRegistered(repo, linkedRepos))
     .toSorted((a, b) => a.fullName.localeCompare(b.fullName));
 
   const projectOptions: ProjectOption[] = projects.map((p) => ({

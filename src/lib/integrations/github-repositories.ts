@@ -1,5 +1,5 @@
 import type { RepositoryEvent } from "@octokit/webhooks-types";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { projectRepository } from "@/db/schema/github";
@@ -30,6 +30,31 @@ export async function updateFullName(
     .update(projectRepository)
     .set({ githubRepoFullName: fullName })
     .where(eq(projectRepository.id, rowId));
+}
+
+/** Recover an unknown ID once; a stale reader cannot reassign its identity. */
+export async function claimLegacyRepositoryId(
+  rowId: string,
+  githubRepoId: string,
+) {
+  const claimedRows = await db
+    .update(projectRepository)
+    .set({ githubRepoId })
+    .where(
+      and(
+        eq(projectRepository.id, rowId),
+        eq(projectRepository.githubRepoId, "0"),
+      ),
+    )
+    .returning();
+  const claimed = claimedRows.at(0);
+  if (claimed !== undefined) {
+    return claimed;
+  }
+  const current = await db.query.projectRepository.findFirst({
+    where: eq(projectRepository.id, rowId),
+  });
+  return current?.githubRepoId === githubRepoId ? current : null;
 }
 
 /**
@@ -64,11 +89,7 @@ export async function resolveRepo(repository: RepositoryRef) {
   if (byName?.githubRepoId !== "0") {
     return null;
   }
-  await db
-    .update(projectRepository)
-    .set({ githubRepoId })
-    .where(eq(projectRepository.id, byName.id));
-  return { ...byName, githubRepoId };
+  return claimLegacyRepositoryId(byName.id, githubRepoId);
 }
 
 export function ownerOf(fullName: string): string {
@@ -169,12 +190,26 @@ export async function requireOrgRepos(repositoryIds: string[]) {
 }
 
 /** Friendly preflight; the unique index also guards concurrent writes. */
-export async function assertRepositoriesUnlinked(repositoryIds: string[]) {
-  if (repositoryIds.length === 0) {
+export async function assertRepositoriesUnlinked(
+  repositories: readonly { id: number; fullName: string }[],
+) {
+  if (repositories.length === 0) {
     return;
   }
   const existing = await db.query.projectRepository.findFirst({
-    where: inArray(projectRepository.githubRepoId, repositoryIds),
+    where: or(
+      inArray(
+        projectRepository.githubRepoId,
+        repositories.map((repo) => String(repo.id)),
+      ),
+      and(
+        eq(projectRepository.githubRepoId, "0"),
+        inArray(
+          sql`lower(${projectRepository.githubRepoFullName})`,
+          repositories.map((repo) => repo.fullName.toLowerCase()),
+        ),
+      ),
+    ),
   });
   if (existing !== undefined) {
     throw new Error(

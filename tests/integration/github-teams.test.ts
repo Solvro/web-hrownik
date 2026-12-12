@@ -18,6 +18,7 @@ import {
   previewAccessChanges,
 } from "@/lib/access/operations";
 import { githubAccessProvider } from "@/lib/access/providers/github";
+import { collectRepoSnapshot } from "@/lib/access/providers/github-repos";
 import { registerAccessProvider } from "@/lib/access/providers/registry";
 import type { ExecutableOperation } from "@/lib/access/providers/types";
 import type { PlannedOperation } from "@/lib/access/types";
@@ -213,6 +214,77 @@ describe("gitHub teams and repositories", () => {
           now: new Date(),
         }),
       ).toBe(false);
+    });
+
+    it("reads and changes the repository by ID when its old name is reused", async () => {
+      const { projectRow } = await setupAssigned("push");
+      await db.update(githubTeamRepoPermission).set({ permission: "pull" });
+      const discrepancies = await getDiscrepancies({ provider: "github" });
+      const discrepancy = discrepancies.find(
+        ({ kind }) => kind === "repo_permission_mismatch",
+      );
+      const [operation] = discrepancy?.operations ?? [];
+      expect(operation).toBeDefined();
+
+      // Repository 42 moved; another repository now owns its stored name.
+      world.repoIds.set("Solvro/app", 99);
+      world.repoIds.set("Solvro/renamed-app", 42);
+      world.teamRepos.set(
+        7,
+        new Map([
+          ["Solvro/app", "admin"],
+          ["Solvro/renamed-app", "pull"],
+        ]),
+      );
+      await db.insert(projectRepository).values({
+        projectId: projectRow.id,
+        githubRepoId: "99",
+        githubRepoFullName: "Solvro/app",
+      });
+      addUser(world, 101, "original-collaborator");
+      addUser(world, 102, "replacement-collaborator");
+      world.repoCollaborators.set(
+        "Solvro/renamed-app",
+        new Map([[101, "push"]]),
+      );
+      world.repoCollaborators.set("Solvro/app", new Map([[102, "admin"]]));
+
+      const snapshot = await collectRepoSnapshot([]);
+      expect(
+        snapshot?.memberships
+          .filter(({ targetId }) => targetId === "42")
+          .map(({ accountExternalId }) => accountExternalId),
+      ).toEqual(["101"]);
+      expect(
+        snapshot?.memberships
+          .filter(({ targetId }) => targetId === "99")
+          .map(({ accountExternalId }) => accountExternalId),
+      ).toEqual(["102"]);
+      const result = await githubAccessProvider.execute(executable(operation), {
+        triggeredByMemberId: null,
+      });
+      expect(result.status).toBe("succeeded");
+      expect(world.teamRepos.get(7)?.get("Solvro/renamed-app")).toBe("push");
+      expect(world.teamRepos.get(7)?.get("Solvro/app")).toBe("admin");
+    });
+
+    it("does not change permissions when the repository ID can no longer be resolved", async () => {
+      await setupAssigned("push");
+      await db.update(githubTeamRepoPermission).set({ permission: "pull" });
+      const discrepancies = await getDiscrepancies({ provider: "github" });
+      const discrepancy = discrepancies.find(
+        ({ kind }) => kind === "repo_permission_mismatch",
+      );
+      const [operation] = discrepancy?.operations ?? [];
+      expect(operation).toBeDefined();
+      world.repoIds.set("Solvro/app", 99);
+      const result = await githubAccessProvider.execute(executable(operation), {
+        triggeredByMemberId: null,
+      });
+      expect(result.status).toBe("failed");
+      expect(world.teamRepos.get(7)?.get("Solvro/app")).toBe("push");
+      const snapshot = await collectRepoSnapshot([]);
+      expect(snapshot?.memberships).toEqual([]);
     });
 
     it("accepts a permission inherited from the parent team", async () => {

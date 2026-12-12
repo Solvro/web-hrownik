@@ -24,7 +24,11 @@ import {
   normalizeGithubLogin,
   resolveCommitAuthor,
 } from "./github-members";
-import { isOutsideOrg, updateFullName } from "./github-repositories";
+import {
+  claimLegacyRepositoryId,
+  isOutsideOrg,
+  updateFullName,
+} from "./github-repositories";
 import type { RepositoryGithubStatus } from "./github-repositories";
 
 export function isBotLogin(login: string): boolean {
@@ -197,7 +201,12 @@ async function reconcileRepository(
 
   const updates: Partial<typeof projectRepository.$inferInsert> = {};
   if (knownId === null) {
-    updates.githubRepoId = String(data.id);
+    const claimed = await claimLegacyRepositoryId(repo.id, String(data.id));
+    if (claimed === null) {
+      throw new Error(
+        "Powiązanie repozytorium zmieniło się podczas synchronizacji. Odśwież stronę i spróbuj ponownie.",
+      );
+    }
   }
   const desiredStatus: RepositoryGithubStatus = data.archived
     ? "archived"

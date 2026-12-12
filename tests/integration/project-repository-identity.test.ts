@@ -11,6 +11,7 @@ import {
 } from "@/db/schema/github";
 import { project, team } from "@/db/schema/projects";
 import { listOrgRepos } from "@/lib/integrations/github";
+import * as githubRepositories from "@/lib/integrations/github-repositories";
 import type { ProjectFormValues } from "@/lib/schemas/projects";
 
 import { getAdminMemberId } from "./helpers";
@@ -141,9 +142,36 @@ describe("project repository identity", () => {
     vi.mocked(listOrgRepos).mockResolvedValue([
       { id: 996_801_632, fullName: "Solvro/race" },
     ]);
-    await Promise.allSettled(
-      slugs.map(async (slug) => createProject(values(slug, ["996801632"]))),
-    );
+    const preflight = githubRepositories.assertRepositoriesUnlinked;
+    const ready = Promise.withResolvers<boolean>();
+    let checked = 0;
+    const spy = vi
+      .spyOn(githubRepositories, "assertRepositoriesUnlinked")
+      .mockImplementation(async (repos) => {
+        await preflight(repos);
+        checked += 1;
+        if (checked === 2) {
+          ready.resolve(true);
+        }
+        await ready.promise;
+      });
+    try {
+      const results = await Promise.allSettled(
+        slugs.map(async (slug) => createProject(values(slug, ["996801632"]))),
+      );
+      expect(checked).toBe(2);
+      const reasons = results.flatMap((result) =>
+        result.status === "rejected" ? [result.reason as unknown] : [],
+      );
+      expect(
+        reasons.some(
+          (reason) =>
+            (reason as { cause?: { code?: string } }).cause?.code === "23505",
+        ),
+      ).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
     expect(
       await db.query.project.findMany({ where: inArray(project.slug, slugs) }),
     ).toHaveLength(1);

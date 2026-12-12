@@ -70,7 +70,7 @@ export async function linkRepoToProject(
   }
 
   const [orgRepo] = await requireOrgRepos([githubRepoId]);
-  await assertRepositoriesUnlinked([String(orgRepo.id)]);
+  await assertRepositoriesUnlinked([orgRepo]);
 
   await db.insert(projectRepository).values({
     projectId,
@@ -107,7 +107,7 @@ async function prepareLinkRepoToProjectAndTeam(
   }
 
   const [orgRepo] = await requireOrgRepos([githubRepoId]);
-  await assertRepositoriesUnlinked([String(orgRepo.id)]);
+  await assertRepositoriesUnlinked([orgRepo]);
 
   const mutate = async (tx: Transaction) => {
     const [created] = await tx
