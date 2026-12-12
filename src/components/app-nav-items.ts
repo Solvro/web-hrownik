@@ -19,7 +19,14 @@ export function integrationSettingsHref(provider: string): string {
 export interface IntegrationNavItem {
   href: string;
   label: string;
+  comingSoonMessage?: string;
 }
+
+export const googleDrivePlaceholder = {
+  href: integrationSettingsHref("google_drive"),
+  label: "Google Drive",
+  comingSoonMessage: "Integracja z Google Drive będzie dostępna wkrótce.",
+} satisfies IntegrationNavItem;
 
 export const appNavItems: {
   href: string;
