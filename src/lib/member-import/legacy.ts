@@ -529,7 +529,7 @@ export async function previewLegacyImport({
   });
 
   return {
-    rows: previewRows,
+    rows: previewRows.toSorted((a, b) => Number(b.include) - Number(a.include)),
     blankRowsSkipped,
     missingColumns,
     existingMembers: existingMembers

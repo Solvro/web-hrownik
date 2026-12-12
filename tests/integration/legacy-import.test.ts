@@ -51,6 +51,11 @@ function sheet(rows: Record<string, string>[]): string {
 
 const activeSheet = sheet([
   {
+    Imię: "Admin",
+    Nazwisko: "Duplikat",
+    Mail: "admin@example.com",
+  },
+  {
     Imię: "Jan",
     Nazwisko: "Archiwalny",
     Index: "200001",
@@ -78,11 +83,6 @@ const activeSheet = sheet([
     "Główna sekcja": "Frontend",
   },
   { Uwagi: "wiersz pomocniczy bez osoby" },
-  {
-    Imię: "Admin",
-    Nazwisko: "Duplikat",
-    Mail: "admin@example.com",
-  },
 ]);
 
 let adminId: string;
@@ -93,7 +93,7 @@ describe("legacy member sheet import", () => {
     adminId = await getAdminMemberId();
   });
 
-  it("previews rows with duplicates, notes and parent hints", async () => {
+  it("previews included rows first with duplicates, notes and parent hints", async () => {
     const preview = await previewLegacyImport({
       actorMemberId: adminId,
       sheetType: "active",
