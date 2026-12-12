@@ -8,6 +8,7 @@ import { usePathname, useRouter } from "next/navigation";
 import logoSolvro from "@/assets/logo_solvro.svg";
 import type { IntegrationNavItem } from "@/components/app-nav-items";
 import { appNavItems } from "@/components/app-nav-items";
+import { DiscordIcon, GithubIcon } from "@/components/social-icons";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -38,6 +39,20 @@ import { grantKey } from "@/lib/permissions/catalog";
 import { ModeToggle } from "./mode-toggle";
 
 const logoSolvroSource = logoSolvro as unknown as string;
+
+function IntegrationIcon({ href }: { href: string }) {
+  switch (href.split("/")[2]) {
+    case "discord": {
+      return <DiscordIcon />;
+    }
+    case "github": {
+      return <GithubIcon />;
+    }
+    default: {
+      return <Plug />;
+    }
+  }
+}
 
 function getInitials(fullName: string): string {
   return fullName
@@ -175,7 +190,7 @@ export function AppSidebar({
                       tooltip={item.label}
                     >
                       <Link href={item.href} onClick={closeMobileSidebar}>
-                        <Plug />
+                        <IntegrationIcon href={item.href} />
                         <span>{item.label}</span>
                       </Link>
                     </SidebarMenuButton>
