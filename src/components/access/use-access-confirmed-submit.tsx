@@ -277,7 +277,11 @@ export function useAccessConfirmedSubmit() {
                   disabled={state.phase === "committing"}
                   onClick={() => void confirm()}
                 >
-                  {state.phase === "committing" ? <Spinner /> : null}
+                  {state.phase === "committing" ? (
+                    <Spinner data-icon="inline-start" />
+                  ) : (
+                    <Check aria-hidden="true" data-icon="inline-start" />
+                  )}
                   {options.confirmLabel ?? "Zapisz"}
                 </Button>
               </>
