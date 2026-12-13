@@ -1,18 +1,13 @@
 import * as z from "zod";
 
+import { roleAssignmentDraftSchema } from "@/lib/schemas/roles";
+
 export const emailSchema = z.object({
   email: z.email(),
   kind: z.enum(["login", "notification"]),
 });
 
-export const roleAssignmentFieldSchema = z.object({
-  roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
-  boardTermId: z.string().trim().optional(),
-  sectionId: z.string().trim().optional(),
-  projectId: z.string().trim().optional(),
-  startedAt: z.string().trim().optional(),
-  endedAt: z.string().trim().optional(),
-});
+export const roleAssignmentFieldSchema = roleAssignmentDraftSchema;
 
 export const studyYearOptions = [
   "I inżynierski",
@@ -58,8 +53,22 @@ export const memberFormSchema = z.object({
   roleAssignments: z.array(roleAssignmentFieldSchema),
 });
 
+/** Fields a member may change on their own profile. */
+export const memberSelfEditSchema = memberFormSchema.pick({
+  facebookUrl: true,
+  linkedinUrl: true,
+  instagramUrl: true,
+  websiteUrl: true,
+  photoUrl: true,
+  studentIndex: true,
+  studyDepartment: true,
+  studyField: true,
+  studyYear: true,
+});
+
 export type MemberFormInput = z.input<typeof memberFormSchema>;
 export type MemberFormValues = z.infer<typeof memberFormSchema>;
+export type MemberSelfEditValues = z.infer<typeof memberSelfEditSchema>;
 
 export const memberImportSheetTypeOptions = [
   "active",

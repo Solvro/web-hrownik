@@ -1,21 +1,27 @@
 import * as z from "zod";
 
+import {
+  isFormDateRangeOrdered,
+  optionalFormDateSchema,
+} from "@/lib/schemas/dates";
+
 export const roleAssignmentDraftSchema = z
   .object({
     roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
     boardTermId: z.string().trim().optional(),
     sectionId: z.string().trim().optional(),
     projectId: z.string().trim().optional(),
-    startedAt: z.string().trim().optional(),
-    endedAt: z.string().trim().optional(),
+    startedAt: optionalFormDateSchema,
+    endedAt: optionalFormDateSchema,
   })
-  .refine(
-    (value) =>
-      !(value.sectionId !== undefined && value.projectId !== undefined),
-    {
-      error: "Rola nie może mieć jednocześnie sekcji i projektu.",
-    },
-  );
+  .refine((value) => !(Boolean(value.sectionId) && Boolean(value.projectId)), {
+    error: "Rola nie może mieć jednocześnie sekcji i projektu.",
+    path: ["projectId"],
+  })
+  .refine((value) => isFormDateRangeOrdered(value.startedAt, value.endedAt), {
+    error: "Data końca nie może być wcześniejsza niż data początku.",
+    path: ["endedAt"],
+  });
 
 export type RoleAssignmentDraft = z.infer<typeof roleAssignmentDraftSchema>;
 

@@ -19,6 +19,7 @@ import {
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { BoardTermFormValues } from "@/lib/schemas/boards";
 import { boardTermFormSchema } from "@/lib/schemas/boards";
 import { showActionError } from "@/lib/show-action-error";
@@ -58,7 +59,7 @@ export function EditBoardTermDialog({
           <DialogTitle>Edytuj kadencję zarządu</DialogTitle>
         </DialogHeader>
         <form
-          onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
+          onSubmit={handleFormSubmit(form, onSubmit)}
           noValidate
           className="space-y-4"
         >

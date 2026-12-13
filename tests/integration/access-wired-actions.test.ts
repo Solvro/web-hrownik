@@ -259,7 +259,12 @@ describe("actions changing expected access", () => {
   describe("updateMember by a non-board member", () => {
     it("edits only the self-editable fields and leaves access untouched", async () => {
       actor.memberId = janId;
-      const input = { status: "inactive" as const, studyField: "Informatyka" };
+      const input = {
+        fullName: "",
+        status: "inactive" as const,
+        emails: [],
+        studyField: "Informatyka",
+      };
 
       const preview = await previewUpdateMember(janId, input);
       expect(operationsOf(preview)).toEqual([]);
@@ -271,6 +276,7 @@ describe("actions changing expected access", () => {
         where: eq(member.id, janId),
       });
       expect(row?.status).toBe("active");
+      expect(row?.fullName).toBe("Jan Kowalski");
       expect(row?.studyField).toBe("Informatyka");
       expect(await membershipsOf(janAccountId)).not.toEqual([]);
     });

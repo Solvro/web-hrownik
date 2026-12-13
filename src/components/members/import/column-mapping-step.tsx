@@ -36,6 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type {
   ColumnMapping,
   MappingConfidence,
@@ -253,7 +254,7 @@ export function ColumnMappingStep({
 
   return (
     <form
-      onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
+      onSubmit={handleFormSubmit(form, onSubmit)}
       noValidate
       className="max-w-4xl space-y-6"
     >

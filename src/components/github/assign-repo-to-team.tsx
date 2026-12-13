@@ -1,10 +1,14 @@
 "use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
 import { Link2 } from "lucide-react";
 import { useState } from "react";
+import { Controller, useForm } from "react-hook-form";
 
 import { assignRepoToTeam, previewAssignRepoToTeam } from "@/actions/projects";
 import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { Button } from "@/components/ui/button";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import {
   Select,
   SelectContent,
@@ -12,12 +16,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { TeamRepositoryPermission } from "@/lib/schemas/github";
+import { handleFormSubmit } from "@/lib/form-submit";
+import type { AssignRepoToTeamFormValues } from "@/lib/schemas/github";
 import {
+  assignRepoToTeamFormSchema,
   teamRepositoryPermissionLabels,
   teamRepositoryPermissionOptions,
 } from "@/lib/schemas/github";
-import { showActionError } from "@/lib/show-action-error";
 
 export function AssignRepoToTeam({
   repoId,
@@ -29,83 +34,114 @@ export function AssignRepoToTeam({
   projectName: string;
   teams: { id: string; name: string }[];
 }) {
-  const [selectedTeamId, setSelectedTeamId] = useState<string>(
-    teams[0]?.id ?? "",
-  );
-  const [permission, setPermission] =
-    useState<TeamRepositoryPermission>("push");
-  const [pending, setPending] = useState(false);
+  const form = useForm<AssignRepoToTeamFormValues>({
+    resolver: zodResolver(assignRepoToTeamFormSchema),
+    defaultValues: { teamId: teams[0]?.id ?? "", permission: "push" },
+  });
   const confirmAccess = useAccessConfirmedSubmit();
   const [assigned, setAssigned] = useState(false);
 
-  async function handleAssign() {
-    if (selectedTeamId === "") {
-      return;
-    }
-    setPending(true);
-    try {
-      const saved = await confirmAccess.run({
-        preview: async () =>
-          previewAssignRepoToTeam(repoId, selectedTeamId, permission),
-        commit: async (approved) =>
-          assignRepoToTeam(repoId, selectedTeamId, permission, approved),
-      });
-      if (saved !== null) {
-        setAssigned(true);
-      }
-    } catch (error_) {
-      showActionError(error_);
-    } finally {
-      setPending(false);
+  async function handleAssign({
+    teamId,
+    permission,
+  }: AssignRepoToTeamFormValues) {
+    const saved = await confirmAccess.run({
+      preview: async () => previewAssignRepoToTeam(repoId, teamId, permission),
+      commit: async (approved) =>
+        assignRepoToTeam(repoId, teamId, permission, approved),
+    });
+    if (saved !== null) {
+      setAssigned(true);
     }
   }
 
   if (assigned) {
-    return <span className="text-xs text-green-600">Przypisano</span>;
+    return <span className="text-muted-foreground text-xs">Przypisano</span>;
   }
 
   return (
-    <div className="flex items-center gap-2">
+    <form
+      noValidate
+      onSubmit={handleFormSubmit(form, handleAssign)}
+      className="flex items-start gap-2"
+    >
       {confirmAccess.dialog}
-      <Select value={selectedTeamId} onValueChange={setSelectedTeamId}>
-        <SelectTrigger className="h-8 w-44">
-          <SelectValue placeholder="Wybierz zespół" />
-        </SelectTrigger>
-        <SelectContent>
-          {teams.map((team) => (
-            <SelectItem key={team.id} value={team.id}>
-              {team.name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Select
-        value={permission}
-        onValueChange={(value) => {
-          setPermission(value as TeamRepositoryPermission);
-        }}
-      >
-        <SelectTrigger className="h-8 w-44" aria-label="Uprawnienie">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {teamRepositoryPermissionOptions.map((option) => (
-            <SelectItem key={option} value={option}>
-              {teamRepositoryPermissionLabels[option]}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <Controller
+        name="teamId"
+        control={form.control}
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid} className="gap-1">
+            <FieldLabel className="sr-only" htmlFor={`repo-${repoId}-team`}>
+              Zespół
+            </FieldLabel>
+            <Select value={field.value} onValueChange={field.onChange}>
+              <SelectTrigger
+                ref={field.ref}
+                onBlur={field.onBlur}
+                id={`repo-${repoId}-team`}
+                className="h-8 w-44"
+                aria-invalid={fieldState.invalid}
+              >
+                <SelectValue placeholder="Wybierz zespół" />
+              </SelectTrigger>
+              <SelectContent>
+                {teams.map((team) => (
+                  <SelectItem key={team.id} value={team.id}>
+                    {team.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {fieldState.invalid ? (
+              <FieldError errors={[fieldState.error]} />
+            ) : null}
+          </Field>
+        )}
+      />
+      <Controller
+        name="permission"
+        control={form.control}
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid} className="gap-1">
+            <FieldLabel
+              className="sr-only"
+              htmlFor={`repo-${repoId}-permission`}
+            >
+              Uprawnienie
+            </FieldLabel>
+            <Select value={field.value} onValueChange={field.onChange}>
+              <SelectTrigger
+                ref={field.ref}
+                onBlur={field.onBlur}
+                id={`repo-${repoId}-permission`}
+                className="h-8 w-44"
+                aria-invalid={fieldState.invalid}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {teamRepositoryPermissionOptions.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {teamRepositoryPermissionLabels[option]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {fieldState.invalid ? (
+              <FieldError errors={[fieldState.error]} />
+            ) : null}
+          </Field>
+        )}
+      />
       <Button
-        type="button"
+        type="submit"
         size="sm"
         className="h-8"
-        disabled={pending || selectedTeamId === ""}
-        onClick={() => void handleAssign()}
+        disabled={form.formState.isSubmitting}
       >
         <Link2 aria-hidden="true" data-icon="inline-start" />
         Przypisz
       </Button>
-    </div>
+    </form>
   );
 }

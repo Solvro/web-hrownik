@@ -1,16 +1,14 @@
-import { ArrowLeft } from "lucide-react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
-import { signOutAction } from "@/actions/auth";
 import {
   googleDrivePlaceholder,
   integrationSettingsHref,
 } from "@/components/app-nav-items";
 import { AppSidebar } from "@/components/app-sidebar";
+import { SignOutForm } from "@/components/auth/sign-out-form";
 import { AppNavigation } from "@/components/page-navigation";
-import { Button } from "@/components/ui/button";
 import {
   SidebarInset,
   SidebarProvider,
@@ -82,12 +80,7 @@ export default async function AppLayout({
             </div>
           )}
 
-          <form action={signOutAction} className="mt-6">
-            <Button type="submit" variant="outline" className="w-full">
-              <ArrowLeft aria-hidden="true" data-icon="inline-start" />
-              Wróć do logowania
-            </Button>
-          </form>
+          <SignOutForm />
         </div>
       </div>
     );

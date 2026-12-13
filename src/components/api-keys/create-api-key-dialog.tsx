@@ -22,6 +22,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { ApiKeyFormValues } from "@/lib/schemas/api-keys";
 import { apiKeyFormSchema } from "@/lib/schemas/api-keys";
 import { showActionError } from "@/lib/show-action-error";
@@ -75,10 +76,7 @@ function ApiKeyNameForm({
           tylko raz, zaraz po wygenerowaniu.
         </DialogDescription>
       </DialogHeader>
-      <form
-        onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
-        noValidate
-      >
+      <form onSubmit={handleFormSubmit(form, onSubmit)} noValidate>
         <FieldGroup>
           <Controller
             name="name"

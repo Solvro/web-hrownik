@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { apiKeyFormSchema } from "@/lib/schemas/api-keys";
-import { memberFormSchema } from "@/lib/schemas/members";
+import { memberFormSchema, memberSelfEditSchema } from "@/lib/schemas/members";
 import { projectFormSchema } from "@/lib/schemas/projects";
 
 // Configured globally for tests in tests/setup/zod-polish.ts, like the app's
@@ -59,6 +59,21 @@ describe("polish Zod error map", () => {
 
   it("keeps messages given explicitly by a schema", () => {
     expect(firstMessage(apiKeyFormSchema, { name: "" })).toBe("Podaj nazwę");
+  });
+
+  it("validates and returns only fields editable on a self profile", () => {
+    const result = memberSelfEditSchema.safeParse({
+      fullName: "",
+      status: "not-a-status",
+      emails: [],
+      roleAssignments: [{ roleDefinitionId: "" }],
+      studyField: "Informatyka",
+    });
+
+    expect(result).toEqual({
+      success: true,
+      data: { studyField: "Informatyka" },
+    });
   });
 
   it("covers app schemas that rely on the defaults", () => {

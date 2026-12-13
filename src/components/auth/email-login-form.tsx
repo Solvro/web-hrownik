@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { EmailLoginValues } from "@/lib/schemas/auth";
 import { emailLoginSchema } from "@/lib/schemas/auth";
 import { showActionError } from "@/lib/show-action-error";
@@ -42,7 +43,7 @@ export function EmailLoginForm() {
   }
 
   return (
-    <form method="post" noValidate onSubmit={form.handleSubmit(onSubmit)}>
+    <form method="post" noValidate onSubmit={handleFormSubmit(form, onSubmit)}>
       <FieldGroup className="gap-4">
         <Controller
           name="email"

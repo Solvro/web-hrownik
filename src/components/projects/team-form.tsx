@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
+import { handleFormSubmit } from "@/lib/form-submit";
 import { teamFormSchema } from "@/lib/schemas/projects";
 import type { TeamFormInput, TeamFormValues } from "@/lib/schemas/projects";
 import { showActionError } from "@/lib/show-action-error";
@@ -51,10 +52,7 @@ export function TeamForm({
   }
 
   return (
-    <form
-      noValidate
-      onSubmit={(event) => void form.handleSubmit(handleSubmit)(event)}
-    >
+    <form noValidate onSubmit={handleFormSubmit(form, handleSubmit)}>
       <UnsavedChangesGuard when={hasUnsavedChanges} />
       <FieldGroup className="gap-3">
         <div className="grid gap-3 sm:grid-cols-3">

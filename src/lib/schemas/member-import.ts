@@ -76,7 +76,18 @@ export const recruitmentAnalyzeInputSchema = z.object({
  * string or "" for "not imported".
  */
 export const columnMappingFormSchema = z
-  .record(z.enum(recruitmentImportFields), z.string().trim())
+  .record(
+    z.enum(recruitmentImportFields),
+    z
+      .string()
+      .trim()
+      .refine(
+        (value) =>
+          value === "" ||
+          (/^\d+$/.test(value) && Number.isSafeInteger(Number(value))),
+        { error: "Wybierz kolumnę z listy." },
+      ),
+  )
   .superRefine((values, context) => {
     const mapping = toColumnMapping(values);
     for (const missing of missingRequiredFields(mapping)) {

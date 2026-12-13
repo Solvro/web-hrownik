@@ -42,6 +42,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { LegacyImportPreviewResult } from "@/lib/member-import/legacy";
 import type { ImportSummary } from "@/lib/member-import/summary";
 import type { MemberImportFormValues } from "@/lib/schemas/members";
@@ -122,10 +123,7 @@ function MemberImportUploadForm({
 
   return (
     <div className="max-w-2xl">
-      <form
-        onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
-        noValidate
-      >
+      <form onSubmit={handleFormSubmit(form, onSubmit)} noValidate>
         <FieldGroup>
           <Controller
             name="sheetType"
@@ -271,10 +269,7 @@ function MemberImportReviewTable({
       )}
 
       {accessReview.dialog}
-      <form
-        onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
-        noValidate
-      >
+      <form onSubmit={handleFormSubmit(form, onSubmit)} noValidate>
         <div className="rounded-md border">
           <Table>
             <TableHeader>

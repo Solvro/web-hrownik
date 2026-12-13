@@ -28,7 +28,12 @@ export default solvro(
     },
   },
   {
-    files: ["drizzle.config.ts", "vitest.config.ts"],
+    files: [
+      "drizzle.config.ts",
+      "vitest.config.ts",
+      "src/app/**/error.tsx",
+      "src/app/global-error.tsx",
+    ],
     rules: {
       "import/no-default-export": "off",
     },

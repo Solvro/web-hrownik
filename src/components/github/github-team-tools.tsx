@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { ProjectTeamSetup } from "@/lib/access/github-teams-view";
+import { handleFormSubmit } from "@/lib/form-submit";
 import { showActionError } from "@/lib/show-action-error";
 
 const NO_PARENT = "none";
@@ -83,7 +84,7 @@ export function CreateTeamDialog({
         <form
           noValidate
           className="space-y-4"
-          onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
+          onSubmit={handleFormSubmit(form, onSubmit)}
         >
           <Controller
             name="name"

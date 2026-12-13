@@ -58,7 +58,7 @@ import {
 } from "@/lib/permissions";
 import { accessApprovalsSchema } from "@/lib/schemas/access";
 import type { RecruitmentCommitInput } from "@/lib/schemas/member-import";
-import { memberFormSchema } from "@/lib/schemas/members";
+import { memberFormSchema, memberSelfEditSchema } from "@/lib/schemas/members";
 import type {
   MemberFormValues,
   MemberImportCommitInput,
@@ -199,7 +199,19 @@ async function prepareUpdateMember(
     throw new Error("Brak uprawnień do edycji tego profilu.");
   }
 
-  const values = memberFormSchema.partial().parse(input);
+  // Self edits validate only the fields a member can touch, so stale hidden
+  // board values cannot block saving. The Discord and GitHub fields stay in so
+  // that the explicit refusals below still explain why a change is rejected;
+  // the mutation itself ignores every board-only field.
+  const values: Partial<MemberFormValues> = fullAccess
+    ? memberFormSchema.partial().parse(input)
+    : memberSelfEditSchema
+        .extend({
+          discordHandleHint: memberFormSchema.shape.discordHandleHint,
+          githubUsername: memberFormSchema.shape.githubUsername,
+        })
+        .partial()
+        .parse(input);
   if (values.parentId !== undefined && values.parentId === memberId) {
     throw new Error("Członek nie może być swoim własnym rodzicem.");
   }

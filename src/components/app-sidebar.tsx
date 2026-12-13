@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/sidebar";
 import { authClient } from "@/lib/auth-client";
 import { grantKey } from "@/lib/permissions/catalog";
+import { showActionError } from "@/lib/show-action-error";
 
 import { ModeToggle } from "./mode-toggle";
 
@@ -290,10 +291,17 @@ export function AppSidebar({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={() => {
-                    void authClient.signOut().then(() => {
-                      closeMobileSidebar();
-                      router.push("/login");
-                    });
+                    void authClient
+                      .signOut()
+                      .then(({ error }) => {
+                        if (error !== null) {
+                          showActionError(error.code ?? error);
+                          return;
+                        }
+                        closeMobileSidebar();
+                        router.push("/login");
+                      })
+                      .catch(showActionError);
                   }}
                 >
                   <LogOut />
