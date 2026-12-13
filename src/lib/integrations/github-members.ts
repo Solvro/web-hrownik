@@ -1,8 +1,9 @@
 import type { AnyColumn } from "drizzle-orm";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import type { DatabaseExecutor } from "@/db";
 import { db } from "@/db";
+import { externalAccount } from "@/db/schema/access";
 import { member, memberEmail } from "@/db/schema/members";
 
 /** GitHub logins are case-insensitive, so compare them normalised. */
@@ -60,6 +61,41 @@ export function githubLoginEquals(column: AnyColumn, login: string) {
   return sql`lower(trim(${column})) = ${normalizeGithubLogin(login)}`;
 }
 
+/** Linked account handles win; only unlinked members contribute profile hints. */
+export async function getMemberIdsByGithubLogin(
+  executor: DatabaseExecutor = db,
+): Promise<Map<string, string>> {
+  const rows = await executor
+    .select({
+      id: member.id,
+      hint: member.githubUsername,
+      accountId: externalAccount.id,
+      handle: externalAccount.handle,
+    })
+    .from(member)
+    .leftJoin(
+      externalAccount,
+      and(
+        eq(externalAccount.memberId, member.id),
+        eq(externalAccount.provider, "github"),
+      ),
+    )
+    .orderBy(asc(member.createdAt), asc(member.id));
+  const map = new Map<string, string>();
+  for (const linked of [true, false]) {
+    for (const row of rows) {
+      if ((row.accountId !== null) !== linked) {
+        continue;
+      }
+      const key = normalizeGithubLogin((linked ? row.handle : row.hint) ?? "");
+      if (key !== "" && !map.has(key)) {
+        map.set(key, row.id);
+      }
+    }
+  }
+  return map;
+}
+
 export async function findMemberIdByGithubLogin(
   login: string,
   executor: DatabaseExecutor = db,
@@ -71,10 +107,32 @@ export async function findMemberIdByGithubLogin(
   const rows = await executor
     .select({ id: member.id })
     .from(member)
-    .where(githubLoginEquals(member.githubUsername, normalized))
-    .orderBy(asc(member.createdAt), asc(member.id))
+    .leftJoin(
+      externalAccount,
+      and(
+        eq(externalAccount.memberId, member.id),
+        eq(externalAccount.provider, "github"),
+      ),
+    )
+    .where(
+      or(
+        and(
+          isNotNull(externalAccount.id),
+          githubLoginEquals(externalAccount.handle, normalized),
+        ),
+        and(
+          isNull(externalAccount.id),
+          githubLoginEquals(member.githubUsername, normalized),
+        ),
+      ),
+    )
+    .orderBy(
+      sql`${externalAccount.id} is not null desc`,
+      asc(member.createdAt),
+      asc(member.id),
+    )
     .limit(1);
-  return rows.length > 0 ? rows[0].id : null;
+  return rows[0]?.id ?? null;
 }
 
 export async function findMemberIdByEmail(

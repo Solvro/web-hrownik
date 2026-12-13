@@ -156,3 +156,7 @@ HRownik powinien wspierać przygotowanie i prowadzenie spotkań zarządu oraz ut
 - historia obecności przy profilu członka zarządu,
 - rozróżnienie spotkań strategicznych, operacyjnych i innych typów spotkań, jeśli będzie potrzebne,
 - raport dla zarządu pokazujący frekwencję, otwarte action itemy i decyzje wymagające follow-upu.
+
+## Tożsamość GitHub
+
+Przed powiązaniem login GitHub w profilu służy do znalezienia konta. Po powiązaniu źródłem prawdy jest ID konta GitHub, a login w profilu odzwierciedla jego aktualną nazwę. Skan, webhook lub ponowne połączenie tego samego konta przez OAuth aktualizuje login automatycznie, bez akceptacji zarządu. Zmiana konta na inne ID nadal przechodzi przez dotychczasowe zatwierdzanie zmiany konta i podgląd dostępów.

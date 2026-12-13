@@ -6,6 +6,7 @@ import { member } from "@/db/schema/members";
 import type { AccountLinkInput } from "@/lib/schemas/access";
 
 import { recordAccessEvent } from "./audit";
+import { syncLinkedGithubProfiles } from "./github-profile";
 
 const ALREADY_LINKED_MESSAGE =
   "To konto jest już powiązane z innym członkiem. Najpierw je odłącz.";
@@ -96,6 +97,16 @@ export async function linkAccountToMember(
   }
   const account = await resolveAccount(executor, input);
   if (account.memberId === memberId) {
+    if ("newAccount" in input) {
+      await executor
+        .update(externalAccount)
+        .set({
+          handle: input.newAccount.handle,
+          displayName: input.newAccount.displayName,
+        })
+        .where(eq(externalAccount.id, account.id));
+    }
+    await syncLinkedGithubProfiles(executor, [account.id], true);
     return { accountId: account.id, previousAccountId: null };
   }
   if (account.memberId !== null) {
@@ -147,6 +158,7 @@ export async function linkAccountToMember(
   if (linked.length === 0) {
     throw new AccountLinkConflictError(ALREADY_LINKED_MESSAGE);
   }
+  await syncLinkedGithubProfiles(executor, [account.id], true);
   await recordAccessEvent(executor, {
     provider: account.provider,
     action: "link",

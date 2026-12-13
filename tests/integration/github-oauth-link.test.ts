@@ -180,6 +180,21 @@ describe("github oauth self-linking", () => {
     expect(await db.select().from(accessLinkRequest)).toHaveLength(0);
   });
 
+  it("refreshes the profile when OAuth proves the same ID under a new login", async () => {
+    mockGithub({ id: 101, login: "jan-k" });
+    await runCallback(memberId);
+    mockGithub({ id: 101, login: "jan-new" });
+    expect(await runCallback(memberId)).toBe("same");
+    expect(await accountsOf(memberId)).toEqual([
+      expect.objectContaining({ externalId: "101", handle: "jan-new" }),
+    ]);
+    const profile1 = await db.query.member.findFirst({
+      where: eq(member.id, memberId),
+    });
+    expect(profile1?.githubUsername).toBe("jan-new");
+    expect(await db.select().from(accessLinkRequest)).toHaveLength(0);
+  });
+
   it("refuses an account linked to another member", async () => {
     const other = await createTestMember("Anna Nowak", "active");
     mockGithub({ id: 202, login: "anna" });
@@ -491,7 +506,7 @@ describe("editing the GitHub login", () => {
     const row = await db.query.member.findFirst({
       where: eq(member.id, selfId),
     });
-    expect(row?.githubUsername).toBe("ORIGINAL");
+    expect(row?.githubUsername).toBe("original");
   });
 
   it("lets the board change it", async () => {

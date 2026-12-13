@@ -2,7 +2,6 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  acceptGithubLoginRename,
   commitContributorLink,
   ignoreGithubContributor,
   lookupGithubAccountForLink,
@@ -21,10 +20,7 @@ import { member } from "@/db/schema/members";
 import { project } from "@/db/schema/projects";
 import { getDiscrepancies } from "@/lib/access/discrepancies";
 import { githubAccessProvider } from "@/lib/access/providers/github";
-import {
-  linkResolvedGithubAccount,
-  listGithubLoginRenames,
-} from "@/lib/access/providers/github-identity";
+import { linkResolvedGithubAccount } from "@/lib/access/providers/github-identity";
 import { loadGithubMemberWarnings } from "@/lib/access/providers/github-warnings";
 import {
   getAccessProvider,
@@ -246,7 +242,7 @@ describe("provider scan and identity on GitHub", () => {
       expect(collisions[0].details).toMatchObject({ login: "dup" });
     });
 
-    it("follows a login change by id, audits it and proposes updating the profile", async () => {
+    it("follows a login change by id, audits it and automatically updates the profile", async () => {
       addMember(world, 10, "old-login");
       const memberId = await memberWithLogin("Jan Kowalski", "old-login");
       await scanGithub();
@@ -293,41 +289,92 @@ describe("provider scan and identity on GitHub", () => {
       });
       expect(events).toHaveLength(1);
       expect(events[0].detail).toContain("z old-login na new-login");
-      expect(await listGithubLoginRenames()).toEqual([
-        expect.objectContaining({
-          accountId: before.id,
-          currentLogin: "old-login",
-          githubLogin: "new-login",
-        }),
-      ]);
       expect(world.writes).toEqual([]);
-
-      await acceptGithubLoginRename(before.id);
 
       const updated = await db.query.member.findFirst({
         where: eq(member.id, memberId),
       });
       expect(updated?.githubUsername).toBe("new-login");
-      expect(await listGithubLoginRenames()).toEqual([]);
       const activity = await db.query.githubActivityEvent.findFirst();
       expect(activity?.memberId).toBe(memberId);
     });
 
-    it("refuses to move a profile onto a login another member holds", async () => {
-      addMember(world, 10, "taken");
-      await memberWithLogin("Pierwszy", "old");
+    it("keeps identity when a renamed linked account conflicts with a typed hint", async () => {
+      addMember(world, 10, "old-login");
+      const owner = await memberWithLogin("Właściciel", "old-login");
       await scanGithub();
-      const account = await accountOf("10");
-      const owner = await memberWithLogin("Drugi", "other");
-      await db
-        .update(externalAccount)
-        .set({ memberId: owner, disposition: "linked", linkSource: "manual" })
-        .where(eq(externalAccount.id, account.id));
-      await memberWithLogin("Trzeci", "TAKEN");
+      const hintOwner = await memberWithLogin("Tylko wskazówka", "NEW-LOGIN");
+      world.users.set(10, {
+        id: 10,
+        login: "new-login",
+        type: "User",
+        name: null,
+      });
+      const eventId = await insertActivity("new-login");
+      await scanGithub();
+      const linked = await accountOf("10");
+      expect(linked.memberId).toBe(owner);
+      const profile1 = await db.query.member.findFirst({
+        where: eq(member.id, owner),
+      });
+      expect(profile1?.githubUsername).toBe("new-login");
+      const activity = await db.query.githubActivityEvent.findFirst({
+        where: eq(githubActivityEvent.id, eventId),
+      });
+      expect(activity?.memberId).toBe(owner);
+      const profile2 = await db.query.member.findFirst({
+        where: eq(member.id, hintOwner),
+      });
+      expect(profile2?.githubUsername).toBe("NEW-LOGIN");
+    });
 
-      await expect(acceptGithubLoginRename(account.id)).rejects.toThrow(
-        "Ten login jest już zapisany u innego członka.",
+    it("refreshes a linked account outside the org by ID after its old login is reused", async () => {
+      addUser(world, 10, "old-login");
+      const owner = await memberWithLogin("Właściciel", "old-login");
+      await scanGithub();
+      const before = await accountOf("10");
+      world.users.set(10, {
+        id: 10,
+        login: "new-login",
+        type: "User",
+        name: null,
+      });
+      addUser(world, 11, "old-login");
+      await scanGithub();
+      expect(await accountOf("10")).toMatchObject({
+        id: before.id,
+        memberId: owner,
+        handle: "new-login",
+      });
+      const profile3 = await db.query.member.findFirst({
+        where: eq(member.id, owner),
+      });
+      expect(profile3?.githubUsername).toBe("new-login");
+      expect(vi.mocked(githubOrg.getGithubUserById)).toHaveBeenCalledWith(10);
+      expect(world.writes).toEqual([]);
+    });
+
+    it("refreshes stale inventory data when resolving an unlinked account", async () => {
+      const owner = await memberWithLogin("Właściciel", "new-login");
+      await db
+        .insert(externalAccount)
+        .values({ provider: "github", externalId: "10", handle: "old-login" });
+      await db.transaction(async (tx) =>
+        linkResolvedGithubAccount(tx, owner, {
+          externalId: "10",
+          handle: "new-login",
+          avatarUrl: "avatar",
+        }),
       );
+      expect(await accountOf("10")).toMatchObject({
+        memberId: owner,
+        handle: "new-login",
+        avatarUrl: "avatar",
+      });
+      const profile4 = await db.query.member.findFirst({
+        where: eq(member.id, owner),
+      });
+      expect(profile4?.githubUsername).toBe("new-login");
     });
 
     it("looks a typed login up for confirmation", async () => {
@@ -787,13 +834,11 @@ describe("provider scan and identity on GitHub", () => {
       actingMemberId = await createMemberWithoutGrants();
       const message = "Tylko zarząd może zarządzać integracjami.";
 
-      await expect(acceptGithubLoginRename("some-id")).rejects.toThrow(message);
       await expect(lookupGithubAccountForLink("someone")).rejects.toThrow(
         message,
       );
 
       actingMemberId = null;
-      await expect(acceptGithubLoginRename("")).rejects.toThrow();
     });
   });
 
