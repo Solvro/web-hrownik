@@ -39,6 +39,7 @@ import { ROOT_TARGET_KIND } from "@/lib/access/catalog";
 import { EXCEPTION_KIND_LABELS } from "@/lib/access/describe";
 import type { AccessProviderKey } from "@/lib/access/types";
 import type { AccessTargetRow } from "@/lib/access/views";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { AccessExceptionFormValues } from "@/lib/schemas/access";
 import {
   accessExceptionFormSchema,
@@ -117,10 +118,7 @@ export function AccessExceptionDialog({
             wstrzymać jego nadanie.
           </DialogDescription>
         </DialogHeader>
-        <form
-          noValidate
-          onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
-        >
+        <form noValidate onSubmit={handleFormSubmit(form, onSubmit)}>
           <FieldGroup>
             {fixedAccount ? null : (
               <Controller

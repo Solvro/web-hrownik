@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, UserPlus, X } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
-import * as z from "zod";
+import type * as z from "zod";
 
 import {
   assignProjectMemberToTeam,
@@ -21,15 +21,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { handleFormSubmit } from "@/lib/form-submit";
+import { assignProjectMemberToTeamFormSchema } from "@/lib/schemas/projects";
 import { showActionError } from "@/lib/show-action-error";
 
-const formSchema = z.object({
-  teamId: z.string().trim().min(1),
-  newTeamName: z.string().trim(),
-  roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
-});
-
-type FormValues = z.infer<typeof formSchema>;
+type FormValues = z.infer<typeof assignProjectMemberToTeamFormSchema>;
 
 export function AssignActivityMemberToTeam({
   projectId,
@@ -45,7 +41,7 @@ export function AssignActivityMemberToTeam({
   const [open, setOpen] = useState(false);
   const confirmAccess = useAccessConfirmedSubmit();
   const form = useForm<FormValues>({
-    resolver: zodResolver(formSchema),
+    resolver: zodResolver(assignProjectMemberToTeamFormSchema),
     defaultValues: {
       teamId: teams[0]?.id ?? "new",
       newTeamName: "",
@@ -96,7 +92,7 @@ export function AssignActivityMemberToTeam({
 
   return (
     <form
-      onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
+      onSubmit={handleFormSubmit(form, onSubmit)}
       noValidate
       className="bg-muted/40 flex flex-wrap items-start gap-2 rounded-md border p-2"
     >
@@ -106,7 +102,7 @@ export function AssignActivityMemberToTeam({
         control={form.control}
         render={({ field }) => (
           <Select value={field.value} onValueChange={field.onChange}>
-            <SelectTrigger className="h-8 w-40">
+            <SelectTrigger className="h-8 w-40" aria-label="Zespół">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -130,6 +126,7 @@ export function AssignActivityMemberToTeam({
                 {...field}
                 aria-invalid={fieldState.invalid}
                 placeholder="Nazwa zespołu"
+                aria-label="Nazwa nowego zespołu"
                 className="h-8 w-36"
               />
               {fieldState.invalid ? (
@@ -145,7 +142,13 @@ export function AssignActivityMemberToTeam({
         render={({ field, fieldState }) => (
           <Field data-invalid={fieldState.invalid} className="gap-1">
             <Select value={field.value} onValueChange={field.onChange}>
-              <SelectTrigger className="h-8 w-36">
+              <SelectTrigger
+                ref={field.ref}
+                onBlur={field.onBlur}
+                aria-invalid={fieldState.invalid}
+                aria-label="Rola"
+                className="h-8 w-36"
+              >
                 <SelectValue placeholder="Rola" />
               </SelectTrigger>
               <SelectContent>

@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { handleFormSubmit } from "@/lib/form-submit";
 import { githubLoginSchema } from "@/lib/schemas/github";
 import { showActionError } from "@/lib/show-action-error";
 
@@ -118,7 +119,7 @@ export function GithubLinkByLoginDialog({
           <form
             noValidate
             className="space-y-4"
-            onSubmit={(event) => void form.handleSubmit(find)(event)}
+            onSubmit={handleFormSubmit(form, find)}
           >
             <Controller
               name="login"

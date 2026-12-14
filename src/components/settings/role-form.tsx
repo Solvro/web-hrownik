@@ -30,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { RoleDefinitionFormValues } from "@/lib/schemas/roles";
 import { roleDefinitionFormSchema } from "@/lib/schemas/roles";
 import { showActionError } from "@/lib/show-action-error";
@@ -92,10 +93,7 @@ export function RoleForm({
           grupy uprawnień, do których należy.
         </DialogDescription>
       </DialogHeader>
-      <form
-        onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
-        noValidate
-      >
+      <form onSubmit={handleFormSubmit(form, onSubmit)} noValidate>
         <FieldGroup>
           <Controller
             name="name"

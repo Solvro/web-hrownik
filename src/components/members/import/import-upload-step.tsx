@@ -15,6 +15,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { RecruitmentUploadValues } from "@/lib/schemas/member-import";
 import { recruitmentUploadSchema } from "@/lib/schemas/member-import";
 import { showActionError } from "@/lib/show-action-error";
@@ -71,7 +72,7 @@ export function ImportUploadStep({
 
   return (
     <form
-      onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
+      onSubmit={handleFormSubmit(form, onSubmit)}
       noValidate
       className="max-w-2xl"
     >

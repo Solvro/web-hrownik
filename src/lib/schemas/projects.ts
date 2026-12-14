@@ -1,5 +1,22 @@
 import * as z from "zod";
 
+import {
+  isFormDateRangeOrdered,
+  optionalFormDateSchema,
+} from "@/lib/schemas/dates";
+
+const projectRoleFormSchema = z
+  .object({
+    memberId: z.string().trim().min(1, "Wybierz osobę"),
+    roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
+    startedAt: optionalFormDateSchema,
+    endedAt: optionalFormDateSchema,
+  })
+  .refine((value) => isFormDateRangeOrdered(value.startedAt, value.endedAt), {
+    error: "Data końca nie może być wcześniejsza niż data początku.",
+    path: ["endedAt"],
+  });
+
 export const projectFormSchema = z.object({
   name: z.string().trim().min(2, "Podaj nazwę projektu").max(160),
   slug: z
@@ -9,11 +26,7 @@ export const projectFormSchema = z.object({
     .max(160)
     .regex(/^[a-z0-9-]+$/, "Tylko małe litery, cyfry i myślniki"),
   status: z.enum(["active", "completed", "suspended"]),
-  startedAt: z
-    .string()
-    .trim()
-    .pipe(z.iso.date().or(z.literal("")))
-    .optional(),
+  startedAt: optionalFormDateSchema,
   visibility: z.enum(["internal", "public"]),
   productionUrl: z.url().optional().or(z.literal("")),
   driveFolderUrl: z.url().optional().or(z.literal("")),
@@ -23,14 +36,7 @@ export const projectFormSchema = z.object({
   leaderboardIncludeExternal: z.boolean(),
   leaderboardIncludeBots: z.boolean(),
   repositoryIds: z.array(z.string().trim()),
-  projectRoles: z.array(
-    z.object({
-      memberId: z.string().trim().min(1, "Wybierz osobę"),
-      roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
-      startedAt: z.string().trim().optional(),
-      endedAt: z.string().trim().optional(),
-    }),
-  ),
+  projectRoles: z.array(projectRoleFormSchema),
 });
 
 export type ProjectFormValues = z.infer<typeof projectFormSchema>;
@@ -41,3 +47,42 @@ export const teamFormSchema = z.object({
 
 export type TeamFormInput = z.input<typeof teamFormSchema>;
 export type TeamFormValues = z.infer<typeof teamFormSchema>;
+
+export const addTeamMemberSchema = z.object({
+  memberId: z.string().trim().min(1, "Wybierz członka"),
+  roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
+});
+
+export type AddTeamMemberFormValues = z.infer<typeof addTeamMemberSchema>;
+
+export const teamMemberDetailsSchema = z
+  .object({
+    roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
+    joinedAt: z.string().trim().pipe(z.iso.date()),
+    leftAt: optionalFormDateSchema,
+  })
+  .refine((value) => isFormDateRangeOrdered(value.joinedAt, value.leftAt), {
+    error: "Data zakończenia nie może być wcześniejsza niż data dołączenia.",
+    path: ["leftAt"],
+  });
+
+export type TeamMemberDetailsFormValues = z.input<
+  typeof teamMemberDetailsSchema
+>;
+
+export const assignProjectMemberToTeamFormSchema = z
+  .object({
+    teamId: z.string().trim().min(1, "Wybierz zespół"),
+    newTeamName: z.string().trim().max(160).optional(),
+    roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
+  })
+  .refine((values) => values.teamId !== "new" || Boolean(values.newTeamName), {
+    error: "Podaj nazwę nowego zespołu",
+    path: ["newTeamName"],
+  });
+
+export const assignProjectMemberToTeamSchema =
+  assignProjectMemberToTeamFormSchema.safeExtend({
+    projectId: z.string().trim().min(1),
+    memberId: z.string().trim().min(1),
+  });

@@ -3,7 +3,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import * as z from "zod";
+import type * as z from "zod";
 
 import type { Transaction } from "@/db";
 import { db } from "@/db";
@@ -47,16 +47,18 @@ import {
 import { accessApprovalsSchema } from "@/lib/schemas/access";
 import { teamRepositoryPermissionSchema } from "@/lib/schemas/github";
 import type { TeamRepositoryPermission } from "@/lib/schemas/github";
-import { projectFormSchema, teamFormSchema } from "@/lib/schemas/projects";
-import type { ProjectFormValues, TeamFormInput } from "@/lib/schemas/projects";
-
-const assignProjectMemberToTeamSchema = z.object({
-  projectId: z.string().trim().min(1),
-  memberId: z.string().trim().min(1),
-  teamId: z.string().trim().min(1),
-  newTeamName: z.string().trim().optional(),
-  roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
-});
+import {
+  addTeamMemberSchema,
+  assignProjectMemberToTeamSchema,
+  projectFormSchema,
+  teamFormSchema,
+  teamMemberDetailsSchema,
+} from "@/lib/schemas/projects";
+import type {
+  ProjectFormValues,
+  TeamFormInput,
+  TeamMemberDetailsFormValues,
+} from "@/lib/schemas/projects";
 
 export async function createProject(input: ProjectFormValues) {
   const currentMember = await getCurrentMember();
@@ -287,6 +289,7 @@ async function prepareAddTeamMember(
   memberId: string,
   roleDefinitionId: string,
 ) {
+  const values = addTeamMemberSchema.parse({ memberId, roleDefinitionId });
   const teamRow = await db.query.team.findFirst({ where: eq(team.id, teamId) });
   if (teamRow === undefined) {
     throw new Error("Nie znaleziono zespołu.");
@@ -294,7 +297,7 @@ async function prepareAddTeamMember(
   const permissions = await assertCanManageProject(teamRow.projectId);
 
   const memberRow = await db.query.member.findFirst({
-    where: eq(member.id, memberId),
+    where: eq(member.id, values.memberId),
   });
   if (memberRow === undefined) {
     throw new Error("Nie znaleziono członka.");
@@ -303,9 +306,9 @@ async function prepareAddTeamMember(
     permissions,
     teamRow,
     memberRow,
-    memberIds: [memberId],
+    memberIds: [values.memberId],
     mutate: async (tx: Transaction) =>
-      insertTeamMember(tx, { teamId, memberId, roleDefinitionId }),
+      insertTeamMember(tx, { teamId, ...values }),
   };
 }
 
@@ -389,8 +392,9 @@ export async function assignProjectMemberToTeam(
 
 async function prepareUpdateTeamMemberDetails(
   teamMemberId: string,
-  input: { roleDefinitionId: string; joinedAt: string; leftAt: string },
+  input: TeamMemberDetailsFormValues,
 ) {
+  const values = teamMemberDetailsSchema.parse(input);
   const membership = await db.query.teamMember.findFirst({
     where: eq(teamMember.id, teamMemberId),
     with: { team: true, member: true },
@@ -400,11 +404,11 @@ async function prepareUpdateTeamMemberDetails(
   }
   const permissions = await assertCanManageProject(membership.team.projectId);
 
-  const joinedAt = parseFormDate(input.joinedAt);
+  const joinedAt = parseFormDate(values.joinedAt);
   if (joinedAt === null) {
     throw new Error("Podaj datę dołączenia do zespołu.");
   }
-  const leftAt = parseFormDate(input.leftAt);
+  const leftAt = parseFormDate(values.leftAt);
   return {
     permissions,
     membership,
@@ -412,7 +416,7 @@ async function prepareUpdateTeamMemberDetails(
     memberIds: [membership.memberId],
     mutate: async (tx: Transaction) =>
       updateTeamMemberRow(tx, teamMemberId, {
-        roleDefinitionId: input.roleDefinitionId,
+        roleDefinitionId: values.roleDefinitionId,
         joinedAt,
         leftAt,
       }),
@@ -421,7 +425,7 @@ async function prepareUpdateTeamMemberDetails(
 
 export async function previewUpdateTeamMemberDetails(
   teamMemberId: string,
-  input: { roleDefinitionId: string; joinedAt: string; leftAt: string },
+  input: TeamMemberDetailsFormValues,
 ): Promise<AccessPreview> {
   const { permissions, memberIds, mutate } =
     await prepareUpdateTeamMemberDetails(teamMemberId, input);
@@ -430,7 +434,7 @@ export async function previewUpdateTeamMemberDetails(
 
 export async function updateTeamMemberDetails(
   teamMemberId: string,
-  input: { roleDefinitionId: string; joinedAt: string; leftAt: string },
+  input: TeamMemberDetailsFormValues,
   approved: AccessApprovals = {},
 ) {
   const { permissions, membership, memberIds, mutate } =

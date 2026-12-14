@@ -42,3 +42,11 @@ export const teamRepositoryPermissionLabels: Record<
   push: "Zapis",
   maintain: "Zarządzanie",
 };
+
+export const assignRepoToTeamFormSchema = z.object({
+  teamId: z.string().trim().min(1, "Wybierz zespół"),
+  permission: teamRepositoryPermissionSchema,
+});
+export type AssignRepoToTeamFormValues = z.infer<
+  typeof assignRepoToTeamFormSchema
+>;

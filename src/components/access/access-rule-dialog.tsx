@@ -54,6 +54,7 @@ import type {
   AccessSubjectOptions,
   AccessTargetRow,
 } from "@/lib/access/views";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { AccessRuleFormValues } from "@/lib/schemas/access";
 import {
   accessRuleFormSchema,
@@ -168,10 +169,7 @@ export function AccessRuleDialog({
             zespołu albo projektu.
           </DialogDescription>
         </DialogHeader>
-        <form
-          noValidate
-          onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
-        >
+        <form noValidate onSubmit={handleFormSubmit(form, onSubmit)}>
           <FieldGroup>
             {subject === undefined ? (
               <Controller

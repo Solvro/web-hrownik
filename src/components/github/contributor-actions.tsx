@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { IgnoreExternalAccountValues } from "@/lib/schemas/access";
 import { ignoreExternalAccountSchema } from "@/lib/schemas/access";
 import { showActionError } from "@/lib/show-action-error";
@@ -135,10 +136,7 @@ function IgnoreContributorDialog({ login }: { login: string }) {
             Konto zniknie z listy kontrybutorów. Na GitHubie nic się nie zmieni.
           </DialogDescription>
         </DialogHeader>
-        <form
-          noValidate
-          onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
-        >
+        <form noValidate onSubmit={handleFormSubmit(form, onSubmit)}>
           <Controller
             name="reason"
             control={form.control}

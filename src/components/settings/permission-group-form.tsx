@@ -23,6 +23,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { PermissionGroupFormValues } from "@/lib/schemas/permission-groups";
 import { permissionGroupFormSchema } from "@/lib/schemas/permission-groups";
 import { showActionError } from "@/lib/show-action-error";
@@ -65,10 +66,7 @@ export function PermissionGroupForm({
           zapisaniu.
         </DialogDescription>
       </DialogHeader>
-      <form
-        onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
-        noValidate
-      >
+      <form onSubmit={handleFormSubmit(form, onSubmit)} noValidate>
         <FieldGroup>
           <Controller
             name="name"

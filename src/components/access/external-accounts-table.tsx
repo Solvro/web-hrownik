@@ -42,6 +42,7 @@ import { suggestAccountMembers } from "@/lib/access/account-name-suggestions";
 import type { DescribeLabels } from "@/lib/access/describe";
 import type { AccessProviderKey } from "@/lib/access/types";
 import type { AccessTargetRow, ExternalAccountRow } from "@/lib/access/views";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { IgnoreExternalAccountValues } from "@/lib/schemas/access";
 import { ignoreExternalAccountSchema } from "@/lib/schemas/access";
 import { showActionError } from "@/lib/show-action-error";
@@ -86,10 +87,7 @@ function IgnoreDialog({ accountId }: { accountId: string }) {
             zmieni.
           </DialogDescription>
         </DialogHeader>
-        <form
-          noValidate
-          onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
-        >
+        <form noValidate onSubmit={handleFormSubmit(form, onSubmit)}>
           <Controller
             name="reason"
             control={form.control}

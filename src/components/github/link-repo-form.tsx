@@ -22,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { LinkRepoFormValues } from "@/lib/schemas/github";
 import { linkRepoFormSchema } from "@/lib/schemas/github";
 import { showActionError } from "@/lib/show-action-error";
@@ -65,7 +66,7 @@ export function LinkRepoForm({
 
   return (
     <form
-      onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
+      onSubmit={handleFormSubmit(form, onSubmit)}
       noValidate
       className="flex flex-wrap items-start gap-2"
     >

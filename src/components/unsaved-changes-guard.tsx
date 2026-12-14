@@ -13,6 +13,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  getUnsavedChangesPopAction,
+  isUnsavedChangesSentinel,
+  withUnsavedChangesSentinel,
+} from "@/lib/unsaved-changes-history";
 
 type PendingNavigation = { kind: "link"; href: string } | { kind: "back" };
 
@@ -40,9 +45,18 @@ export function UnsavedChangesGuard({ when }: { when: boolean }) {
 
   useEffect(() => {
     armed.current = when;
+    // A guard can remount while the route stays the same (for example after
+    // an error boundary, a layout update or returning to the sentinel entry).
+    // Recognize our existing entry so a second same-URL entry is never added.
+    if (isUnsavedChangesSentinel(history.state)) {
+      hasSentinel.current = true;
+    }
     if (!when) {
       return;
     }
+    // A clean back may have skipped a stale sentinel while this component was
+    // still mounted. A later edit starts a fresh guarded session.
+    bypass.current = false;
     // A guarded back press traverses to this page's own history entry. With
     // "auto", the browser would jump to the scroll position saved when the
     // sentinel was pushed (usually the top of the form) before the dialog
@@ -54,7 +68,11 @@ export function UnsavedChangesGuard({ when }: { when: boolean }) {
       // Sentinel entry so the first back press stays on this page. Pushed only
       // once: Next treats a pushState as navigation, so re-pushing when the
       // guard re-arms after a submit would cancel the action's redirect.
-      history.pushState(null, "", window.location.href);
+      history.pushState(
+        withUnsavedChangesSentinel(history.state),
+        "",
+        window.location.href,
+      );
       hasSentinel.current = true;
     }
     return () => {
@@ -102,13 +120,31 @@ export function UnsavedChangesGuard({ when }: { when: boolean }) {
       if (bypass.current) {
         return;
       }
-      if (!armed.current) {
-        // The back press consumed the sentinel entry.
+      const action = getUnsavedChangesPopAction(
+        armed.current,
+        hasSentinel.current,
+        isUnsavedChangesSentinel(history.state),
+      );
+      if (action === "ignore") {
+        return;
+      }
+      if (action === "skip-clean-sentinel") {
+        // A successful save can make the form clean before its route
+        // transition finishes. In that small window Cancel/router.back()
+        // would otherwise consume only the same-URL sentinel and appear to
+        // do nothing. Skip the original form entry as well.
         hasSentinel.current = false;
+        bypass.current = true;
+        history.go(-1);
         return;
       }
       // Undo the back step until the user decides.
-      history.pushState(null, "", window.location.href);
+      history.pushState(
+        withUnsavedChangesSentinel(history.state),
+        "",
+        window.location.href,
+      );
+      hasSentinel.current = true;
       setPending({ kind: "back" });
     }
 
@@ -128,6 +164,7 @@ export function UnsavedChangesGuard({ when }: { when: boolean }) {
     }
     bypass.current = true;
     setPending(null);
+    hasSentinel.current = false;
     // Entries created from here on should restore scroll normally again.
     history.scrollRestoration = "auto";
     if (pending.kind === "link") {

@@ -21,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { UniversityInfoOptions } from "@/lib/integrations/topwr";
 import type {
   RecruitmentAnalysis,
@@ -125,16 +126,14 @@ export function ImportPreviewTable({
 
   return (
     <form
-      onSubmit={(event) =>
-        void form.handleSubmit(submit, (errors) => {
-          const invalidRowNumbers = analysis.rows
-            .filter((_, index) => errors.rows?.[index] !== undefined)
-            .map((row) => row.rowNumber);
-          form.setError("root", {
-            message: `Popraw pola zaznaczone na czerwono w wierszach: ${invalidRowNumbers.join(", ")}.`,
-          });
-        })(event)
-      }
+      onSubmit={handleFormSubmit(form, submit, (errors) => {
+        const invalidRowNumbers = analysis.rows
+          .filter((_, index) => errors.rows?.[index] !== undefined)
+          .map((row) => row.rowNumber);
+        form.setError("root", {
+          message: `Popraw pola zaznaczone na czerwono w wierszach: ${invalidRowNumbers.join(", ")}.`,
+        });
+      })}
       noValidate
       className="space-y-4"
     >
@@ -588,7 +587,7 @@ function LabeledField({
       </label>
       {children}
       {error === undefined ? null : (
-        <p className="text-destructive text-xs">{error}</p>
+        <FieldError errors={[{ message: error }]} />
       )}
       {error !== undefined || warnings.length === 0 ? null : (
         <p className="text-xs text-amber-700 dark:text-amber-400">

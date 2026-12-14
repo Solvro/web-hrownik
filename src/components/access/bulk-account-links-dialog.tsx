@@ -36,6 +36,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { suggestBulkAccountMembers } from "@/lib/access/account-name-suggestions";
 import type { BulkAccountMatch } from "@/lib/access/account-name-suggestions";
 import type { ExternalAccountRow } from "@/lib/access/views";
+import { handleFormSubmit } from "@/lib/form-submit";
 import { bulkAccountLinkFormSchema } from "@/lib/schemas/access";
 import type {
   BulkAccountLinkFormValues,
@@ -214,7 +215,7 @@ export function BulkAccountLinksDialog({
           </DialogHeader>
           <form
             noValidate
-            onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
+            onSubmit={handleFormSubmit(form, onSubmit)}
             className="flex min-h-0 flex-col gap-4"
           >
             <p className="text-muted-foreground shrink-0 text-sm">
