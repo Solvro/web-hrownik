@@ -42,7 +42,11 @@ import {
   resetAccessTables,
 } from "./access-helpers";
 import { accountOf, scanGithub } from "./github-helpers";
-import { getAdminMemberId, resetMembersAndSections } from "./helpers";
+import {
+  createProjectLeader,
+  getAdminMemberId,
+  resetMembersAndSections,
+} from "./helpers";
 
 vi.mock("@/lib/integrations/github-org", async (importOriginal) => {
   const original =
@@ -561,7 +565,7 @@ describe("gitHub teams and repositories", () => {
         where: (table, { eq: equals }) => equals(table.name, "programista"),
       });
       const leader: MemberPermissions = {
-        memberId: "leader",
+        memberId: await createProjectLeader(projectRow.id),
         grants: new Set(),
         leadProjectIds: [projectRow.id],
       };
@@ -620,7 +624,7 @@ describe("gitHub teams and repositories", () => {
         .where(eq(member.id, memberId));
       await scanGithub();
       const leader: MemberPermissions = {
-        memberId: "leader",
+        memberId: await createProjectLeader(projectRow.id),
         grants: new Set(),
         leadProjectIds: [projectRow.id],
       };

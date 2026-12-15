@@ -24,6 +24,7 @@ import {
   endRoleAssignmentRow,
   insertRoleAssignment,
 } from "@/lib/roles/assignments";
+import { withRoleHierarchy } from "@/lib/roles/hierarchy";
 import { accessApprovalsSchema } from "@/lib/schemas/access";
 import type {
   RoleAssignmentDraft,
@@ -160,25 +161,27 @@ export async function endRoleAssignment(
 }
 
 export async function createRoleDefinition(input: RoleDefinitionFormValues) {
-  await assertCanManageRoles();
+  const permissions = await assertCanManageRoles();
   const values = roleDefinitionFormSchema.parse(input);
 
-  const [created] = await db
-    .insert(roleDefinition)
-    .values({
-      scope: values.scope,
-      name: values.name,
-    })
-    .returning();
+  await withRoleHierarchy(permissions.memberId, async (tx) => {
+    const [created] = await tx
+      .insert(roleDefinition)
+      .values({
+        scope: values.scope,
+        name: values.name,
+      })
+      .returning();
 
-  if (values.permissionGroupIds.length > 0) {
-    await db.insert(roleDefinitionPermissionGroup).values(
-      values.permissionGroupIds.map((permissionGroupId) => ({
-        roleDefinitionId: created.id,
-        permissionGroupId,
-      })),
-    );
-  }
+    if (values.permissionGroupIds.length > 0) {
+      await tx.insert(roleDefinitionPermissionGroup).values(
+        values.permissionGroupIds.map((permissionGroupId) => ({
+          roleDefinitionId: created.id,
+          permissionGroupId,
+        })),
+      );
+    }
+  });
 
   revalidatePath("/settings/roles");
 }
@@ -187,70 +190,72 @@ export async function updateRoleDefinition(
   roleDefinitionId: string,
   input: RoleDefinitionFormValues,
 ) {
-  await assertCanManageRoles();
+  const permissions = await assertCanManageRoles();
   const values = roleDefinitionFormSchema.parse(input);
 
-  await db
-    .update(roleDefinition)
-    .set({
-      scope: values.scope,
-      name: values.name,
-    })
-    .where(eq(roleDefinition.id, roleDefinitionId));
+  await withRoleHierarchy(permissions.memberId, async (tx) => {
+    await tx
+      .update(roleDefinition)
+      .set({
+        scope: values.scope,
+        name: values.name,
+      })
+      .where(eq(roleDefinition.id, roleDefinitionId));
 
-  await db
-    .delete(roleDefinitionPermissionGroup)
-    .where(
-      eq(roleDefinitionPermissionGroup.roleDefinitionId, roleDefinitionId),
-    );
-  if (values.permissionGroupIds.length > 0) {
-    await db.insert(roleDefinitionPermissionGroup).values(
-      values.permissionGroupIds.map((permissionGroupId) => ({
-        roleDefinitionId,
-        permissionGroupId,
-      })),
-    );
-  }
+    await tx
+      .delete(roleDefinitionPermissionGroup)
+      .where(
+        eq(roleDefinitionPermissionGroup.roleDefinitionId, roleDefinitionId),
+      );
+    if (values.permissionGroupIds.length > 0) {
+      await tx.insert(roleDefinitionPermissionGroup).values(
+        values.permissionGroupIds.map((permissionGroupId) => ({
+          roleDefinitionId,
+          permissionGroupId,
+        })),
+      );
+    }
+  });
 
   revalidatePath("/settings/roles");
 }
 
 export async function deleteRoleDefinition(roleDefinitionId: string) {
-  await assertCanManageRoles();
+  const permissions = await assertCanManageRoles();
 
-  const activeAssignments = await db
-    .select({ id: roleAssignment.id })
-    .from(roleAssignment)
-    .where(
-      and(
-        eq(roleAssignment.roleDefinitionId, roleDefinitionId),
-        isNull(roleAssignment.endedAt),
-      ),
-    )
-    .limit(1);
-  if (activeAssignments.length > 0) {
-    throw new Error(
-      "Nie można usunąć roli, która jest aktywnie przypisana do członka.",
-    );
-  }
+  await withRoleHierarchy(permissions.memberId, async (tx) => {
+    const activeAssignments = await tx
+      .select({ id: roleAssignment.id })
+      .from(roleAssignment)
+      .where(
+        and(
+          eq(roleAssignment.roleDefinitionId, roleDefinitionId),
+          isNull(roleAssignment.endedAt),
+        ),
+      )
+      .limit(1);
+    if (activeAssignments.length > 0) {
+      throw new Error(
+        "Nie można usunąć roli, która jest aktywnie przypisana do członka.",
+      );
+    }
 
-  const activeTeamMembers = await db
-    .select({ id: teamMember.id })
-    .from(teamMember)
-    .where(
-      and(
-        eq(teamMember.roleDefinitionId, roleDefinitionId),
-        isNull(teamMember.leftAt),
-      ),
-    )
-    .limit(1);
-  if (activeTeamMembers.length > 0) {
-    throw new Error(
-      "Nie można usunąć roli, która jest aktywnie przypisana w zespole projektowym.",
-    );
-  }
+    const activeTeamMembers = await tx
+      .select({ id: teamMember.id })
+      .from(teamMember)
+      .where(
+        and(
+          eq(teamMember.roleDefinitionId, roleDefinitionId),
+          isNull(teamMember.leftAt),
+        ),
+      )
+      .limit(1);
+    if (activeTeamMembers.length > 0) {
+      throw new Error(
+        "Nie można usunąć roli, która jest aktywnie przypisana w zespole projektowym.",
+      );
+    }
 
-  await db.transaction(async (tx) => {
     await tx
       .delete(roleDefinitionPermissionGroup)
       .where(

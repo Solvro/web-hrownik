@@ -9,6 +9,7 @@ import {
   externalAccount,
 } from "@/db/schema/access";
 import type { MemberPermissions } from "@/lib/permissions";
+import { guardRoleHierarchy, withRoleHierarchy } from "@/lib/roles/hierarchy";
 
 import { canApplyOperation } from "./authorization";
 import { targetKey } from "./catalog";
@@ -44,7 +45,7 @@ import type {
 
 /** Rules, member data and the snapshot are read as of one moment. */
 const SNAPSHOT_ISOLATION: PgTransactionConfig = {
-  isolationLevel: "repeatable read",
+  isolationLevel: "serializable",
 };
 
 export { STALE_PREVIEW_MESSAGE } from "./messages";
@@ -176,6 +177,7 @@ async function planChange<T>(
   mutate: AccessMutation<T>,
   scope: AccessChangeScope<T>,
   now: Date,
+  actorMemberId: string,
 ): Promise<PlannedChange<T>> {
   const providers = configuredProviders();
   const existingIds = scope.memberIds ?? [];
@@ -200,7 +202,7 @@ async function planChange<T>(
     );
   }
 
-  const result = await mutate(tx);
+  const result = await guardRoleHierarchy(tx, actorMemberId, mutate);
 
   const createdIds = scope.createdMemberIds?.(result) ?? [];
   const factsAfter = await loadMemberFacts(
@@ -371,18 +373,30 @@ function previewLabels<T>(
  * The platform changes a mutation would cause, per platform, without
  * keeping the mutation. `mutate` must only touch the database (it runs in
  * a rolled-back transaction, and again on commit). Without a configured
- * platform there is nothing to preview and the mutation doesn't run.
+ * platform the mutation still runs and rolls back to validate authorization.
  */
 export async function previewAccessChanges<T>(
   mutate: AccessMutation<T>,
   options: AccessChangeScope<T> & { permissions: MemberPermissions },
 ): Promise<AccessPreview> {
   if (configuredProviders().length === 0) {
+    await withRollback(
+      async (tx) =>
+        guardRoleHierarchy(tx, options.permissions.memberId, mutate),
+      SNAPSHOT_ISOLATION,
+    );
     return EMPTY_ACCESS_PREVIEW;
   }
   const planned = await retryOnSerializationFailure(async () =>
     withRollback(
-      async (tx) => planChange(tx, mutate, options, new Date()),
+      async (tx) =>
+        planChange(
+          tx,
+          mutate,
+          options,
+          new Date(),
+          options.permissions.memberId,
+        ),
       SNAPSHOT_ISOLATION,
     ),
   );
@@ -429,11 +443,20 @@ export async function commitWithAccessChanges<T>(
   },
 ): Promise<CommitResult<T>> {
   if (configuredProviders().length === 0) {
-    return { result: await db.transaction(mutate), executions: [] };
+    return {
+      result: await withRoleHierarchy(options.permissions.memberId, mutate),
+      executions: [],
+    };
   }
   const { result, batchIds } = await retryOnSerializationFailure(async () =>
     db.transaction(async (tx) => {
-      const planned = await planChange(tx, mutate, options, new Date());
+      const planned = await planChange(
+        tx,
+        mutate,
+        options,
+        new Date(),
+        options.permissions.memberId,
+      );
       const existingMemberIds = new Set(
         planned.factsAfter.map(({ memberId }) => memberId),
       );
