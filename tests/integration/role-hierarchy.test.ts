@@ -617,7 +617,7 @@ describe("backend role hierarchy", () => {
     it("lets lower levels delete alumni of past board terms", async () => {
       const [term] = await db
         .insert(boardTerm)
-        .values({ name: "hierarchy-past" })
+        .values({ name: "hierarchy-past", endsAt: new Date("2020-01-01") })
         .returning();
       try {
         await db.insert(roleAssignment).values({
@@ -629,6 +629,31 @@ describe("backend role hierarchy", () => {
         expect(
           await db.query.member.findFirst({ where: eq(member.id, targetId) }),
         ).toBeUndefined();
+      } finally {
+        await db.delete(boardTerm).where(eq(boardTerm.id, term.id));
+      }
+    });
+
+    it("keeps upcoming board terms out of reach of lower levels", async () => {
+      const [term] = await db
+        .insert(boardTerm)
+        .values({ name: "hierarchy-upcoming" })
+        .returning();
+      try {
+        const [row] = await db
+          .insert(roleAssignment)
+          .values({
+            memberId: targetId,
+            roleDefinitionId: boardRoles.prezes,
+            boardTermId: term.id,
+          })
+          .returning();
+        await expect(endRoleAssignment(row.id)).rejects.toThrow(
+          ROLE_HIERARCHY_DENIED,
+        );
+        await expect(deleteMember(targetId)).rejects.toThrow(
+          ROLE_HIERARCHY_DENIED,
+        );
       } finally {
         await db.delete(boardTerm).where(eq(boardTerm.id, term.id));
       }

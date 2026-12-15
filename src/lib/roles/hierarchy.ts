@@ -2,7 +2,7 @@ import { isNull } from "drizzle-orm";
 
 import type { Transaction } from "@/db";
 import { db } from "@/db";
-import { boardSettings } from "@/db/schema/boards";
+import { boardSettings, boardTerm } from "@/db/schema/boards";
 import { teamMember } from "@/db/schema/projects";
 import {
   permissionGrant,
@@ -25,16 +25,25 @@ export const BOARD_TERM_SWITCH_DENIED =
  * so editing history is not a role change.
  */
 async function snapshot(tx: Transaction) {
-  const [roles, groups, grants, links, assignments, memberships, settings] =
-    await Promise.all([
-      tx.select().from(roleDefinition),
-      tx.select().from(permissionGroup),
-      tx.select().from(permissionGrant),
-      tx.select().from(roleDefinitionPermissionGroup),
-      tx.select().from(roleAssignment).where(isNull(roleAssignment.endedAt)),
-      tx.select().from(teamMember).where(isNull(teamMember.leftAt)),
-      tx.select().from(boardSettings),
-    ]);
+  const [
+    roles,
+    groups,
+    grants,
+    links,
+    assignments,
+    memberships,
+    settings,
+    terms,
+  ] = await Promise.all([
+    tx.select().from(roleDefinition),
+    tx.select().from(permissionGroup),
+    tx.select().from(permissionGrant),
+    tx.select().from(roleDefinitionPermissionGroup),
+    tx.select().from(roleAssignment).where(isNull(roleAssignment.endedAt)),
+    tx.select().from(teamMember).where(isNull(teamMember.leftAt)),
+    tx.select().from(boardSettings),
+    tx.select().from(boardTerm),
+  ]);
   const groupGrants = new Map(
     groups.map((group) => [
       group.id,
@@ -63,6 +72,7 @@ async function snapshot(tx: Transaction) {
     roleGrants,
     assignments,
     memberships,
+    terms,
     activeBoardTermId: settings[0]?.activeBoardTermId ?? null,
   };
 }
@@ -72,16 +82,35 @@ type Snapshot = Awaited<ReturnType<typeof snapshot>>;
 const roleRank = (state: Snapshot, roleId: string) =>
   state.roleGrants.get(roleId)?.size ?? 0;
 
+const scopeOf = (state: Snapshot, roleId: string) =>
+  state.roles.find((role) => role.id === roleId)?.scope;
+
+/**
+ * A term that is over: it ended, or it started before the active one.
+ * Upcoming terms are not history: their rows decide the next board.
+ */
+function isPastTerm(state: Snapshot, termId: string, now: Date): boolean {
+  const term = state.terms.find(({ id }) => id === termId);
+  const active = state.terms.find(({ id }) => id === state.activeBoardTermId);
+  if (term === undefined || term.id === active?.id) {
+    return false;
+  }
+  return (
+    (term.endsAt !== null && term.endsAt < now) ||
+    (term.startsAt !== null &&
+      active?.startsAt != null &&
+      term.startsAt < active.startsAt)
+  );
+}
+
 /** Roles that currently give the actor authority (board roles only in the active term). */
 function heldRoleIds(state: Snapshot, actorMemberId: string): Set<string> {
-  const scopeOf = (roleId: string) =>
-    state.roles.find((role) => role.id === roleId)?.scope;
   return new Set([
     ...state.assignments
       .filter(
         (row) =>
           row.memberId === actorMemberId &&
-          (scopeOf(row.roleDefinitionId) !== "board" ||
+          (scopeOf(state, row.roleDefinitionId) !== "board" ||
             row.boardTermId === state.activeBoardTermId),
       )
       .map((row) => row.roleDefinitionId),
@@ -90,7 +119,7 @@ function heldRoleIds(state: Snapshot, actorMemberId: string): Set<string> {
       .filter(
         (row) =>
           row.memberId === actorMemberId &&
-          scopeOf(row.roleDefinitionId) === "project_team",
+          scopeOf(state, row.roleDefinitionId) === "project_team",
       )
       .map((row) => row.roleDefinitionId),
   ]);
@@ -99,8 +128,8 @@ function heldRoleIds(state: Snapshot, actorMemberId: string): Set<string> {
 interface Row {
   roleId: string;
   memberId: string;
-  /** Board row outside the active term: grants nothing until the term is switched. */
-  dormant: boolean;
+  /** Board row of a past term: history, grants nothing any more. */
+  past: boolean;
 }
 
 /**
@@ -108,7 +137,10 @@ interface Row {
  * cancel out. Dates are left out: moving a start date is not a role change,
  * and form round-trips may shift it.
  */
-function activeRows(state: Snapshot): Map<string, Row & { count: number }> {
+function activeRows(
+  state: Snapshot,
+  now: Date,
+): Map<string, Row & { count: number }> {
   const result = new Map<string, Row & { count: number }>();
   const add = (row: Row, values: unknown[]) => {
     const key = JSON.stringify(values);
@@ -119,9 +151,10 @@ function activeRows(state: Snapshot): Map<string, Row & { count: number }> {
       {
         roleId: row.roleDefinitionId,
         memberId: row.memberId,
-        dormant:
+        past:
+          scopeOf(state, row.roleDefinitionId) === "board" &&
           row.boardTermId !== null &&
-          row.boardTermId !== state.activeBoardTermId,
+          isPastTerm(state, row.boardTermId, now),
       },
       [
         "role",
@@ -134,10 +167,12 @@ function activeRows(state: Snapshot): Map<string, Row & { count: number }> {
     );
   }
   for (const row of state.memberships) {
-    add(
-      { roleId: row.roleDefinitionId, memberId: row.memberId, dormant: false },
-      ["team", row.memberId, row.roleDefinitionId, row.teamId],
-    );
+    add({ roleId: row.roleDefinitionId, memberId: row.memberId, past: false }, [
+      "team",
+      row.memberId,
+      row.roleDefinitionId,
+      row.teamId,
+    ]);
   }
   return result;
 }
@@ -157,11 +192,25 @@ function assertChanges(
   // (otherwise nobody could ever hand over the board) but never their own.
   const isTop = rank > 0 && rank === topRank;
   // Stacking several lower roles must not add up to more than the actor has.
+  // Like getMemberPermissions: project rows and team roles grant nothing
+  // globally, only the right to lead a project.
   const actorGrants = new Set(
-    [...held].flatMap((id) => [...(before.roleGrants.get(id) ?? [])]),
+    before.assignments
+      .filter(
+        (row) =>
+          row.memberId === actorMemberId &&
+          row.projectId === null &&
+          held.has(row.roleDefinitionId),
+      )
+      .flatMap((row) => [
+        ...(before.roleGrants.get(row.roleDefinitionId) ?? []),
+      ]),
+  );
+  const leadsProject = [...held].some(
+    (id) => before.roleGrants.get(id)?.has("project_team:lead") === true,
   );
   // Managing every project includes leading any of them (see canManageProject).
-  if (actorGrants.has("projects:write")) {
+  if (leadsProject || actorGrants.has("projects:write")) {
     actorGrants.add("project_team:lead");
   }
   const allowed = (counts: number[], own: boolean) =>
@@ -187,18 +236,19 @@ function assertChanges(
     throw new Error(BOARD_TERM_SWITCH_DENIED);
   }
 
-  const beforeRows = activeRows(before);
-  const afterRows = activeRows(after);
+  const now = new Date();
+  const beforeRows = activeRows(before, now);
+  const afterRows = activeRows(after, now);
   for (const key of new Set([...beforeRows.keys(), ...afterRows.keys()])) {
     const previous = beforeRows.get(key);
     const next = afterRows.get(key);
     const row = previous ?? next;
     const removedOnly = (next?.count ?? 0) < (previous?.count ?? 0);
-    // Dropping a dormant board row (e.g. a past term) changes nobody's authority.
+    // Dropping a row of a past board term changes nobody's authority.
     if (
       row !== undefined &&
       previous?.count !== next?.count &&
-      !(row.dormant && removedOnly)
+      !(row.past && removedOnly)
     ) {
       assertAllowed(
         [roleRank(before, row.roleId), roleRank(after, row.roleId)],
