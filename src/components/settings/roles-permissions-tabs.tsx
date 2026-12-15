@@ -7,12 +7,15 @@ import { PermissionMatrix } from "@/components/settings/permission-matrix";
 import type { RoleDefinitionData } from "@/components/settings/role-form";
 import { RoleList } from "@/components/settings/role-list";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { RoleSettingsAccess } from "@/lib/roles/access";
 
 export function RolesPermissionsTabs({
+  settingsAccess,
   roleDefinitions,
   permissionGroups,
   accessCards,
 }: {
+  settingsAccess: RoleSettingsAccess;
   roleDefinitions: RoleDefinitionData[];
   permissionGroups: PermissionGroupData[];
   /** „Dostępy" per role id, rendered in the role's edit dialog. */
@@ -31,13 +34,17 @@ export function RolesPermissionsTabs({
       </TabsList>
       <TabsContent value="roles">
         <RoleList
+          settingsAccess={settingsAccess}
           roles={roleDefinitions}
           accessCards={accessCards}
           permissionGroups={permissionGroupOptions}
         />
       </TabsContent>
       <TabsContent value="permission-groups">
-        <PermissionMatrix permissionGroups={permissionGroups} />
+        <PermissionMatrix
+          settingsAccess={settingsAccess}
+          permissionGroups={permissionGroups}
+        />
       </TabsContent>
     </Tabs>
   );

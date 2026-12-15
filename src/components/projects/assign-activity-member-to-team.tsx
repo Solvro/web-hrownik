@@ -10,7 +10,6 @@ import {
   previewAssignProjectMemberToTeam,
 } from "@/actions/projects";
 import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
-import { useRoleAuthority } from "@/components/roles/role-authority-provider";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -22,23 +21,26 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { handleFormSubmit } from "@/lib/form-submit";
+import type { RoleAssignmentAccess } from "@/lib/roles/access";
+import { allowedRoleIds } from "@/lib/roles/access";
 import { assignProjectMemberToTeamFormSchema } from "@/lib/schemas/projects";
 import { showActionError } from "@/lib/show-action-error";
 
 type FormValues = z.infer<typeof assignProjectMemberToTeamFormSchema>;
 
 export function AssignActivityMemberToTeam({
+  assignmentAccess,
   projectId,
   memberId,
   teams,
   roleDefinitions,
 }: {
+  assignmentAccess: RoleAssignmentAccess;
   projectId: string;
   memberId: string;
   teams: { id: string; name: string }[];
   roleDefinitions: { id: string; name: string }[];
 }) {
-  const { canAssign } = useRoleAuthority();
   const [open, setOpen] = useState(false);
   const confirmAccess = useAccessConfirmedSubmit();
   const form = useForm<FormValues>({
@@ -47,7 +49,9 @@ export function AssignActivityMemberToTeam({
       teamId: teams[0]?.id ?? "new",
       newTeamName: "",
       roleDefinitionId:
-        roleDefinitions.find((role) => canAssign(role.id, memberId))?.id ?? "",
+        roleDefinitions.find((role) =>
+          allowedRoleIds(assignmentAccess, memberId).includes(role.id),
+        )?.id ?? "",
     },
   });
   const teamId = form.watch("teamId");
@@ -155,7 +159,11 @@ export function AssignActivityMemberToTeam({
               </SelectTrigger>
               <SelectContent>
                 {roleDefinitions
-                  .filter((role) => canAssign(role.id, memberId))
+                  .filter((role) =>
+                    allowedRoleIds(assignmentAccess, memberId).includes(
+                      role.id,
+                    ),
+                  )
                   .map((role) => (
                     <SelectItem key={role.id} value={role.id}>
                       {role.name}

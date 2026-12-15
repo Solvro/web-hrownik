@@ -13,12 +13,11 @@ import {
   previewEndRoleAssignment,
 } from "@/actions/roles";
 import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
-import {
-  RoleReadOnly,
-  useRoleAuthority,
-} from "@/components/roles/role-authority-provider";
 import { Button } from "@/components/ui/button";
+import { DisabledReason } from "@/components/ui/disabled-reason";
 import { handleFormSubmit } from "@/lib/form-submit";
+import type { RoleAssignmentAccess } from "@/lib/roles/access";
+import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import type { RoleAssignmentDraft } from "@/lib/schemas/roles";
 import { roleAssignmentDraftSchema } from "@/lib/schemas/roles";
 import { showActionError } from "@/lib/show-action-error";
@@ -44,19 +43,20 @@ const emptyValues = {
 };
 
 export function RoleManager({
+  assignmentAccess,
   memberId,
   activeRoles,
   roleDefinitions,
   boardTerms,
   sections,
 }: {
+  assignmentAccess: RoleAssignmentAccess;
   memberId: string;
   activeRoles: ActiveRole[];
   roleDefinitions: RoleDefinitionOption[];
   boardTerms: { id: string; name: string }[];
   sections: { id: string; name: string }[];
 }) {
-  const { hints, canAssign, canRemove } = useRoleAuthority();
   const router = useRouter();
   const form = useForm<RoleManagerFormInput, unknown, RoleManagerFormValues>({
     resolver: zodResolver(roleManagerFormSchema),
@@ -104,29 +104,35 @@ export function RoleManager({
     <div className="space-y-2">
       {confirmAccess.dialog}
       <ul className="divide-y rounded-md border">
-        {activeRoles.map((role) => (
-          <li
-            key={role.id}
-            className="flex items-center justify-between p-2 text-sm"
-          >
-            <span>
-              {role.roleDefinitionName}
-              {role.targetLabel === null ? "" : ` — ${role.targetLabel}`}
-            </span>
-            <RoleReadOnly locked={!canRemove({ ...role, memberId })}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={pending}
-                onClick={() => void handleEnd(role.id)}
-              >
-                <CircleStop aria-hidden="true" data-icon="inline-start" />
-                Zakończ
-              </Button>
-            </RoleReadOnly>
-          </li>
-        ))}
+        {activeRoles.map((role) => {
+          const access = assignmentDecisions(assignmentAccess, {
+            ...role,
+            memberId,
+          });
+          return (
+            <li
+              key={role.id}
+              className="flex items-center justify-between p-2 text-sm"
+            >
+              <span>
+                {role.roleDefinitionName}
+                {role.targetLabel === null ? "" : ` — ${role.targetLabel}`}
+              </span>
+              <DisabledReason decision={access.end}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={pending || !access.end.allowed}
+                  onClick={() => void handleEnd(role.id)}
+                >
+                  <CircleStop aria-hidden="true" data-icon="inline-start" />
+                  Zakończ
+                </Button>
+              </DisabledReason>
+            </li>
+          );
+        })}
         {activeRoles.length === 0 ? (
           <li className="text-muted-foreground p-2 text-sm">
             Brak aktywnych ról
@@ -144,11 +150,9 @@ export function RoleManager({
           render={({ field }) => (
             <RolePickerFields
               roleDefinitions={roleDefinitions}
-              allowedRoleIds={roleDefinitions
-                .filter((role) => canAssign(role.id, memberId))
-                .map((role) => role.id)}
-              boardTerms={boardTerms.filter(
-                (term) => hints?.availableTermIds.includes(term.id) ?? false,
+              allowedRoleIds={allowedRoleIds(assignmentAccess, memberId)}
+              boardTerms={boardTerms.filter((term) =>
+                assignmentAccess.availableTermIds.includes(term.id),
               )}
               sections={sections}
               value={field.value}

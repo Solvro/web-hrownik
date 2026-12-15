@@ -25,10 +25,6 @@ import { AddTeamMemberForm } from "@/components/projects/add-team-member-form";
 import { TeamForm } from "@/components/projects/team-form";
 import { TeamGithubChipControl } from "@/components/projects/team-github-chip";
 import { TeamMemberDetailsForm } from "@/components/projects/team-member-details-form";
-import {
-  RoleReadOnly,
-  useRoleAuthority,
-} from "@/components/roles/role-authority-provider";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -38,6 +34,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { DisabledReason } from "@/components/ui/disabled-reason";
 import {
   Select,
   SelectContent,
@@ -47,6 +44,8 @@ import {
 } from "@/components/ui/select";
 import type { TeamGithubChip } from "@/lib/access/github-teams-view";
 import type { AccessTargetRow } from "@/lib/access/views";
+import type { RoleAssignmentAccess } from "@/lib/roles/access";
+import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import {
   teamRepositoryPermissionLabels,
   teamRepositoryPermissionOptions,
@@ -77,6 +76,7 @@ export interface AvailableMember {
 }
 
 export function TeamPanel({
+  assignmentAccess,
   teamId,
   teamName,
   members,
@@ -94,6 +94,7 @@ export function TeamPanel({
   projectEndedAt,
   firstCommitDate,
 }: {
+  assignmentAccess: RoleAssignmentAccess;
   teamId: string;
   teamName: string;
   members: TeamMemberRow[];
@@ -111,7 +112,6 @@ export function TeamPanel({
   projectEndedAt?: string;
   firstCommitDate?: string;
 }) {
-  const { canAssign, canRemove } = useRoleAuthority();
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [pending, setPending] = useState(false);
 
@@ -278,32 +278,36 @@ export function TeamPanel({
             (first, second) =>
               first.joinedAt.getTime() - second.joinedAt.getTime(),
           )
-          .map((memberRow) => (
-            <li
-              key={memberRow.teamMemberId}
-              className="flex items-center justify-between p-2 text-sm"
-            >
-              <div>
-                <span>{memberRow.fullName}</span>
-                <span className="text-muted-foreground ml-2">
-                  {memberRow.joinedAt.toLocaleDateString("pl-PL")} –{" "}
-                  {memberRow.leftAt?.toLocaleDateString("pl-PL") ?? "obecnie"}
-                </span>
-              </div>
-              {canManage ? (
-                <RoleReadOnly
-                  locked={
-                    !canRemove({ ...memberRow, endedAt: memberRow.leftAt })
-                  }
-                >
+          .map((memberRow) => {
+            const access = assignmentDecisions(assignmentAccess, {
+              ...memberRow,
+              endedAt: memberRow.leftAt,
+            });
+            return (
+              <li
+                key={memberRow.teamMemberId}
+                className="flex items-center justify-between p-2 text-sm"
+              >
+                <div>
+                  <span>{memberRow.fullName}</span>
+                  <span className="text-muted-foreground ml-2">
+                    {memberRow.joinedAt.toLocaleDateString("pl-PL")} –{" "}
+                    {memberRow.leftAt?.toLocaleDateString("pl-PL") ?? "obecnie"}
+                  </span>
+                </div>
+                {canManage ? (
                   <div className="flex items-center gap-2">
                     <TeamMemberDetailsForm
+                      access={access}
                       memberId={memberRow.teamMemberId}
                       roleDefinitionId={memberRow.roleDefinitionId}
                       roleDefinitions={roleDefinitions.filter(
                         (role) =>
                           role.id === memberRow.roleDefinitionId ||
-                          canAssign(role.id, memberRow.memberId),
+                          allowedRoleIds(
+                            assignmentAccess,
+                            memberRow.memberId,
+                          ).includes(role.id),
                       )}
                       joinedAt={memberRow.joinedAt.toISOString().slice(0, 10)}
                       leftAt={
@@ -331,31 +335,33 @@ export function TeamPanel({
                       }}
                     />
                     {memberRow.leftAt === null ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={pending}
-                        onClick={() =>
-                          void handleRemove(memberRow.teamMemberId)
-                        }
-                      >
-                        <CircleStop
-                          aria-hidden="true"
-                          data-icon="inline-start"
-                        />
-                        Zakończ
-                      </Button>
+                      <DisabledReason decision={access.end}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={pending || !access.end.allowed}
+                          onClick={() =>
+                            void handleRemove(memberRow.teamMemberId)
+                          }
+                        >
+                          <CircleStop
+                            aria-hidden="true"
+                            data-icon="inline-start"
+                          />
+                          Zakończ
+                        </Button>
+                      </DisabledReason>
                     ) : null}
                   </div>
-                </RoleReadOnly>
-              ) : (
-                <span className="text-muted-foreground">
-                  {memberRow.roleDefinitionName}
-                </span>
-              )}
-            </li>
-          ))}
+                ) : (
+                  <span className="text-muted-foreground">
+                    {memberRow.roleDefinitionName}
+                  </span>
+                )}
+              </li>
+            );
+          })}
         {members.length === 0 ? (
           <li className="text-muted-foreground p-2 text-sm">Brak członków</li>
         ) : null}
@@ -472,6 +478,7 @@ export function TeamPanel({
                 </label>
               </div>
               <AddTeamMemberForm
+                assignmentAccess={assignmentAccess}
                 members={filteredMembers.map((member) => ({
                   id: member.id,
                   fullName: member.fullName,

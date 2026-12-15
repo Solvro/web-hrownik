@@ -27,6 +27,7 @@ export interface MultiSelectOption {
 }
 
 export function MultiSelect({
+  disabled = false,
   options,
   value,
   onChange,
@@ -36,6 +37,7 @@ export function MultiSelect({
   "aria-label": ariaLabel,
   "aria-invalid": ariaInvalid,
 }: {
+  disabled?: boolean;
   options: MultiSelectOption[];
   value: string[];
   onChange: (value: string[]) => void;
@@ -51,6 +53,9 @@ export function MultiSelect({
   const selected = options.filter((option) => value.includes(option.value));
 
   function toggle(optionValue: string) {
+    if (disabled) {
+      return;
+    }
     onChange(
       value.includes(optionValue)
         ? value.filter((v) => v !== optionValue)
@@ -66,6 +71,7 @@ export function MultiSelect({
             <Badge key={option.value} variant="secondary">
               {option.label}
               <button
+                disabled={disabled}
                 type="button"
                 aria-label={`Usuń: ${option.label}`}
                 onClick={() => {
@@ -78,9 +84,17 @@ export function MultiSelect({
           ))}
         </div>
       )}
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover
+        open={open ? !disabled : null}
+        onOpenChange={(next) => {
+          if (!next || !disabled) {
+            setOpen(next);
+          }
+        }}
+      >
         <PopoverTrigger asChild>
           <Button
+            disabled={disabled}
             type="button"
             variant="outline"
             role="combobox"
@@ -110,6 +124,7 @@ export function MultiSelect({
               <CommandGroup>
                 {options.map((option) => (
                   <CommandItem
+                    disabled={disabled}
                     key={option.value}
                     value={option.label}
                     onSelect={() => {

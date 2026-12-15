@@ -16,12 +16,9 @@ import {
 import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import type { RoleDefinitionOption } from "@/components/members/role-picker-fields";
 import { RolePickerFields } from "@/components/members/role-picker-fields";
-import {
-  RoleReadOnly,
-  useRoleAuthority,
-} from "@/components/roles/role-authority-provider";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
+import { DisabledReason } from "@/components/ui/disabled-reason";
 import {
   Field,
   FieldDescription,
@@ -42,6 +39,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
 import { handleFormSubmit } from "@/lib/form-submit";
+import type { RoleAssignmentAccess } from "@/lib/roles/access";
+import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import type {
   MemberFormInput,
   MemberFormValues,
@@ -79,6 +78,7 @@ const memberStatusLabels: Record<(typeof memberStatusOptions)[number], string> =
   };
 
 export function MemberForm({
+  assignmentAccess,
   mode,
   memberId,
   fullAccess,
@@ -90,6 +90,7 @@ export function MemberForm({
   universityInfoOptions,
   defaultValues,
 }: {
+  assignmentAccess: RoleAssignmentAccess;
   mode: "create" | "edit";
   memberId?: string;
   fullAccess: boolean;
@@ -111,7 +112,6 @@ export function MemberForm({
   };
   defaultValues: MemberFormInput;
 }) {
-  const { hints, canAssign, canRemove } = useRoleAuthority();
   const router = useRouter();
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const confirmAccess = useAccessConfirmedSubmit();
@@ -706,31 +706,30 @@ export function MemberForm({
               <Field>
                 <FieldLabel>Role</FieldLabel>
                 <div className="flex flex-col gap-2">
-                  {roleFields.fields.map((roleField, index) => (
-                    <RoleReadOnly
-                      key={roleField.id}
-                      locked={!canRemove({ ...roleField, memberId })}
-                    >
-                      <div className="flex flex-col gap-1">
+                  {roleFields.fields.map((roleField, index) => {
+                    const access = assignmentDecisions(assignmentAccess, {
+                      ...roleField,
+                      memberId,
+                    });
+                    return (
+                      <div key={roleField.id} className="flex flex-col gap-1">
                         <div className="flex gap-2">
                           <Controller
                             name={`roleAssignments.${index}`}
                             control={form.control}
                             render={({ field }) => (
                               <RolePickerFields
+                                access={access}
                                 roleDefinitions={roleDefinitions}
-                                allowedRoleIds={roleDefinitions
-                                  .filter((role) =>
-                                    canAssign(role.id, memberId),
-                                  )
-                                  .map((role) => role.id)}
+                                allowedRoleIds={allowedRoleIds(
+                                  assignmentAccess,
+                                  memberId,
+                                )}
                                 boardTerms={boardTerms.filter(
                                   (term) =>
-                                    (hints?.availableTermIds.includes(
+                                    assignmentAccess.availableTermIds.includes(
                                       term.id,
-                                    ) ??
-                                      false) ||
-                                    term.id === roleField.boardTermId,
+                                    ) || term.id === roleField.boardTermId,
                                 )}
                                 sections={sections}
                                 value={field.value}
@@ -741,20 +740,23 @@ export function MemberForm({
                               />
                             )}
                           />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              roleFields.remove(index);
-                            }}
-                          >
-                            <Trash2 />
-                          </Button>
+                          <DisabledReason decision={access.remove}>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              disabled={!access.remove.allowed}
+                              onClick={() => {
+                                roleFields.remove(index);
+                              }}
+                            >
+                              <Trash2 />
+                            </Button>
+                          </DisabledReason>
                         </div>
                       </div>
-                    </RoleReadOnly>
-                  ))}
+                    );
+                  })}
                   <Button
                     type="button"
                     variant="outline"

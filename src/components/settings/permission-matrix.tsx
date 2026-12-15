@@ -8,15 +8,13 @@ import {
   setPermissionGrant,
 } from "@/actions/permission-groups";
 import { DeleteButton } from "@/components/delete-button";
-import {
-  RoleReadOnly,
-  useRoleAuthority,
-} from "@/components/roles/role-authority-provider";
 import { PermissionGroupForm } from "@/components/settings/permission-group-form";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import { DisabledReason } from "@/components/ui/disabled-reason";
 import { PERMISSION_MATRIX_COLUMNS, grantKey } from "@/lib/permissions/catalog";
+import type { RoleSettingsAccess } from "@/lib/roles/access";
 import { showActionError } from "@/lib/show-action-error";
 
 export interface PermissionGroupData {
@@ -27,11 +25,12 @@ export interface PermissionGroupData {
 }
 
 export function PermissionMatrix({
+  settingsAccess,
   permissionGroups,
 }: {
+  settingsAccess: RoleSettingsAccess;
   permissionGroups: PermissionGroupData[];
 }) {
-  const { hints } = useRoleAuthority();
   const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
@@ -93,6 +92,7 @@ export function PermissionMatrix({
             </Button>
           </DialogTrigger>
           <PermissionGroupForm
+            settingsAccess={settingsAccess}
             onSaved={() => {
               setCreateOpen(false);
             }}
@@ -123,17 +123,15 @@ export function PermissionMatrix({
                         {group.description}
                       </div>
                     )}
-                    <RoleReadOnly
-                      locked={
-                        !(hints?.manageableGroupIds.includes(group.id) ?? false)
-                      }
-                    >
-                      <div className="mt-2 flex items-center justify-center gap-2">
-                        <Dialog
-                          open={editingGroupId === group.id}
-                          onOpenChange={(open) => {
-                            setEditingGroupId(open ? group.id : null);
-                          }}
+                    <div className="mt-2 flex items-center justify-center gap-2">
+                      <Dialog
+                        open={editingGroupId === group.id}
+                        onOpenChange={(open) => {
+                          setEditingGroupId(open ? group.id : null);
+                        }}
+                      >
+                        <DisabledReason
+                          decision={settingsAccess.groups[group.id]?.update}
                         >
                           <DialogTrigger asChild>
                             <Button
@@ -141,18 +139,35 @@ export function PermissionMatrix({
                               variant="outline"
                               size="sm"
                               aria-label={`Edytuj grupę ${group.name}`}
+                              disabled={
+                                !(
+                                  settingsAccess.groups[group.id]?.update
+                                    .allowed ?? false
+                                )
+                              }
                             >
                               <Pencil />
                             </Button>
                           </DialogTrigger>
-                          <PermissionGroupForm
-                            group={group}
-                            onSaved={() => {
-                              setEditingGroupId(null);
-                            }}
-                          />
-                        </Dialog>
+                        </DisabledReason>
+                        <PermissionGroupForm
+                          settingsAccess={settingsAccess}
+                          group={group}
+                          onSaved={() => {
+                            setEditingGroupId(null);
+                          }}
+                        />
+                      </Dialog>
+                      <DisabledReason
+                        decision={settingsAccess.groups[group.id]?.remove}
+                      >
                         <DeleteButton
+                          disabled={
+                            !(
+                              settingsAccess.groups[group.id]?.remove.allowed ??
+                              false
+                            )
+                          }
                           action={deletePermissionGroup.bind(null, group.id)}
                           confirmMessage={`Na pewno usunąć grupę "${group.name}"?`}
                           size="sm"
@@ -160,8 +175,8 @@ export function PermissionMatrix({
                         >
                           <span className="sr-only">Usuń grupę uprawnień</span>
                         </DeleteButton>
-                      </div>
-                    </RoleReadOnly>
+                      </DisabledReason>
+                    </div>
                   </th>
                 ))}
               </tr>
@@ -193,7 +208,9 @@ export function PermissionMatrix({
                           disabled={
                             pendingKey !== null ||
                             !(
-                              hints?.editableGrantKeys[group.id]?.includes(
+                              settingsAccess.editableGrantKeys[
+                                group.id
+                              ]?.includes(
                                 grantKey(column.resource, column.action),
                               ) ?? false
                             )

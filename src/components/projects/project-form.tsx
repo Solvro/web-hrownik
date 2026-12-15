@@ -23,13 +23,10 @@ import {
 } from "@/actions/projects";
 import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { MultiSelect } from "@/components/multi-select";
-import {
-  RoleReadOnly,
-  useRoleAuthority,
-} from "@/components/roles/role-authority-provider";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DisabledReason } from "@/components/ui/disabled-reason";
 import {
   Field,
   FieldDescription,
@@ -50,6 +47,8 @@ import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
 import { handleFormSubmit } from "@/lib/form-submit";
 import { declineNumeric } from "@/lib/polish";
 import { isRedirectError } from "@/lib/redirect-error";
+import type { RoleAssignmentAccess } from "@/lib/roles/access";
+import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import type { ProjectFormValues } from "@/lib/schemas/projects";
 import { projectFormSchema } from "@/lib/schemas/projects";
 import { showActionError } from "@/lib/show-action-error";
@@ -63,6 +62,7 @@ function slugify(value: string) {
 }
 
 export function ProjectForm({
+  assignmentAccess,
   mode = "create",
   projectId,
   repoOptions,
@@ -70,8 +70,10 @@ export function ProjectForm({
   memberOptions = [],
   projectRoleDefinitions = [],
   defaultValues,
-}: {
-  mode?: "create" | "edit";
+}: (
+  | { mode?: "create"; assignmentAccess?: never }
+  | { mode: "edit"; assignmentAccess: RoleAssignmentAccess }
+) & {
   projectId?: string;
   repoOptions: { value: string; label: string }[];
   statusHistory?: { id: string; status: string; createdAt: Date }[];
@@ -79,7 +81,6 @@ export function ProjectForm({
   projectRoleDefinitions?: { id: string; name: string }[];
   defaultValues?: ProjectFormValues;
 }) {
-  const { canAssign, canRemove } = useRoleAuthority();
   const router = useRouter();
   const confirmAccess = useAccessConfirmedSubmit();
 
@@ -578,7 +579,7 @@ export function ProjectForm({
               )}
             />
           </div>
-          {mode === "edit" ? (
+          {mode === "edit" && assignmentAccess !== undefined ? (
             <Field>
               <FieldLabel>Role w całym projekcie</FieldLabel>
               <FieldDescription>
@@ -586,9 +587,13 @@ export function ProjectForm({
                 całego projektu poza zespołami.
               </FieldDescription>
               <div className="space-y-2">
-                {projectRoles.fields.map((role, index) => (
-                  <RoleReadOnly key={role.id} locked={!canRemove(role)}>
-                    <div className="flex flex-wrap gap-2 rounded-md border p-2">
+                {projectRoles.fields.map((role, index) => {
+                  const access = assignmentDecisions(assignmentAccess, role);
+                  return (
+                    <div
+                      key={role.id}
+                      className="flex flex-wrap gap-2 rounded-md border p-2"
+                    >
                       <Controller
                         name={`projectRoles.${index}.memberId`}
                         control={form.control}
@@ -604,6 +609,7 @@ export function ProjectForm({
                               Osoba
                             </FieldLabel>
                             <Select
+                              disabled={!access.target.allowed}
                               value={field.value}
                               onValueChange={(value) => {
                                 field.onChange(value);
@@ -650,6 +656,7 @@ export function ProjectForm({
                               Rola
                             </FieldLabel>
                             <Select
+                              disabled={!access.change.allowed}
                               value={field.value}
                               onValueChange={field.onChange}
                             >
@@ -668,12 +675,12 @@ export function ProjectForm({
                                   .filter(
                                     (option) =>
                                       option.id === role.roleDefinitionId ||
-                                      canAssign(
-                                        option.id,
+                                      allowedRoleIds(
+                                        assignmentAccess,
                                         form.watch(
                                           `projectRoles.${index}.memberId`,
                                         ),
-                                      ),
+                                      ).includes(option.id),
                                   )
                                   .map((roleDefinition) => (
                                     <SelectItem
@@ -704,6 +711,7 @@ export function ProjectForm({
                               Data objęcia roli
                             </FieldLabel>
                             <Input
+                              disabled={!access.startDate.allowed}
                               id={field.name}
                               {...field}
                               type="date"
@@ -730,8 +738,20 @@ export function ProjectForm({
                               Data zakończenia roli
                             </FieldLabel>
                             <Input
+                              disabled={!access.end.allowed}
                               id={field.name}
                               {...field}
+                              onChange={(event) => {
+                                const decision = access.reactivate;
+                                if (
+                                  event.target.value === "" &&
+                                  !decision.allowed
+                                ) {
+                                  showActionError(new Error(decision.reason));
+                                  return;
+                                }
+                                field.onChange(event);
+                              }}
                               type="date"
                               aria-invalid={fieldState.invalid}
                               aria-label="Data zakończenia roli"
@@ -741,20 +761,23 @@ export function ProjectForm({
                           </Field>
                         )}
                       />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon"
-                        aria-label="Usuń rolę"
-                        onClick={() => {
-                          projectRoles.remove(index);
-                        }}
-                      >
-                        <Trash2 />
-                      </Button>
+                      <DisabledReason decision={access.remove}>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          disabled={!access.remove.allowed}
+                          aria-label="Usuń rolę"
+                          onClick={() => {
+                            projectRoles.remove(index);
+                          }}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </DisabledReason>
                     </div>
-                  </RoleReadOnly>
-                ))}
+                  );
+                })}
                 <Button
                   type="button"
                   variant="outline"

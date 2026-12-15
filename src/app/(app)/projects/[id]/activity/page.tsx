@@ -10,6 +10,7 @@ import { roleDefinition } from "@/db/schema/roles";
 import { getCurrentMember } from "@/lib/current-member";
 import { fallbackActivityTitle } from "@/lib/integrations/github-activity";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
+import { getRoleAssignmentAccess } from "@/lib/roles/authority";
 
 const ACTIVITY_LIMIT = 200;
 
@@ -62,6 +63,10 @@ export default async function ProjectActivityPage({
     ),
   );
 
+  const assignmentAccess = await getRoleAssignmentAccess(currentMember?.id, {
+    projectId: projectRow.id,
+  });
+
   return (
     <div className="max-w-3xl space-y-4">
       <PageNavigation
@@ -98,6 +103,7 @@ export default async function ProjectActivityPage({
             event.member !== null &&
             !activeProjectMemberIds.has(event.member.id)
               ? {
+                  assignmentAccess,
                   projectId: projectRow.id,
                   memberId: event.member.id,
                   teams: teamOptions,

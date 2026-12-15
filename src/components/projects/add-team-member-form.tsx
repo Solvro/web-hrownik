@@ -3,7 +3,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
 
-import { useRoleAuthority } from "@/components/roles/role-authority-provider";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import {
@@ -20,21 +19,24 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { handleFormSubmit } from "@/lib/form-submit";
+import type { RoleAssignmentAccess } from "@/lib/roles/access";
+import { allowedRoleIds } from "@/lib/roles/access";
 import { addTeamMemberSchema } from "@/lib/schemas/projects";
 import type { AddTeamMemberFormValues } from "@/lib/schemas/projects";
 
 export function AddTeamMemberForm({
+  assignmentAccess,
   members,
   roleDefinitions,
   disabled = false,
   onSubmit,
 }: {
+  assignmentAccess: RoleAssignmentAccess;
   members: { id: string; fullName: string }[];
   roleDefinitions: { id: string; name: string }[];
   disabled?: boolean;
   onSubmit: (values: AddTeamMemberFormValues) => Promise<void>;
 }) {
-  const { canAssign } = useRoleAuthority();
   const form = useForm<AddTeamMemberFormValues>({
     resolver: zodResolver(addTeamMemberSchema),
     defaultValues: {
@@ -103,7 +105,11 @@ export function AddTeamMemberForm({
                 </SelectTrigger>
                 <SelectContent>
                   {roleDefinitions
-                    .filter((role) => canAssign(role.id, targetMemberId))
+                    .filter((role) =>
+                      allowedRoleIds(assignmentAccess, targetMemberId).includes(
+                        role.id,
+                      ),
+                    )
                     .map((role) => (
                       <SelectItem key={role.id} value={role.id}>
                         {role.name}

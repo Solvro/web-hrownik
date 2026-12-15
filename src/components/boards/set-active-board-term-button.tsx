@@ -3,16 +3,17 @@ import { Check } from "lucide-react";
 import { useState } from "react";
 
 import { setActiveBoardTerm } from "@/actions/boards";
-import { useRoleAuthority } from "@/components/roles/role-authority-provider";
 import { Button } from "@/components/ui/button";
+import type { OperationDecision } from "@/lib/authorization/decisions";
 import { showActionError } from "@/lib/show-action-error";
 
 export function SetActiveBoardTermButton({
+  decision,
   boardTermId,
 }: {
+  decision: OperationDecision;
   boardTermId: string;
 }) {
-  const { hints } = useRoleAuthority();
   const [pending, setPending] = useState(false);
 
   async function handleClick() {
@@ -26,7 +27,7 @@ export function SetActiveBoardTermButton({
     }
   }
 
-  if (hints?.isTop !== true) {
+  if (!decision.allowed) {
     return null;
   }
 

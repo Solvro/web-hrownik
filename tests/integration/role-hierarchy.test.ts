@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -12,7 +13,11 @@ import {
 
 import { createBoardTerm, setActiveBoardTerm } from "@/actions/boards";
 import { createMember, deleteMember, updateMember } from "@/actions/members";
-import { setPermissionGrant } from "@/actions/permission-groups";
+import {
+  deletePermissionGroup,
+  setPermissionGrant,
+  updatePermissionGroup,
+} from "@/actions/permission-groups";
 import { addTeamMember, removeTeamMember } from "@/actions/projects";
 import {
   assignRole,
@@ -37,7 +42,13 @@ import {
   registerAccessProvider,
   unregisterAccessProvider,
 } from "@/lib/access/providers/registry";
-import { getRoleAuthority, getRoleAuthorityHints } from "@/lib/roles/authority";
+import { assignmentDecisions } from "@/lib/roles/access";
+import {
+  getBoardTermAccess,
+  getRoleAssignmentAccess,
+  getRoleAuthority,
+  getRoleSettingsAccess,
+} from "@/lib/roles/authority";
 import {
   BOARD_TERM_SWITCH_DENIED,
   ROLE_HIERARCHY_DENIED,
@@ -152,7 +163,7 @@ describe("backend role hierarchy", () => {
       expect(authority.isTop).toBe(false);
       expect(authority.heldRoleIds.has(roles.actor.id)).toBe(true);
       expect(authority.heldGroupIds.has(roles.actor.groupId)).toBe(true);
-      const hints = await getRoleAuthorityHints(actor.id);
+      const hints = await getRoleAssignmentAccess(actor.id);
       const provider = createFakeProvider("discord");
       provider.isConfigured = () => configured;
       registerAccessProvider(provider);
@@ -160,7 +171,7 @@ describe("backend role hierarchy", () => {
         expect(
           authority.canManageRole(role.id, { targetMemberId: targetId }),
         ).toBe(false);
-        expect(hints?.assignableRoleIds).not.toContain(role.id);
+        expect(hints.assignableRoleIds).not.toContain(role.id);
         for (const memberId of [actor.id, targetId]) {
           await expect(
             previewAssignRole(memberId, draft(role.id, sectionId)),
@@ -398,9 +409,9 @@ describe("backend role hierarchy", () => {
     });
     try {
       const authority = await getRoleAuthority(actor.id);
-      const hints = await getRoleAuthorityHints(actor.id);
+      const hints = await getRoleSettingsAccess(actor.id);
       expect(authority.rank).toBe(3);
-      expect(hints?.editableGrantKeys[roles.lower.groupId]).not.toContain(
+      expect(hints.editableGrantKeys[roles.lower.groupId]).not.toContain(
         "boards:write",
       );
       await expect(
@@ -604,14 +615,14 @@ describe("backend role hierarchy", () => {
         roleDefinitionId: owner.id,
       });
       const authority = await getRoleAuthority(actor.id);
-      const hints = await getRoleAuthorityHints(actor.id);
+      const hints = await getRoleAssignmentAccess(actor.id);
       expect(authority.rank).toBe(1);
       expect([...authority.grants]).toEqual(["project_team:lead"]);
       expect(
         authority.canManageRole(leader.id, { targetMemberId: targetId }),
       ).toBe(false);
-      expect(hints?.assignableRoleIds).not.toContain(leader.id);
-      expect(hints?.assignableRoleIds).toContain(developer.id);
+      expect(hints.assignableRoleIds).not.toContain(leader.id);
+      expect(hints.assignableRoleIds).toContain(developer.id);
       await expect(
         addTeamMember(projectTeam.id, targetId, leader.id),
       ).rejects.toThrow(ROLE_HIERARCHY_DENIED);
@@ -619,6 +630,82 @@ describe("backend role hierarchy", () => {
     } finally {
       await db.delete(project).where(eq(project.id, proj.id));
     }
+  });
+
+  it("separates group metadata edits from deletion and grant changes", async () => {
+    await db.insert(roleDefinitionPermissionGroup).values({
+      roleDefinitionId: roles.actor.id,
+      permissionGroupId: roles.lower.groupId,
+    });
+    try {
+      const settings = await getRoleSettingsAccess(actor.id);
+      expect(settings.groups[roles.lower.groupId].update.allowed).toBe(true);
+      expect(settings.groups[roles.lower.groupId].remove.allowed).toBe(false);
+      expect(settings.editableGrantKeys[roles.lower.groupId]).not.toContain(
+        "boards:write",
+      );
+      await updatePermissionGroup(roles.lower.groupId, {
+        name: "hierarchy-lower",
+        description: "Updated metadata",
+      });
+      await expect(deletePermissionGroup(roles.lower.groupId)).rejects.toThrow(
+        "Nie można usunąć grupy",
+      );
+    } finally {
+      await db
+        .delete(roleDefinitionPermissionGroup)
+        .where(
+          and(
+            eq(roleDefinitionPermissionGroup.roleDefinitionId, roles.actor.id),
+            eq(
+              roleDefinitionPermissionGroup.permissionGroupId,
+              roles.lower.groupId,
+            ),
+          ),
+        );
+    }
+  });
+
+  it("returns operation-specific decisions without leaking unrelated assignments", async () => {
+    const [targetRow] = await db
+      .insert(roleAssignment)
+      .values({
+        memberId: targetId,
+        roleDefinitionId: roles.president.id,
+        sectionId,
+      })
+      .returning();
+    const access = await getRoleAssignmentAccess(actor.id, {
+      memberId: actor.id,
+    });
+    const ownRow = await db.query.roleAssignment.findFirst({
+      where: eq(roleAssignment.id, ownAssignmentId),
+    });
+    assert.isDefined(ownRow);
+    const decision = assignmentDecisions(access, ownRow);
+    expect(decision.change.allowed).toBe(false);
+    expect(decision.end.allowed).toBe(false);
+    expect(decision.remove.allowed).toBe(false);
+    expect(decision.startDate.allowed).toBe(true);
+    expect(assignmentDecisions(access, targetRow).startDate.allowed).toBe(
+      false,
+    );
+    const unscopedAccess = await getRoleAssignmentAccess(actor.id);
+    expect(Object.keys(unscopedAccess.decisions)).toHaveLength(0);
+    const boardAccess = await getBoardTermAccess(actor.id);
+    expect(boardAccess.allowed).toBe(false);
+    await db
+      .update(roleAssignment)
+      .set({ endedAt: new Date() })
+      .where(eq(roleAssignment.id, ownAssignmentId));
+    const endedRow = await db.query.roleAssignment.findFirst({
+      where: eq(roleAssignment.id, ownAssignmentId),
+    });
+    assert.isDefined(endedRow);
+    const history = await getRoleAssignmentAccess(actor.id, {
+      memberId: actor.id,
+    });
+    expect(assignmentDecisions(history, endedRow).remove.allowed).toBe(true);
   });
 
   describe("top level (board)", () => {
@@ -657,6 +744,8 @@ describe("backend role hierarchy", () => {
         authority.canManageRole(boardRoles.prezes, { targetMemberId: adminId }),
       ).toBe(false);
       expect(authority.canManageRole(boardRoles.prezes)).toBe(false);
+      const boardAccess = await getBoardTermAccess(adminId);
+      expect(boardAccess.allowed).toBe(true);
       const board = { roleDefinitionId: "", boardTermId: activeTermId };
       await assignRole(targetId, {
         ...board,
@@ -734,6 +823,37 @@ describe("backend role hierarchy", () => {
       }
     });
 
+    it("allows removing historical board rows without allowing retargeting to the active board", async () => {
+      const [term] = await db
+        .insert(boardTerm)
+        .values({
+          name: "hierarchy-retarget-past",
+          endsAt: new Date("2020-01-01"),
+        })
+        .returning();
+      try {
+        const [row] = await db
+          .insert(roleAssignment)
+          .values({
+            memberId: targetId,
+            roleDefinitionId: boardRoles.prezes,
+            boardTermId: term.id,
+          })
+          .returning();
+        const access = await getRoleAssignmentAccess(actor.id, {
+          memberId: targetId,
+        });
+        const decisions = assignmentDecisions(access, row);
+        expect(decisions.remove.allowed).toBe(true);
+        expect(decisions.change.allowed).toBe(true);
+        expect(decisions.target.allowed).toBe(false);
+        expect(decisions.startDate.allowed).toBe(true);
+        expect(decisions.reactivate.allowed).toBe(false);
+      } finally {
+        await db.delete(boardTerm).where(eq(boardTerm.id, term.id));
+      }
+    });
+
     it("keeps upcoming board terms out of reach of lower levels", async () => {
       const [term] = await db
         .insert(boardTerm)
@@ -748,9 +868,15 @@ describe("backend role hierarchy", () => {
             boardTermId: term.id,
           })
           .returning();
-        const hints = await getRoleAuthorityHints(actor.id);
-        expect(hints?.availableTermIds).not.toContain(term.id);
-        expect(hints?.pastTermIds).not.toContain(term.id);
+        const hints = await getRoleAssignmentAccess(actor.id, {
+          memberId: targetId,
+        });
+        expect(hints.availableTermIds).not.toContain(term.id);
+        const decisions = assignmentDecisions(hints, row);
+        expect(decisions.change.allowed).toBe(false);
+        expect(decisions.startDate.allowed).toBe(false);
+        expect(decisions.end.allowed).toBe(false);
+        expect(decisions.remove.allowed).toBe(false);
         await expect(endRoleAssignment(row.id)).rejects.toThrow(
           ROLE_HIERARCHY_DENIED,
         );

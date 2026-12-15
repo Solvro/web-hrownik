@@ -7,10 +7,6 @@ import { Controller, useForm } from "react-hook-form";
 
 import { createRoleDefinition, updateRoleDefinition } from "@/actions/roles";
 import { MultiSelect } from "@/components/multi-select";
-import {
-  RoleReadOnly,
-  useRoleAuthority,
-} from "@/components/roles/role-authority-provider";
 import { Button } from "@/components/ui/button";
 import {
   DialogClose,
@@ -36,6 +32,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { handleFormSubmit } from "@/lib/form-submit";
+import type { RoleSettingsAccess } from "@/lib/roles/access";
 import type { RoleDefinitionFormValues } from "@/lib/schemas/roles";
 import { roleDefinitionFormSchema } from "@/lib/schemas/roles";
 import { showActionError } from "@/lib/show-action-error";
@@ -55,18 +52,21 @@ export interface RoleDefinitionData {
 }
 
 export function RoleForm({
+  settingsAccess,
   role,
   permissionGroups,
   onSaved,
   accessCard,
 }: {
+  settingsAccess: RoleSettingsAccess;
   role?: RoleDefinitionData;
   permissionGroups: { id: string; name: string }[];
   onSaved: () => void;
   /** „Dostępy" of an existing role (rules on the platforms). */
   accessCard?: ReactNode;
 }) {
-  const { hints } = useRoleAuthority();
+  const editable =
+    role === undefined || (settingsAccess.roles[role.id]?.allowed ?? false);
   const router = useRouter();
   const form = useForm<RoleDefinitionFormValues>({
     resolver: zodResolver(roleDefinitionFormSchema),
@@ -102,93 +102,93 @@ export function RoleForm({
         </DialogDescription>
       </DialogHeader>
       <form onSubmit={handleFormSubmit(form, onSubmit)} noValidate>
-        <RoleReadOnly
-          locked={
-            role !== undefined &&
-            !(hints?.manageableRoleIds.includes(role.id) ?? false)
-          }
-        >
-          <FieldGroup>
-            <Controller
-              name="name"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor={field.name}>Nazwa</FieldLabel>
-                  <Input
-                    {...field}
-                    id={field.name}
-                    aria-invalid={fieldState.invalid}
-                  />
-                  {fieldState.invalid ? (
-                    <FieldError errors={[fieldState.error]} />
-                  ) : null}
-                </Field>
-              )}
-            />
-            <Controller
-              name="scope"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor={field.name}>Zakres</FieldLabel>
-                  <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger id={field.name}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {Object.entries(scopeLabels).map(([value, label]) => (
-                        <SelectItem key={value} value={value}>
-                          {label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FieldDescription>
-                    Zarząd i sekcja przypisywane są członkom bezpośrednio;
-                    zespół projektu — w zespołach, a projekt — do całego
-                    projektu.
-                  </FieldDescription>
-                </Field>
-              )}
-            />
-            <Controller
-              name="permissionGroupIds"
-              control={form.control}
-              render={({ field }) => (
-                <Field>
-                  <FieldLabel>Grupy uprawnień</FieldLabel>
-                  <MultiSelect
-                    options={permissionGroups
-                      .filter(
-                        (group) =>
-                          hints?.attachableGroupIds.includes(group.id) ?? false,
-                      )
-                      .map((group) => ({
-                        value: group.id,
-                        label: group.name,
-                      }))}
-                    value={field.value}
-                    onChange={field.onChange}
-                    placeholder="Brak grup"
-                  />
-                </Field>
-              )}
-            />
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button type="button" variant="outline">
-                  <X aria-hidden="true" data-icon="inline-start" />
-                  Anuluj
-                </Button>
-              </DialogClose>
-              <Button type="submit" disabled={form.formState.isSubmitting}>
-                <Save aria-hidden="true" data-icon="inline-start" />
-                Zapisz
+        <FieldGroup>
+          <Controller
+            name="name"
+            control={form.control}
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor={field.name}>Nazwa</FieldLabel>
+                <Input
+                  readOnly={!editable}
+                  {...field}
+                  id={field.name}
+                  aria-invalid={fieldState.invalid}
+                />
+                {fieldState.invalid ? (
+                  <FieldError errors={[fieldState.error]} />
+                ) : null}
+              </Field>
+            )}
+          />
+          <Controller
+            name="scope"
+            control={form.control}
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor={field.name}>Zakres</FieldLabel>
+                <Select
+                  disabled={!editable}
+                  value={field.value}
+                  onValueChange={field.onChange}
+                >
+                  <SelectTrigger id={field.name}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(scopeLabels).map(([value, label]) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FieldDescription>
+                  Zarząd i sekcja przypisywane są członkom bezpośrednio; zespół
+                  projektu — w zespołach, a projekt — do całego projektu.
+                </FieldDescription>
+              </Field>
+            )}
+          />
+          <Controller
+            name="permissionGroupIds"
+            control={form.control}
+            render={({ field }) => (
+              <Field>
+                <FieldLabel>Grupy uprawnień</FieldLabel>
+                <MultiSelect
+                  disabled={!editable}
+                  options={permissionGroups
+                    .filter((group) =>
+                      settingsAccess.attachableGroupIds.includes(group.id),
+                    )
+                    .map((group) => ({
+                      value: group.id,
+                      label: group.name,
+                    }))}
+                  value={field.value}
+                  onChange={field.onChange}
+                  placeholder="Brak grup"
+                />
+              </Field>
+            )}
+          />
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" variant="outline">
+                <X aria-hidden="true" data-icon="inline-start" />
+                Anuluj
               </Button>
-            </DialogFooter>
-          </FieldGroup>
-        </RoleReadOnly>
+            </DialogClose>
+            <Button
+              type="submit"
+              disabled={!editable || form.formState.isSubmitting}
+            >
+              <Save aria-hidden="true" data-icon="inline-start" />
+              Zapisz
+            </Button>
+          </DialogFooter>
+        </FieldGroup>
       </form>
       {accessCard}
     </DialogContent>

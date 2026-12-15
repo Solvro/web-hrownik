@@ -5,15 +5,13 @@ import { useState } from "react";
 
 import { deleteRoleDefinition } from "@/actions/roles";
 import { DeleteButton } from "@/components/delete-button";
-import {
-  RoleReadOnly,
-  useRoleAuthority,
-} from "@/components/roles/role-authority-provider";
 import type { RoleDefinitionData } from "@/components/settings/role-form";
 import { RoleForm } from "@/components/settings/role-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import { DisabledReason } from "@/components/ui/disabled-reason";
+import type { RoleSettingsAccess } from "@/lib/roles/access";
 
 const scopeLabels = {
   board: "Zarząd",
@@ -23,15 +21,16 @@ const scopeLabels = {
 } as const;
 
 export function RoleList({
+  settingsAccess,
   roles,
   permissionGroups,
   accessCards = {},
 }: {
+  settingsAccess: RoleSettingsAccess;
   roles: RoleDefinitionData[];
   permissionGroups: { id: string; name: string }[];
   accessCards?: Record<string, ReactNode>;
 }) {
-  const { hints } = useRoleAuthority();
   const [createOpen, setCreateOpen] = useState(false);
   const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
   const groupNameById = new Map(
@@ -49,6 +48,7 @@ export function RoleList({
             </Button>
           </DialogTrigger>
           <RoleForm
+            settingsAccess={settingsAccess}
             permissionGroups={permissionGroups}
             onSaved={() => {
               setCreateOpen(false);
@@ -66,7 +66,7 @@ export function RoleList({
               <div className="flex items-center gap-2">
                 <span className="font-medium">{role.name}</span>
                 <span className="text-muted-foreground text-xs">
-                  {hints?.rolePermissionCounts[role.id] ?? 0} uprawnień
+                  {settingsAccess.rolePermissionCounts[role.id] ?? 0} uprawnień
                 </span>
                 <Badge variant="outline">{scopeLabels[role.scope]}</Badge>
               </div>
@@ -84,39 +84,48 @@ export function RoleList({
                 )}
               </div>
             </div>
-            <RoleReadOnly
-              locked={!(hints?.manageableRoleIds.includes(role.id) ?? false)}
-            >
-              <div className="flex shrink-0 items-center gap-2">
-                <Dialog
-                  open={editingRoleId === role.id}
-                  onOpenChange={(open) => {
-                    setEditingRoleId(open ? role.id : null);
-                  }}
-                >
+            <div className="flex shrink-0 items-center gap-2">
+              <Dialog
+                open={editingRoleId === role.id}
+                onOpenChange={(open) => {
+                  setEditingRoleId(open ? role.id : null);
+                }}
+              >
+                <DisabledReason decision={settingsAccess.roles[role.id]}>
                   <DialogTrigger asChild>
-                    <Button type="button" variant="outline" size="sm">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={
+                        !(settingsAccess.roles[role.id]?.allowed ?? false)
+                      }
+                    >
                       <Pencil />
                       Edytuj
                     </Button>
                   </DialogTrigger>
-                  <RoleForm
-                    role={role}
-                    permissionGroups={permissionGroups}
-                    accessCard={accessCards[role.id]}
-                    onSaved={() => {
-                      setEditingRoleId(null);
-                    }}
-                  />
-                </Dialog>
+                </DisabledReason>
+                <RoleForm
+                  settingsAccess={settingsAccess}
+                  role={role}
+                  permissionGroups={permissionGroups}
+                  accessCard={accessCards[role.id]}
+                  onSaved={() => {
+                    setEditingRoleId(null);
+                  }}
+                />
+              </Dialog>
+              <DisabledReason decision={settingsAccess.roles[role.id]}>
                 <DeleteButton
+                  disabled={!(settingsAccess.roles[role.id]?.allowed ?? false)}
                   action={deleteRoleDefinition.bind(null, role.id)}
                   confirmMessage={`Na pewno usunąć rolę "${role.name}"?`}
                 >
                   Usuń
                 </DeleteButton>
-              </div>
-            </RoleReadOnly>
+              </DisabledReason>
+            </div>
           </li>
         ))}
         {roles.length === 0 ? (
