@@ -85,7 +85,7 @@ export function MultiSelect({
         </div>
       )}
       <Popover
-        open={open ? !disabled : null}
+        open={disabled ? false : open}
         onOpenChange={(next) => {
           if (!next || !disabled) {
             setOpen(next);

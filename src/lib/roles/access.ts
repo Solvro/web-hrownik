@@ -19,15 +19,15 @@ export interface RoleAssignmentAccess {
   assignableRoleIds: string[];
   selfAssignableRoleIds: string[];
   availableTermIds: string[];
-  decisions: Record<string, AssignmentDecisions>;
+  decisions: Partial<Record<string, AssignmentDecisions>>;
 }
 
 export interface RoleSettingsAccess {
-  roles: Record<string, OperationDecision>;
-  groups: Record<string, OperationDecisions<"update" | "remove">>;
+  roles: Partial<Record<string, OperationDecision>>;
+  groups: Partial<Record<string, OperationDecisions<"update" | "remove">>>;
   attachableGroupIds: string[];
-  editableGrantKeys: Record<string, string[]>;
-  rolePermissionCounts: Record<string, number>;
+  editableGrantKeys: Partial<Record<string, string[]>>;
+  rolePermissionCounts: Partial<Record<string, number>>;
 }
 
 /**

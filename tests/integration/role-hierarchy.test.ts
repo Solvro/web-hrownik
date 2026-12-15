@@ -639,8 +639,8 @@ describe("backend role hierarchy", () => {
     });
     try {
       const settings = await getRoleSettingsAccess(actor.id);
-      expect(settings.groups[roles.lower.groupId].update.allowed).toBe(true);
-      expect(settings.groups[roles.lower.groupId].remove.allowed).toBe(false);
+      expect(settings.groups[roles.lower.groupId]?.update.allowed).toBe(true);
+      expect(settings.groups[roles.lower.groupId]?.remove.allowed).toBe(false);
       expect(settings.editableGrantKeys[roles.lower.groupId]).not.toContain(
         "boards:write",
       );
