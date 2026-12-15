@@ -37,6 +37,7 @@ import {
   registerAccessProvider,
   unregisterAccessProvider,
 } from "@/lib/access/providers/registry";
+import { getRoleAuthority, getRoleAuthorityHints } from "@/lib/roles/authority";
 import {
   BOARD_TERM_SWITCH_DENIED,
   ROLE_HIERARCHY_DENIED,
@@ -146,10 +147,20 @@ describe("backend role hierarchy", () => {
   it.each([false, true])(
     "rejects direct preview and commit, including self-promotion (provider=%s)",
     async (configured) => {
+      const authority = await getRoleAuthority(actor.id);
+      expect(authority.rank).toBe(3);
+      expect(authority.isTop).toBe(false);
+      expect(authority.heldRoleIds.has(roles.actor.id)).toBe(true);
+      expect(authority.heldGroupIds.has(roles.actor.groupId)).toBe(true);
+      const hints = await getRoleAuthorityHints(actor.id);
       const provider = createFakeProvider("discord");
       provider.isConfigured = () => configured;
       registerAccessProvider(provider);
       for (const role of [roles.actor, roles.equal, roles.president]) {
+        expect(
+          authority.canManageRole(role.id, { targetMemberId: targetId }),
+        ).toBe(false);
+        expect(hints?.assignableRoleIds).not.toContain(role.id);
         for (const memberId of [actor.id, targetId]) {
           await expect(
             previewAssignRole(memberId, draft(role.id, sectionId)),
@@ -191,7 +202,12 @@ describe("backend role hierarchy", () => {
   });
 
   it("allows assigning and ending strictly lower roles, including zero grants", async () => {
+    const authority = await getRoleAuthority(actor.id);
     for (const role of [roles.lower, roles.empty]) {
+      expect(
+        authority.canManageRole(role.id, { targetMemberId: targetId }),
+      ).toBe(true);
+      expect(authority.canManageGroup(role.groupId)).toBe(true);
       await assignRole(targetId, draft(role.id, sectionId));
     }
     const assignments = await db.query.roleAssignment.findMany({
@@ -323,6 +339,10 @@ describe("backend role hierarchy", () => {
           boardTermId: term.id,
         },
       ]);
+      const authority = await getRoleAuthority(actor.id);
+      expect(authority.rank).toBe(3);
+      expect(authority.heldRoleIds.has(boardRole.id)).toBe(false);
+      expect(authority.heldRoleIds.has(roles.president.id)).toBe(false);
       const settings = await db.query.boardSettings.findFirst();
       expect(settings?.activeBoardTermId).not.toBe(term.id);
       await expect(
@@ -377,6 +397,12 @@ describe("backend role hierarchy", () => {
       permissionGroupId: roles.lower.groupId,
     });
     try {
+      const authority = await getRoleAuthority(actor.id);
+      const hints = await getRoleAuthorityHints(actor.id);
+      expect(authority.rank).toBe(3);
+      expect(hints?.editableGrantKeys[roles.lower.groupId]).not.toContain(
+        "boards:write",
+      );
       await expect(
         assignRole(targetId, draft(roles.equal.id, sectionId)),
       ).rejects.toThrow(ROLE_HIERARCHY_DENIED);
@@ -476,6 +502,11 @@ describe("backend role hierarchy", () => {
       await db
         .insert(roleDefinitionPermissionGroup)
         .values({ roleDefinitionId: foreign.id, permissionGroupId: group.id });
+      const authority = await getRoleAuthority(actor.id);
+      expect(
+        authority.canManageRole(foreign.id, { targetMemberId: targetId }),
+      ).toBe(false);
+      expect(authority.canManageGroup(group.id)).toBe(false);
       for (const memberId of [actor.id, targetId]) {
         await expect(
           assignRole(memberId, draft(foreign.id, sectionId)),
@@ -533,6 +564,63 @@ describe("backend role hierarchy", () => {
     }
   });
 
+  it("gives Product Owners only zero-grant team role options", async () => {
+    const [proj] = await db
+      .insert(project)
+      .values({
+        name: "Authority owner",
+        slug: "authority-owner",
+        status: "active",
+      })
+      .returning();
+    try {
+      const [projectTeam] = await db
+        .insert(team)
+        .values({ projectId: proj.id, name: "Authority team" })
+        .returning();
+      const owner = await db.query.roleDefinition.findFirst({
+        where: eq(roleDefinition.name, "Product Owner"),
+      });
+      const leader = await db.query.roleDefinition.findFirst({
+        where: eq(roleDefinition.name, "Tech Lead"),
+      });
+      const developer = await db.query.roleDefinition.findFirst({
+        where: eq(roleDefinition.name, "programista"),
+      });
+      if (
+        owner === undefined ||
+        leader === undefined ||
+        developer === undefined
+      ) {
+        throw new Error("Missing seeded project roles");
+      }
+      await db
+        .update(roleAssignment)
+        .set({ endedAt: new Date() })
+        .where(eq(roleAssignment.id, ownAssignmentId));
+      await db.insert(roleAssignment).values({
+        memberId: actor.id,
+        projectId: proj.id,
+        roleDefinitionId: owner.id,
+      });
+      const authority = await getRoleAuthority(actor.id);
+      const hints = await getRoleAuthorityHints(actor.id);
+      expect(authority.rank).toBe(1);
+      expect([...authority.grants]).toEqual(["project_team:lead"]);
+      expect(
+        authority.canManageRole(leader.id, { targetMemberId: targetId }),
+      ).toBe(false);
+      expect(hints?.assignableRoleIds).not.toContain(leader.id);
+      expect(hints?.assignableRoleIds).toContain(developer.id);
+      await expect(
+        addTeamMember(projectTeam.id, targetId, leader.id),
+      ).rejects.toThrow(ROLE_HIERARCHY_DENIED);
+      await addTeamMember(projectTeam.id, targetId, developer.id);
+    } finally {
+      await db.delete(project).where(eq(project.id, proj.id));
+    }
+  });
+
   describe("top level (board)", () => {
     let adminId: string;
     let activeTermId: string;
@@ -557,6 +645,18 @@ describe("backend role hierarchy", () => {
 
     it("lets the top level manage equal roles of others but never its own", async () => {
       actor.id = adminId;
+      const authority = await getRoleAuthority(adminId);
+      expect(authority.isTop).toBe(true);
+      expect(authority.rank).toBe(authority.topRank);
+      expect(
+        authority.canManageRole(boardRoles.wiceprezes, {
+          targetMemberId: targetId,
+        }),
+      ).toBe(true);
+      expect(
+        authority.canManageRole(boardRoles.prezes, { targetMemberId: adminId }),
+      ).toBe(false);
+      expect(authority.canManageRole(boardRoles.prezes)).toBe(false);
       const board = { roleDefinitionId: "", boardTermId: activeTermId };
       await assignRole(targetId, {
         ...board,
@@ -648,6 +748,9 @@ describe("backend role hierarchy", () => {
             boardTermId: term.id,
           })
           .returning();
+        const hints = await getRoleAuthorityHints(actor.id);
+        expect(hints?.availableTermIds).not.toContain(term.id);
+        expect(hints?.pastTermIds).not.toContain(term.id);
         await expect(endRoleAssignment(row.id)).rejects.toThrow(
           ROLE_HIERARCHY_DENIED,
         );

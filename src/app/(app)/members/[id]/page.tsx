@@ -14,6 +14,7 @@ import { MemberActivityCard } from "@/components/members/member-activity-card";
 import { MemberContactPills } from "@/components/members/member-contact-pills";
 import { RoleManager } from "@/components/members/role-manager";
 import { PageNavigation } from "@/components/page-navigation";
+import { RoleAuthorityProvider } from "@/components/roles/role-authority-provider";
 import { MemberStatusBadge } from "@/components/status-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +40,7 @@ import {
   canEditOwnProfile,
   getMemberPermissions,
 } from "@/lib/permissions";
+import { getRoleAuthorityHints } from "@/lib/roles/authority";
 
 const RECENT_ACTIVITY_PREVIEW_LIMIT = 5;
 
@@ -171,298 +173,311 @@ export default async function MemberProfilePage({
       ])
     : [undefined, undefined];
 
+  const authorityHints = await getRoleAuthorityHints(currentMember?.id);
+
   return (
-    <div className="max-w-5xl space-y-8">
-      <PageNavigation
-        items={[
-          { href: "/members", label: "Członkowie" },
-          { href: `/members/${id}`, label: profile.fullName },
-        ]}
-      />
-      <GithubLinkNotice result={isOwnProfile ? githubResult : undefined} />
-      {githubWarnings.length > 0 ? (
-        <div className="border-warning/40 bg-warning/10 space-y-1 rounded-md border p-3 text-sm">
-          <p className="font-medium">GitHub</p>
-          {githubWarnings.map((warning) => (
-            <p key={warning}>{warning}</p>
-          ))}
-        </div>
-      ) : null}
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 items-start gap-3">
-          <Avatar className="size-15 sm:size-20">
-            {profile.photoUrl === null ? null : (
-              <AvatarImage src={profile.photoUrl} alt={profile.fullName} />
-            )}
-            <AvatarFallback className="text-lg">{initials}</AvatarFallback>
-          </Avatar>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold wrap-break-word">
-                {profile.fullName}
-              </h1>
-              <MemberStatusBadge status={profile.status} />
-            </div>
-            {profile.bio !== null && (
-              <p className="text-muted-foreground">{profile.bio}</p>
-            )}
-          </div>
-        </div>
-        <div className="flex flex-col gap-2 min-[360px]:flex-row sm:flex-row">
-          {canEdit ? (
-            <Button asChild variant="outline">
-              <Link href={`/members/${id}/edit`}>
-                <Pencil aria-hidden="true" data-icon="inline-start" />
-                Edytuj
-              </Link>
-            </Button>
-          ) : null}
-          {canManageMembers ? (
-            <DeleteButton
-              action={deleteMember.bind(null, id)}
-              preview={previewDeleteMember.bind(null, id)}
-              hasAccessProviders={hasAccessProviders}
-              confirmMessage={`Na pewno usunąć ${profile.fullName}? Tej operacji nie można cofnąć.`}
-            >
-              Usuń członka
-            </DeleteButton>
-          ) : null}
-        </div>
-      </div>
-
-      <MemberContactPills
-        githubUsername={profile.githubUsername}
-        discordHandleHint={discordAccount?.handle ?? profile.discordHandleHint}
-        facebookUrl={profile.facebookUrl}
-        linkedinUrl={profile.linkedinUrl}
-        instagramUrl={profile.instagramUrl}
-        websiteUrl={profile.websiteUrl}
-      />
-
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>Profil</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <dl className="text-sm">
-            <Row label="Indeks" value={profile.studentIndex} />
-            <Row label="Wydział" value={profile.studyDepartment} />
-            <Row label="Kierunek" value={profile.studyField} />
-            <Row label="Rok" value={profile.studyYear} />
-            {profile.parent === null ? null : (
-              <Row
-                label="Rodzic"
-                value={
-                  <Link
-                    href={`/members/${profile.parent.id}`}
-                    className="hover:underline"
-                  >
-                    {profile.parent.fullName}
-                  </Link>
-                }
-              />
-            )}
-          </dl>
-          {activeSections.length > 0 ? (
-            <div className="flex flex-wrap gap-1">
-              {activeSections.map((sectionRow) => (
-                <Badge key={sectionRow.id} variant="outline">
-                  {sectionRow.name}
-                </Badge>
-              ))}
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
-
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>Adresy e-mail</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ul className="space-y-1 text-sm">
-            {profile.emails.map((email) => (
-              <li key={email.id} className="flex items-center gap-2">
-                {email.email}
-                <Badge variant="outline">
-                  {email.kind === "login" ? "logowanie" : "powiadomienia"}
-                </Badge>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
-
-      {canViewHrNotes ? (
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>Notatki HR</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-muted-foreground text-sm whitespace-pre-wrap">
-              {hrNote?.content ?? "—"}
-            </p>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {showGithubConnect ? (
-        <GithubConnectCard
-          linkedHandle={githubAccount?.handle ?? null}
-          pendingHandle={pendingGithubRequest?.handle ?? null}
+    <RoleAuthorityProvider value={authorityHints}>
+      <div className="max-w-5xl space-y-8">
+        <PageNavigation
+          items={[
+            { href: "/members", label: "Członkowie" },
+            { href: `/members/${id}`, label: profile.fullName },
+          ]}
         />
-      ) : null}
+        <GithubLinkNotice result={isOwnProfile ? githubResult : undefined} />
+        {githubWarnings.length > 0 ? (
+          <div className="border-warning/40 bg-warning/10 space-y-1 rounded-md border p-3 text-sm">
+            <p className="font-medium">GitHub</p>
+            {githubWarnings.map((warning) => (
+              <p key={warning}>{warning}</p>
+            ))}
+          </div>
+        ) : null}
 
-      <MemberAccessCard providers={memberAccess} canAct={canActOnAccess} />
-
-      <MemberActivityCard counts={dailyActivity} />
-
-      <Card size="sm">
-        <CardHeader>
-          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-            <CardTitle>Ostatnia aktywność</CardTitle>
-            {hasMoreActivity ? (
-              <Link
-                href={`/members/${id}/activity`}
-                className="text-sm hover:underline"
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex min-w-0 items-start gap-3">
+            <Avatar className="size-15 sm:size-20">
+              {profile.photoUrl === null ? null : (
+                <AvatarImage src={profile.photoUrl} alt={profile.fullName} />
+              )}
+              <AvatarFallback className="text-lg">{initials}</AvatarFallback>
+            </Avatar>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-2xl font-semibold wrap-break-word">
+                  {profile.fullName}
+                </h1>
+                <MemberStatusBadge status={profile.status} />
+              </div>
+              {profile.bio !== null && (
+                <p className="text-muted-foreground">{profile.bio}</p>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-col gap-2 min-[360px]:flex-row sm:flex-row">
+            {canEdit ? (
+              <Button asChild variant="outline">
+                <Link href={`/members/${id}/edit`}>
+                  <Pencil aria-hidden="true" data-icon="inline-start" />
+                  Edytuj
+                </Link>
+              </Button>
+            ) : null}
+            {canManageMembers ? (
+              <DeleteButton
+                action={deleteMember.bind(null, id)}
+                preview={previewDeleteMember.bind(null, id)}
+                hasAccessProviders={hasAccessProviders}
+                confirmMessage={`Na pewno usunąć ${profile.fullName}? Tej operacji nie można cofnąć.`}
               >
-                Zobacz całą aktywność
-              </Link>
+                Usuń członka
+              </DeleteButton>
             ) : null}
           </div>
-        </CardHeader>
-        <CardContent>
-          <ActivityTimeline
-            items={recentActivity.map((event) => ({
-              id: event.id,
-              type: event.type,
-              url: event.url,
-              occurredAt: event.occurredAt,
-              title: event.title ?? fallbackActivityTitle(event),
-              subtitle: `${event.project.name} · ${event.projectRepository.githubRepoFullName}`,
-            }))}
-          />
-        </CardContent>
-      </Card>
+        </div>
 
-      {canManageRoles ? (
+        <MemberContactPills
+          githubUsername={profile.githubUsername}
+          discordHandleHint={
+            discordAccount?.handle ?? profile.discordHandleHint
+          }
+          facebookUrl={profile.facebookUrl}
+          linkedinUrl={profile.linkedinUrl}
+          instagramUrl={profile.instagramUrl}
+          websiteUrl={profile.websiteUrl}
+        />
+
         <Card size="sm">
           <CardHeader>
-            <CardTitle>Zarządzaj rolami</CardTitle>
+            <CardTitle>Profil</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <dl className="text-sm">
+              <Row label="Indeks" value={profile.studentIndex} />
+              <Row label="Wydział" value={profile.studyDepartment} />
+              <Row label="Kierunek" value={profile.studyField} />
+              <Row label="Rok" value={profile.studyYear} />
+              {profile.parent === null ? null : (
+                <Row
+                  label="Rodzic"
+                  value={
+                    <Link
+                      href={`/members/${profile.parent.id}`}
+                      className="hover:underline"
+                    >
+                      {profile.parent.fullName}
+                    </Link>
+                  }
+                />
+              )}
+            </dl>
+            {activeSections.length > 0 ? (
+              <div className="flex flex-wrap gap-1">
+                {activeSections.map((sectionRow) => (
+                  <Badge key={sectionRow.id} variant="outline">
+                    {sectionRow.name}
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle>Adresy e-mail</CardTitle>
           </CardHeader>
           <CardContent>
-            <RoleManager
-              memberId={id}
-              activeRoles={roles
-                .filter((assignment) => assignment.endedAt === null)
-                .map((assignment) => ({
-                  id: assignment.id,
-                  roleDefinitionName: assignment.roleDefinition.name,
-                  targetLabel:
-                    assignment.section?.name ??
-                    assignment.project?.name ??
-                    assignment.boardTerm?.name ??
-                    null,
-                }))}
-              roleDefinitions={roleDefinitions}
-              boardTerms={boardTerms}
-              sections={sections}
+            <ul className="space-y-1 text-sm">
+              {profile.emails.map((email) => (
+                <li key={email.id} className="flex items-center gap-2">
+                  {email.email}
+                  <Badge variant="outline">
+                    {email.kind === "login" ? "logowanie" : "powiadomienia"}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+
+        {canViewHrNotes ? (
+          <Card size="sm">
+            <CardHeader>
+              <CardTitle>Notatki HR</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-muted-foreground text-sm whitespace-pre-wrap">
+                {hrNote?.content ?? "—"}
+              </p>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {showGithubConnect ? (
+          <GithubConnectCard
+            linkedHandle={githubAccount?.handle ?? null}
+            pendingHandle={pendingGithubRequest?.handle ?? null}
+          />
+        ) : null}
+
+        <MemberAccessCard providers={memberAccess} canAct={canActOnAccess} />
+
+        <MemberActivityCard counts={dailyActivity} />
+
+        <Card size="sm">
+          <CardHeader>
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+              <CardTitle>Ostatnia aktywność</CardTitle>
+              {hasMoreActivity ? (
+                <Link
+                  href={`/members/${id}/activity`}
+                  className="text-sm hover:underline"
+                >
+                  Zobacz całą aktywność
+                </Link>
+              ) : null}
+            </div>
+          </CardHeader>
+          <CardContent>
+            <ActivityTimeline
+              items={recentActivity.map((event) => ({
+                id: event.id,
+                type: event.type,
+                url: event.url,
+                occurredAt: event.occurredAt,
+                title: event.title ?? fallbackActivityTitle(event),
+                subtitle: `${event.project.name} · ${event.projectRepository.githubRepoFullName}`,
+              }))}
             />
           </CardContent>
         </Card>
-      ) : null}
 
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>Projekty</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ul className="space-y-2">
-            {profile.teamMemberships
-              .toSorted((a, b) => b.joinedAt.getTime() - a.joinedAt.getTime())
-              .map((membership) => (
+        {canManageRoles ? (
+          <Card size="sm">
+            <CardHeader>
+              <CardTitle>Zarządzaj rolami</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <RoleManager
+                memberId={id}
+                activeRoles={roles
+                  .filter((assignment) => assignment.endedAt === null)
+                  .map((assignment) => ({
+                    id: assignment.id,
+                    roleDefinitionId: assignment.roleDefinitionId,
+                    boardTermId: assignment.boardTermId,
+                    roleDefinitionName: assignment.roleDefinition.name,
+                    targetLabel:
+                      assignment.section?.name ??
+                      assignment.project?.name ??
+                      assignment.boardTerm?.name ??
+                      null,
+                  }))}
+                roleDefinitions={roleDefinitions}
+                boardTerms={boardTerms}
+                sections={sections}
+              />
+            </CardContent>
+          </Card>
+        ) : null}
+
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle>Projekty</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="space-y-2">
+              {profile.teamMemberships
+                .toSorted((a, b) => b.joinedAt.getTime() - a.joinedAt.getTime())
+                .map((membership) => (
+                  <li
+                    key={membership.id}
+                    className="rounded-md border p-3 text-sm"
+                  >
+                    <div className="font-medium">
+                      <Link
+                        href={`/projects/${membership.team.project.slug}`}
+                        transitionTypes={["nav-forward"]}
+                        className="hover:underline"
+                      >
+                        {membership.team.project.name}
+                      </Link>
+                    </div>
+                    <div className="text-muted-foreground">
+                      {membership.team.name} · {membership.roleDefinition.name}
+                    </div>
+                    <div className="text-muted-foreground text-xs">
+                      {membership.joinedAt.toLocaleDateString("pl-PL")} –{" "}
+                      {membership.leftAt === null
+                        ? "obecnie"
+                        : membership.leftAt.toLocaleDateString("pl-PL")}
+                    </div>
+                  </li>
+                ))}
+              {profile.teamMemberships.length === 0 ? (
+                <li className="text-muted-foreground text-sm">
+                  Brak projektów
+                </li>
+              ) : null}
+            </ul>
+          </CardContent>
+        </Card>
+
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle>Historia ról organizacyjnych</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="space-y-2">
+              {roles.map((assignment) => (
                 <li
-                  key={membership.id}
+                  key={assignment.id}
                   className="rounded-md border p-3 text-sm"
                 >
                   <div className="font-medium">
-                    <Link
-                      href={`/projects/${membership.team.project.slug}`}
-                      transitionTypes={["nav-forward"]}
-                      className="hover:underline"
-                    >
-                      {membership.team.project.name}
-                    </Link>
+                    {assignment.roleDefinition.name}
                   </div>
                   <div className="text-muted-foreground">
-                    {membership.team.name} · {membership.roleDefinition.name}
+                    {assignment.section === null ? null : (
+                      <Link
+                        href={`/sections/${assignment.section.id}`}
+                        className="hover:underline"
+                      >
+                        {assignment.section.name}
+                      </Link>
+                    )}
+                    {assignment.project === null ? null : (
+                      <Link
+                        href={`/projects/${assignment.project.slug}`}
+                        transitionTypes={["nav-forward"]}
+                        className="hover:underline"
+                      >
+                        {assignment.project.name}
+                      </Link>
+                    )}
+                    {assignment.boardTerm === null
+                      ? null
+                      : assignment.boardTerm.name}
+                    {assignment.section === null &&
+                    assignment.project === null &&
+                    assignment.boardTerm === null
+                      ? "Zarząd bez kadencji"
+                      : null}
                   </div>
                   <div className="text-muted-foreground text-xs">
-                    {membership.joinedAt.toLocaleDateString("pl-PL")} –{" "}
-                    {membership.leftAt === null
+                    {assignment.startedAt.toLocaleDateString("pl-PL")} –{" "}
+                    {assignment.endedAt === null
                       ? "obecnie"
-                      : membership.leftAt.toLocaleDateString("pl-PL")}
+                      : assignment.endedAt.toLocaleDateString("pl-PL")}
                   </div>
                 </li>
               ))}
-            {profile.teamMemberships.length === 0 ? (
-              <li className="text-muted-foreground text-sm">Brak projektów</li>
-            ) : null}
-          </ul>
-        </CardContent>
-      </Card>
-
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>Historia ról organizacyjnych</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ul className="space-y-2">
-            {roles.map((assignment) => (
-              <li key={assignment.id} className="rounded-md border p-3 text-sm">
-                <div className="font-medium">
-                  {assignment.roleDefinition.name}
-                </div>
-                <div className="text-muted-foreground">
-                  {assignment.section === null ? null : (
-                    <Link
-                      href={`/sections/${assignment.section.id}`}
-                      className="hover:underline"
-                    >
-                      {assignment.section.name}
-                    </Link>
-                  )}
-                  {assignment.project === null ? null : (
-                    <Link
-                      href={`/projects/${assignment.project.slug}`}
-                      transitionTypes={["nav-forward"]}
-                      className="hover:underline"
-                    >
-                      {assignment.project.name}
-                    </Link>
-                  )}
-                  {assignment.boardTerm === null
-                    ? null
-                    : assignment.boardTerm.name}
-                  {assignment.section === null &&
-                  assignment.project === null &&
-                  assignment.boardTerm === null
-                    ? "Zarząd bez kadencji"
-                    : null}
-                </div>
-                <div className="text-muted-foreground text-xs">
-                  {assignment.startedAt.toLocaleDateString("pl-PL")} –{" "}
-                  {assignment.endedAt === null
-                    ? "obecnie"
-                    : assignment.endedAt.toLocaleDateString("pl-PL")}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
-    </div>
+            </ul>
+          </CardContent>
+        </Card>
+      </div>
+    </RoleAuthorityProvider>
   );
 }
 

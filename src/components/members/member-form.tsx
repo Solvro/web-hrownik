@@ -1,5 +1,4 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Check, Plus, Save, Trash2, X } from "lucide-react";
 import Link from "next/link";
@@ -17,6 +16,10 @@ import {
 import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import type { RoleDefinitionOption } from "@/components/members/role-picker-fields";
 import { RolePickerFields } from "@/components/members/role-picker-fields";
+import {
+  RoleReadOnly,
+  useRoleAuthority,
+} from "@/components/roles/role-authority-provider";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import {
@@ -108,6 +111,7 @@ export function MemberForm({
   };
   defaultValues: MemberFormInput;
 }) {
+  const { hints, canAssign, canRemove } = useRoleAuthority();
   const router = useRouter();
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const confirmAccess = useAccessConfirmedSubmit();
@@ -215,6 +219,7 @@ export function MemberForm({
     } catch (error) {
       console.error("MemberForm onSubmit error:", error);
       showActionError(error);
+      router.refresh();
     }
   }
 
@@ -702,36 +707,53 @@ export function MemberForm({
                 <FieldLabel>Role</FieldLabel>
                 <div className="flex flex-col gap-2">
                   {roleFields.fields.map((roleField, index) => (
-                    <div key={roleField.id} className="flex flex-col gap-1">
-                      <div className="flex gap-2">
-                        <Controller
-                          name={`roleAssignments.${index}`}
-                          control={form.control}
-                          render={({ field }) => (
-                            <RolePickerFields
-                              roleDefinitions={roleDefinitions}
-                              boardTerms={boardTerms}
-                              sections={sections}
-                              value={field.value}
-                              errors={
-                                form.formState.errors.roleAssignments?.[index]
-                              }
-                              onChange={field.onChange}
-                            />
-                          )}
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => {
-                            roleFields.remove(index);
-                          }}
-                        >
-                          <Trash2 />
-                        </Button>
+                    <RoleReadOnly
+                      key={roleField.id}
+                      locked={!canRemove({ ...roleField, memberId })}
+                    >
+                      <div className="flex flex-col gap-1">
+                        <div className="flex gap-2">
+                          <Controller
+                            name={`roleAssignments.${index}`}
+                            control={form.control}
+                            render={({ field }) => (
+                              <RolePickerFields
+                                roleDefinitions={roleDefinitions}
+                                allowedRoleIds={roleDefinitions
+                                  .filter((role) =>
+                                    canAssign(role.id, memberId),
+                                  )
+                                  .map((role) => role.id)}
+                                boardTerms={boardTerms.filter(
+                                  (term) =>
+                                    (hints?.availableTermIds.includes(
+                                      term.id,
+                                    ) ??
+                                      false) ||
+                                    term.id === roleField.boardTermId,
+                                )}
+                                sections={sections}
+                                value={field.value}
+                                errors={
+                                  form.formState.errors.roleAssignments?.[index]
+                                }
+                                onChange={field.onChange}
+                              />
+                            )}
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                              roleFields.remove(index);
+                            }}
+                          >
+                            <Trash2 />
+                          </Button>
+                        </div>
                       </div>
-                    </div>
+                    </RoleReadOnly>
                   ))}
                   <Button
                     type="button"

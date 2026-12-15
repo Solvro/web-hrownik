@@ -38,12 +38,14 @@ export function RolePickerFields({
   value,
   onChange,
   errors,
+  allowedRoleIds,
 }: {
   roleDefinitions: RoleDefinitionOption[];
   boardTerms: { id: string; name: string }[];
   sections: { id: string; name: string }[];
   value: RoleAssignmentDraft;
   onChange: (value: RoleAssignmentDraft) => void;
+  allowedRoleIds?: string[];
   errors?: FieldErrors<RoleAssignmentDraft>;
 }) {
   const id = useId();
@@ -77,13 +79,20 @@ export function RolePickerFields({
           <SelectContent>
             {scopeOrder.map((scope) => {
               const options = roleDefinitions.filter(
-                (role) => role.scope === scope,
+                (role) =>
+                  role.scope === scope &&
+                  (role.id === value.roleDefinitionId ||
+                    (allowedRoleIds?.includes(role.id) ?? false)),
               );
               return options.length === 0 ? null : (
                 <SelectGroup key={scope}>
                   <SelectLabel>{scopeLabels[scope]}</SelectLabel>
                   {options.map((role) => (
-                    <SelectItem key={role.id} value={role.id}>
+                    <SelectItem
+                      key={role.id}
+                      value={role.id}
+                      disabled={!(allowedRoleIds?.includes(role.id) ?? false)}
+                    >
                       {role.name}
                     </SelectItem>
                   ))}

@@ -1,5 +1,4 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, UserPlus, X } from "lucide-react";
 import { useState } from "react";
@@ -11,6 +10,7 @@ import {
   previewAssignProjectMemberToTeam,
 } from "@/actions/projects";
 import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
+import { useRoleAuthority } from "@/components/roles/role-authority-provider";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -38,6 +38,7 @@ export function AssignActivityMemberToTeam({
   teams: { id: string; name: string }[];
   roleDefinitions: { id: string; name: string }[];
 }) {
+  const { canAssign } = useRoleAuthority();
   const [open, setOpen] = useState(false);
   const confirmAccess = useAccessConfirmedSubmit();
   const form = useForm<FormValues>({
@@ -45,7 +46,8 @@ export function AssignActivityMemberToTeam({
     defaultValues: {
       teamId: teams[0]?.id ?? "new",
       newTeamName: "",
-      roleDefinitionId: roleDefinitions[0]?.id ?? "",
+      roleDefinitionId:
+        roleDefinitions.find((role) => canAssign(role.id, memberId))?.id ?? "",
     },
   });
   const teamId = form.watch("teamId");
@@ -152,11 +154,13 @@ export function AssignActivityMemberToTeam({
                 <SelectValue placeholder="Rola" />
               </SelectTrigger>
               <SelectContent>
-                {roleDefinitions.map((role) => (
-                  <SelectItem key={role.id} value={role.id}>
-                    {role.name}
-                  </SelectItem>
-                ))}
+                {roleDefinitions
+                  .filter((role) => canAssign(role.id, memberId))
+                  .map((role) => (
+                    <SelectItem key={role.id} value={role.id}>
+                      {role.name}
+                    </SelectItem>
+                  ))}
               </SelectContent>
             </Select>
             {fieldState.invalid ? (

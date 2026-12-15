@@ -1,6 +1,6 @@
 "use client";
-
 import { Pencil, Plus } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import {
@@ -8,6 +8,10 @@ import {
   setPermissionGrant,
 } from "@/actions/permission-groups";
 import { DeleteButton } from "@/components/delete-button";
+import {
+  RoleReadOnly,
+  useRoleAuthority,
+} from "@/components/roles/role-authority-provider";
 import { PermissionGroupForm } from "@/components/settings/permission-group-form";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,6 +31,8 @@ export function PermissionMatrix({
 }: {
   permissionGroups: PermissionGroupData[];
 }) {
+  const { hints } = useRoleAuthority();
+  const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
@@ -66,6 +72,7 @@ export function PermissionMatrix({
     } catch (error_) {
       setOverrides((previous) => new Map(previous).set(key, !nextValue));
       showActionError(error_);
+      router.refresh();
     } finally {
       setPendingKey(null);
     }
@@ -116,39 +123,45 @@ export function PermissionMatrix({
                         {group.description}
                       </div>
                     )}
-                    <div className="mt-2 flex items-center justify-center gap-2">
-                      <Dialog
-                        open={editingGroupId === group.id}
-                        onOpenChange={(open) => {
-                          setEditingGroupId(open ? group.id : null);
-                        }}
-                      >
-                        <DialogTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            aria-label={`Edytuj grupę ${group.name}`}
-                          >
-                            <Pencil />
-                          </Button>
-                        </DialogTrigger>
-                        <PermissionGroupForm
-                          group={group}
-                          onSaved={() => {
-                            setEditingGroupId(null);
+                    <RoleReadOnly
+                      locked={
+                        !(hints?.manageableGroupIds.includes(group.id) ?? false)
+                      }
+                    >
+                      <div className="mt-2 flex items-center justify-center gap-2">
+                        <Dialog
+                          open={editingGroupId === group.id}
+                          onOpenChange={(open) => {
+                            setEditingGroupId(open ? group.id : null);
                           }}
-                        />
-                      </Dialog>
-                      <DeleteButton
-                        action={deletePermissionGroup.bind(null, group.id)}
-                        confirmMessage={`Na pewno usunąć grupę "${group.name}"?`}
-                        size="sm"
-                        ariaLabel={`Usuń grupę ${group.name}`}
-                      >
-                        <span className="sr-only">Usuń grupę uprawnień</span>
-                      </DeleteButton>
-                    </div>
+                        >
+                          <DialogTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              aria-label={`Edytuj grupę ${group.name}`}
+                            >
+                              <Pencil />
+                            </Button>
+                          </DialogTrigger>
+                          <PermissionGroupForm
+                            group={group}
+                            onSaved={() => {
+                              setEditingGroupId(null);
+                            }}
+                          />
+                        </Dialog>
+                        <DeleteButton
+                          action={deletePermissionGroup.bind(null, group.id)}
+                          confirmMessage={`Na pewno usunąć grupę "${group.name}"?`}
+                          size="sm"
+                          ariaLabel={`Usuń grupę ${group.name}`}
+                        >
+                          <span className="sr-only">Usuń grupę uprawnień</span>
+                        </DeleteButton>
+                      </div>
+                    </RoleReadOnly>
                   </th>
                 ))}
               </tr>
@@ -177,7 +190,14 @@ export function PermissionMatrix({
                             column.resource,
                             column.action,
                           )}
-                          disabled={pendingKey === key}
+                          disabled={
+                            pendingKey !== null ||
+                            !(
+                              hints?.editableGrantKeys[group.id]?.includes(
+                                grantKey(column.resource, column.action),
+                              ) ?? false
+                            )
+                          }
                           onCheckedChange={() =>
                             void toggle(
                               group.id,

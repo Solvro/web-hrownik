@@ -25,6 +25,10 @@ import { AddTeamMemberForm } from "@/components/projects/add-team-member-form";
 import { TeamForm } from "@/components/projects/team-form";
 import { TeamGithubChipControl } from "@/components/projects/team-github-chip";
 import { TeamMemberDetailsForm } from "@/components/projects/team-member-details-form";
+import {
+  RoleReadOnly,
+  useRoleAuthority,
+} from "@/components/roles/role-authority-provider";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -107,6 +111,7 @@ export function TeamPanel({
   projectEndedAt?: string;
   firstCommitDate?: string;
 }) {
+  const { canAssign, canRemove } = useRoleAuthority();
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [pending, setPending] = useState(false);
 
@@ -158,6 +163,7 @@ export function TeamPanel({
       setAddDialogOpen(false);
     } catch (error_) {
       showActionError(error_);
+      router.refresh();
     } finally {
       setPending(false);
     }
@@ -177,6 +183,7 @@ export function TeamPanel({
       }
     } catch (error_) {
       showActionError(error_);
+      router.refresh();
     } finally {
       setPending(false);
     }
@@ -199,6 +206,7 @@ export function TeamPanel({
       }
     } catch (error_) {
       showActionError(error_);
+      router.refresh();
     } finally {
       setPending(false);
     }
@@ -215,6 +223,7 @@ export function TeamPanel({
       });
     } catch (error_) {
       showActionError(error_);
+      router.refresh();
     } finally {
       setPending(false);
     }
@@ -282,46 +291,64 @@ export function TeamPanel({
                 </span>
               </div>
               {canManage ? (
-                <div className="flex items-center gap-2">
-                  <TeamMemberDetailsForm
-                    memberId={memberRow.teamMemberId}
-                    roleDefinitionId={memberRow.roleDefinitionId}
-                    roleDefinitions={roleDefinitions}
-                    joinedAt={memberRow.joinedAt.toISOString().slice(0, 10)}
-                    leftAt={memberRow.leftAt?.toISOString().slice(0, 10) ?? ""}
-                    projectStartedAt={projectStartedAt}
-                    projectEndedAt={projectEndedAt}
-                    firstCommitDate={firstCommitDate}
-                    disabled={pending}
-                    onSubmit={async (values) => {
-                      setPending(true);
-                      try {
-                        const saved = await saveMemberDetails(
-                          memberRow.teamMemberId,
-                          values,
-                        );
-                        return saved !== null;
-                      } catch (error_) {
-                        showActionError(error_);
-                        return false;
-                      } finally {
-                        setPending(false);
+                <RoleReadOnly
+                  locked={
+                    !canRemove({ ...memberRow, endedAt: memberRow.leftAt })
+                  }
+                >
+                  <div className="flex items-center gap-2">
+                    <TeamMemberDetailsForm
+                      memberId={memberRow.teamMemberId}
+                      roleDefinitionId={memberRow.roleDefinitionId}
+                      roleDefinitions={roleDefinitions.filter(
+                        (role) =>
+                          role.id === memberRow.roleDefinitionId ||
+                          canAssign(role.id, memberRow.memberId),
+                      )}
+                      joinedAt={memberRow.joinedAt.toISOString().slice(0, 10)}
+                      leftAt={
+                        memberRow.leftAt?.toISOString().slice(0, 10) ?? ""
                       }
-                    }}
-                  />
-                  {memberRow.leftAt === null ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
+                      projectStartedAt={projectStartedAt}
+                      projectEndedAt={projectEndedAt}
+                      firstCommitDate={firstCommitDate}
                       disabled={pending}
-                      onClick={() => void handleRemove(memberRow.teamMemberId)}
-                    >
-                      <CircleStop aria-hidden="true" data-icon="inline-start" />
-                      Zakończ
-                    </Button>
-                  ) : null}
-                </div>
+                      onSubmit={async (values) => {
+                        setPending(true);
+                        try {
+                          const saved = await saveMemberDetails(
+                            memberRow.teamMemberId,
+                            values,
+                          );
+                          return saved !== null;
+                        } catch (error_) {
+                          showActionError(error_);
+                          router.refresh();
+                          return false;
+                        } finally {
+                          setPending(false);
+                        }
+                      }}
+                    />
+                    {memberRow.leftAt === null ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={pending}
+                        onClick={() =>
+                          void handleRemove(memberRow.teamMemberId)
+                        }
+                      >
+                        <CircleStop
+                          aria-hidden="true"
+                          data-icon="inline-start"
+                        />
+                        Zakończ
+                      </Button>
+                    ) : null}
+                  </div>
+                </RoleReadOnly>
               ) : (
                 <span className="text-muted-foreground">
                   {memberRow.roleDefinitionName}

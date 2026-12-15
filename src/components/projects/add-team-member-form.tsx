@@ -1,9 +1,9 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
 
+import { useRoleAuthority } from "@/components/roles/role-authority-provider";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import {
@@ -34,13 +34,16 @@ export function AddTeamMemberForm({
   disabled?: boolean;
   onSubmit: (values: AddTeamMemberFormValues) => Promise<void>;
 }) {
+  const { canAssign } = useRoleAuthority();
   const form = useForm<AddTeamMemberFormValues>({
     resolver: zodResolver(addTeamMemberSchema),
     defaultValues: {
       memberId: "",
-      roleDefinitionId: roleDefinitions[0]?.id ?? "",
+      roleDefinitionId: "",
     },
   });
+
+  const targetMemberId = form.watch("memberId");
 
   return (
     <form
@@ -64,7 +67,10 @@ export function AddTeamMemberForm({
                   label: member.fullName,
                 }))}
                 value={field.value}
-                onValueChange={field.onChange}
+                onValueChange={(value) => {
+                  field.onChange(value);
+                  form.setValue("roleDefinitionId", "");
+                }}
                 disabled={disabled || form.formState.isSubmitting}
                 placeholder="Wybierz członka"
                 aria-invalid={fieldState.invalid}
@@ -96,11 +102,13 @@ export function AddTeamMemberForm({
                   <SelectValue placeholder="Wybierz rolę" />
                 </SelectTrigger>
                 <SelectContent>
-                  {roleDefinitions.map((role) => (
-                    <SelectItem key={role.id} value={role.id}>
-                      {role.name}
-                    </SelectItem>
-                  ))}
+                  {roleDefinitions
+                    .filter((role) => canAssign(role.id, targetMemberId))
+                    .map((role) => (
+                      <SelectItem key={role.id} value={role.id}>
+                        {role.name}
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
               {fieldState.invalid ? (

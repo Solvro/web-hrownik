@@ -1,9 +1,11 @@
 import { ProjectForm } from "@/components/projects/project-form";
+import { RoleAuthorityProvider } from "@/components/roles/role-authority-provider";
 import { db } from "@/db";
 import { getCurrentMember } from "@/lib/current-member";
 import { isRepositoryRegistered } from "@/lib/github-repository-id";
 import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, getMemberPermissions } from "@/lib/permissions";
+import { getRoleAuthorityHints } from "@/lib/roles/authority";
 
 export default async function NewProjectPage({
   searchParams,
@@ -37,32 +39,36 @@ export default async function NewProjectPage({
     (repo) => repo.value === repository || repo.label === repository,
   )?.value;
 
+  const authorityHints = await getRoleAuthorityHints(currentMember?.id);
+
   return (
-    <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Dodaj projekt</h1>
-      <ProjectForm
-        repoOptions={repoOptions}
-        defaultValues={
-          preselectedRepo === undefined
-            ? undefined
-            : {
-                name: "",
-                slug: "",
-                status: "active",
-                startedAt: "",
-                visibility: "internal",
-                productionUrl: "",
-                driveFolderUrl: "",
-                projectCardDriveUrl: "",
-                reportDriveUrl: "",
-                leaderboardLimit: 5,
-                leaderboardIncludeExternal: true,
-                leaderboardIncludeBots: false,
-                repositoryIds: [preselectedRepo],
-                projectRoles: [],
-              }
-        }
-      />
-    </div>
+    <RoleAuthorityProvider value={authorityHints}>
+      <div className="space-y-6">
+        <h1 className="text-2xl font-semibold">Dodaj projekt</h1>
+        <ProjectForm
+          repoOptions={repoOptions}
+          defaultValues={
+            preselectedRepo === undefined
+              ? undefined
+              : {
+                  name: "",
+                  slug: "",
+                  status: "active",
+                  startedAt: "",
+                  visibility: "internal",
+                  productionUrl: "",
+                  driveFolderUrl: "",
+                  projectCardDriveUrl: "",
+                  reportDriveUrl: "",
+                  leaderboardLimit: 5,
+                  leaderboardIncludeExternal: true,
+                  leaderboardIncludeBots: false,
+                  repositoryIds: [preselectedRepo],
+                  projectRoles: [],
+                }
+          }
+        />
+      </div>
+    </RoleAuthorityProvider>
   );
 }

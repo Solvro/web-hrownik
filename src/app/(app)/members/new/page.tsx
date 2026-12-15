@@ -1,6 +1,7 @@
 import { asc } from "drizzle-orm";
 
 import { MemberForm } from "@/components/members/member-form";
+import { RoleAuthorityProvider } from "@/components/roles/role-authority-provider";
 import { db } from "@/db";
 import { boardTerm } from "@/db/schema/boards";
 import { member } from "@/db/schema/members";
@@ -10,6 +11,7 @@ import { getCurrentMember } from "@/lib/current-member";
 import { getGithubUserProfile } from "@/lib/integrations/github";
 import { getUniversityInfoOptions } from "@/lib/integrations/topwr";
 import { can, getMemberPermissions } from "@/lib/permissions";
+import { getRoleAuthorityHints } from "@/lib/roles/authority";
 import type { MemberFormInput } from "@/lib/schemas/members";
 
 const emptyValues: MemberFormInput = {
@@ -76,19 +78,23 @@ export default async function NewMemberPage({
     fullName: fullName ?? githubProfile?.name ?? "",
   };
 
+  const authorityHints = await getRoleAuthorityHints(currentMember?.id);
+
   return (
-    <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Dodaj członka</h1>
-      <MemberForm
-        mode="create"
-        fullAccess
-        sections={sections}
-        roleDefinitions={roleDefinitions}
-        boardTerms={boardTerms}
-        memberOptions={members}
-        universityInfoOptions={universityInfoOptions}
-        defaultValues={defaultValues}
-      />
-    </div>
+    <RoleAuthorityProvider value={authorityHints}>
+      <div className="space-y-6">
+        <h1 className="text-2xl font-semibold">Dodaj członka</h1>
+        <MemberForm
+          mode="create"
+          fullAccess
+          sections={sections}
+          roleDefinitions={roleDefinitions}
+          boardTerms={boardTerms}
+          memberOptions={members}
+          universityInfoOptions={universityInfoOptions}
+          defaultValues={defaultValues}
+        />
+      </div>
+    </RoleAuthorityProvider>
   );
 }

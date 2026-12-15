@@ -1,12 +1,17 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Save, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { Controller, useForm } from "react-hook-form";
 
 import {
   createPermissionGroup,
   updatePermissionGroup,
 } from "@/actions/permission-groups";
+import {
+  RoleReadOnly,
+  useRoleAuthority,
+} from "@/components/roles/role-authority-provider";
 import { Button } from "@/components/ui/button";
 import {
   DialogClose,
@@ -35,6 +40,8 @@ export function PermissionGroupForm({
   group?: { id: string; name: string; description: string | null };
   onSaved: () => void;
 }) {
+  const { hints } = useRoleAuthority();
+  const router = useRouter();
   const form = useForm<PermissionGroupFormValues>({
     resolver: zodResolver(permissionGroupFormSchema),
     defaultValues: {
@@ -52,6 +59,7 @@ export function PermissionGroupForm({
       onSaved();
     } catch (error) {
       showActionError(error);
+      router.refresh();
     }
   }
 
@@ -67,54 +75,63 @@ export function PermissionGroupForm({
         </DialogDescription>
       </DialogHeader>
       <form onSubmit={handleFormSubmit(form, onSubmit)} noValidate>
-        <FieldGroup>
-          <Controller
-            name="name"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor={field.name}>Nazwa</FieldLabel>
-                <Input
-                  {...field}
-                  id={field.name}
-                  aria-invalid={fieldState.invalid}
-                />
-                {fieldState.invalid ? (
-                  <FieldError errors={[fieldState.error]} />
-                ) : null}
-              </Field>
-            )}
-          />
-          <Controller
-            name="description"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor={field.name}>Opis (opcjonalnie)</FieldLabel>
-                <Input
-                  {...field}
-                  id={field.name}
-                  aria-invalid={fieldState.invalid}
-                />
-                {fieldState.invalid ? (
-                  <FieldError errors={[fieldState.error]} />
-                ) : null}
-              </Field>
-            )}
-          />
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button type="button" variant="outline">
-                <X aria-hidden="true" data-icon="inline-start" />
-                Anuluj
+        <RoleReadOnly
+          locked={
+            group !== undefined &&
+            !(hints?.manageableGroupIds.includes(group.id) ?? false)
+          }
+        >
+          <FieldGroup>
+            <Controller
+              name="name"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor={field.name}>Nazwa</FieldLabel>
+                  <Input
+                    {...field}
+                    id={field.name}
+                    aria-invalid={fieldState.invalid}
+                  />
+                  {fieldState.invalid ? (
+                    <FieldError errors={[fieldState.error]} />
+                  ) : null}
+                </Field>
+              )}
+            />
+            <Controller
+              name="description"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor={field.name}>
+                    Opis (opcjonalnie)
+                  </FieldLabel>
+                  <Input
+                    {...field}
+                    id={field.name}
+                    aria-invalid={fieldState.invalid}
+                  />
+                  {fieldState.invalid ? (
+                    <FieldError errors={[fieldState.error]} />
+                  ) : null}
+                </Field>
+              )}
+            />
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button" variant="outline">
+                  <X aria-hidden="true" data-icon="inline-start" />
+                  Anuluj
+                </Button>
+              </DialogClose>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                <Save aria-hidden="true" data-icon="inline-start" />
+                Zapisz
               </Button>
-            </DialogClose>
-            <Button type="submit" disabled={form.formState.isSubmitting}>
-              <Save aria-hidden="true" data-icon="inline-start" />
-              Zapisz
-            </Button>
-          </DialogFooter>
-        </FieldGroup>
+            </DialogFooter>
+          </FieldGroup>
+        </RoleReadOnly>
       </form>
     </DialogContent>
   );

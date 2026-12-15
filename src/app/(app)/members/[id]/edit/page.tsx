@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { MemberForm } from "@/components/members/member-form";
 import { PageNavigation } from "@/components/page-navigation";
+import { RoleAuthorityProvider } from "@/components/roles/role-authority-provider";
 import { db } from "@/db";
 import { boardTerm } from "@/db/schema/boards";
 import { member, memberHrNote } from "@/db/schema/members";
@@ -15,6 +16,7 @@ import {
   canEditOwnProfile,
   getMemberPermissions,
 } from "@/lib/permissions";
+import { getRoleAuthorityHints } from "@/lib/roles/authority";
 import { studyYearOptions } from "@/lib/schemas/members";
 
 export default async function EditMemberPage({
@@ -76,69 +78,73 @@ export default async function EditMemberPage({
       ])
     : [[], [], [], [], await getUniversityInfoOptions()];
 
+  const authorityHints = await getRoleAuthorityHints(currentMember?.id);
+
   return (
-    <div className="space-y-6">
-      <PageNavigation
-        items={[
-          { href: "/members", label: "Członkowie" },
-          { href: `/members/${id}`, label: profile.fullName },
-          { href: `/members/${id}/edit`, label: "Edycja" },
-        ]}
-      />
-      <h1 className="text-2xl font-semibold break-words">
-        Edytuj: {profile.fullName}
-      </h1>
-      <MemberForm
-        mode="edit"
-        memberId={id}
-        fullAccess={fullAccess}
-        isOwnProfile={currentMember?.id === id}
-        sections={sections}
-        roleDefinitions={roleDefinitions}
-        boardTerms={boardTerms}
-        memberOptions={members}
-        universityInfoOptions={universityInfoOptions}
-        defaultValues={{
-          fullName: profile.fullName,
-          parentId: profile.parentId ?? "",
-          githubUsername: profile.githubUsername ?? "",
-          discordHandleHint: profile.discordHandleHint ?? "",
-          facebookUrl: profile.facebookUrl ?? "",
-          linkedinUrl: profile.linkedinUrl ?? "",
-          instagramUrl: profile.instagramUrl ?? "",
-          websiteUrl: profile.websiteUrl ?? "",
-          photoUrl: profile.photoUrl ?? "",
-          studentIndex: profile.studentIndex ?? "",
-          studyDepartment: profile.studyDepartment ?? "",
-          studyField: profile.studyField ?? "",
-          studyYear: toStudyYearInput(profile.studyYear),
-          bio: profile.bio ?? "",
-          hrNotes: hrNote?.content ?? "",
-          status: profile.status,
-          emails: profile.emails.map((email) => ({
-            email: email.email,
-            kind: email.kind,
-          })),
-          roleAssignments: profile.roleAssignments
-            .filter(
-              (assignment) =>
-                assignment.roleDefinition.scope !== "project" &&
-                assignment.roleDefinition.scope !== "project_team",
-            )
-            .map((assignment) => ({
-              roleDefinitionId: assignment.roleDefinitionId,
-              boardTermId: assignment.boardTermId ?? undefined,
-              sectionId: assignment.sectionId ?? undefined,
-              projectId: assignment.projectId ?? undefined,
-              startedAt: toDateInput(assignment.startedAt),
-              endedAt:
-                assignment.endedAt === null
-                  ? ""
-                  : toDateInput(assignment.endedAt),
+    <RoleAuthorityProvider value={authorityHints}>
+      <div className="space-y-6">
+        <PageNavigation
+          items={[
+            { href: "/members", label: "Członkowie" },
+            { href: `/members/${id}`, label: profile.fullName },
+            { href: `/members/${id}/edit`, label: "Edycja" },
+          ]}
+        />
+        <h1 className="text-2xl font-semibold break-words">
+          Edytuj: {profile.fullName}
+        </h1>
+        <MemberForm
+          mode="edit"
+          memberId={id}
+          fullAccess={fullAccess}
+          isOwnProfile={currentMember?.id === id}
+          sections={sections}
+          roleDefinitions={roleDefinitions}
+          boardTerms={boardTerms}
+          memberOptions={members}
+          universityInfoOptions={universityInfoOptions}
+          defaultValues={{
+            fullName: profile.fullName,
+            parentId: profile.parentId ?? "",
+            githubUsername: profile.githubUsername ?? "",
+            discordHandleHint: profile.discordHandleHint ?? "",
+            facebookUrl: profile.facebookUrl ?? "",
+            linkedinUrl: profile.linkedinUrl ?? "",
+            instagramUrl: profile.instagramUrl ?? "",
+            websiteUrl: profile.websiteUrl ?? "",
+            photoUrl: profile.photoUrl ?? "",
+            studentIndex: profile.studentIndex ?? "",
+            studyDepartment: profile.studyDepartment ?? "",
+            studyField: profile.studyField ?? "",
+            studyYear: toStudyYearInput(profile.studyYear),
+            bio: profile.bio ?? "",
+            hrNotes: hrNote?.content ?? "",
+            status: profile.status,
+            emails: profile.emails.map((email) => ({
+              email: email.email,
+              kind: email.kind,
             })),
-        }}
-      />
-    </div>
+            roleAssignments: profile.roleAssignments
+              .filter(
+                (assignment) =>
+                  assignment.roleDefinition.scope !== "project" &&
+                  assignment.roleDefinition.scope !== "project_team",
+              )
+              .map((assignment) => ({
+                roleDefinitionId: assignment.roleDefinitionId,
+                boardTermId: assignment.boardTermId ?? undefined,
+                sectionId: assignment.sectionId ?? undefined,
+                projectId: assignment.projectId ?? undefined,
+                startedAt: toDateInput(assignment.startedAt),
+                endedAt:
+                  assignment.endedAt === null
+                    ? ""
+                    : toDateInput(assignment.endedAt),
+              })),
+          }}
+        />
+      </div>
+    </RoleAuthorityProvider>
   );
 }
 

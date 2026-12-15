@@ -12,6 +12,7 @@ import { ContributorLeaderboardCard } from "@/components/projects/contributor-le
 import { ProjectActivityPanel } from "@/components/projects/project-activity-panel";
 import { ProjectLinkPills } from "@/components/projects/project-link-pills";
 import { TeamPanel } from "@/components/projects/team-panel";
+import { RoleAuthorityProvider } from "@/components/roles/role-authority-provider";
 import { ProjectStatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,7 @@ import {
 } from "@/lib/integrations/github-activity";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import { toProjectStartDate } from "@/lib/project-dates";
+import { getRoleAuthorityHints } from "@/lib/roles/authority";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RECENT_ACTIVITY_PREVIEW_LIMIT = 5;
@@ -139,312 +141,322 @@ export default async function ProjectPage({
     missingDocumentation.push("sprawozdania");
   }
 
+  const authorityHints = await getRoleAuthorityHints(currentMember?.id);
+
   return (
-    <div className="max-w-5xl space-y-8">
-      <PageNavigation
-        items={[
-          { href: "/projects", label: "Projekty" },
-          { href: `/projects/${projectRow.slug}`, label: projectRow.name },
-        ]}
-      />
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold break-words">
-              {projectRow.name}
-            </h1>
-            <ProjectStatusBadge status={projectRow.status} />
-            {projectRow.startedAt === null ? (
-              <a
-                href={projectRow.projectCardDriveUrl ?? undefined}
-                target={
-                  projectRow.projectCardDriveUrl === null ? undefined : "_blank"
-                }
-                rel="noopener noreferrer"
-                className="text-destructive hover:text-destructive/80"
-                title={
-                  projectRow.projectCardDriveUrl === null
-                    ? "Brak daty rozpoczęcia"
-                    : "Brak daty rozpoczęcia — otwórz kartę projektu"
-                }
-              >
-                <FileWarning className="size-5" />
-              </a>
-            ) : null}
-            {missingDocumentation.length === 0 ? null : (
-              <Badge
-                variant="destructive"
-                className="gap-1"
-                asChild={canManage}
-              >
-                {canManage ? (
-                  <Link href={`/projects/${projectRow.slug}/edit`}>
-                    <FileWarning className="size-3" />
-                    {missingDocumentation.length === 2
-                      ? "Brak dokumentacji"
-                      : missingDocumentation[0] === "karty projektu"
-                        ? "Brak karty projektu"
-                        : "Brak sprawozdania"}
-                  </Link>
-                ) : (
-                  <>
-                    <FileWarning className="size-3" />
-                    {missingDocumentation.length === 2
-                      ? "Brak dokumentacji"
-                      : missingDocumentation[0] === "karty projektu"
-                        ? "Brak karty projektu"
-                        : "Brak sprawozdania"}
-                  </>
-                )}
-              </Badge>
-            )}
-          </div>
-          <p className="text-muted-foreground flex items-center gap-2 text-sm">
-            {projectRow.visibility === "public" ? "publiczny" : "wewnętrzny"}
-            {projectRow.startedAt === null ? null : (
-              <span>
-                · {new Date(projectRow.startedAt).toLocaleDateString("pl-PL")}
-              </span>
-            )}
-            {projectRow.endedAt === null ? null : (
-              <span>
-                · {new Date(projectRow.endedAt).toLocaleDateString("pl-PL")}
-              </span>
-            )}
-          </p>
-        </div>
-        <div className="flex flex-col gap-2 min-[360px]:flex-row sm:flex-row">
-          {canManage ? (
-            <Button asChild variant="outline">
-              <Link
-                href={`/projects/${projectRow.slug}/edit`}
-                transitionTypes={["nav-forward"]}
-              >
-                <Pencil />
-                Edytuj
-              </Link>
-            </Button>
-          ) : null}
-          {canDeleteProject ? (
-            <DeleteButton
-              action={deleteProject.bind(null, projectId)}
-              preview={previewDeleteProject.bind(null, projectId)}
-              hasAccessProviders={hasAccessProviders}
-              confirmMessage={`Na pewno usunąć projekt "${projectRow.name}"? Tej operacji nie można cofnąć.`}
-            >
-              Usuń projekt
-            </DeleteButton>
-          ) : null}
-        </div>
-      </div>
-
-      <ProjectLinkPills
-        productionUrl={projectRow.productionUrl}
-        driveFolderUrl={projectRow.driveFolderUrl}
-        reportUrl={
-          projectRow.status === "completed"
-            ? projectRow.reportDriveUrl
-            : projectRow.projectCardDriveUrl
-        }
-        reportLabel={
-          projectRow.status === "completed" ? "Sprawozdanie" : "Karta projektu"
-        }
-        repositories={projectRow.repositories.map((repo) => ({
-          id: repo.id,
-          label: repo.githubRepoFullName,
-          status: repo.githubStatus,
-        }))}
-        projectSlug={projectRow.slug}
-      />
-
-      <ContributorLeaderboardCard
-        weekly={weeklyRanking}
-        monthly={monthlyRanking}
-        allTime={allTimeRanking}
-        includeExternal={projectRow.leaderboardIncludeExternal}
-        includeBots={projectRow.leaderboardIncludeBots}
-        canAddMembers={canAddMembers}
-      />
-
-      {activeProjectRoles.length > 0 ? (
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>Role projektowe</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ul className="space-y-2">
-              {activeProjectRoles.map((assignment) => (
-                <li
-                  key={assignment.id}
-                  className="rounded-md border p-3 text-sm"
-                >
-                  <Link
-                    href={`/members/${assignment.member.id}`}
-                    className="font-medium hover:underline"
-                  >
-                    {assignment.member.fullName}
-                  </Link>
-                  <div className="text-muted-foreground">
-                    {assignment.roleDefinition.name}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      <div className="space-y-4">
-        <ProjectActivityPanel
-          projectId={projectId}
-          projectSlug={projectRow.slug}
-          canManage={canManage}
-          counts={dailyActivity}
-          autoSync={canManage ? ingestActivity === "1" : false}
+    <RoleAuthorityProvider value={authorityHints}>
+      <div className="max-w-5xl space-y-8">
+        <PageNavigation
+          items={[
+            { href: "/projects", label: "Projekty" },
+            { href: `/projects/${projectRow.slug}`, label: projectRow.name },
+          ]}
         />
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-semibold break-words">
+                {projectRow.name}
+              </h1>
+              <ProjectStatusBadge status={projectRow.status} />
+              {projectRow.startedAt === null ? (
+                <a
+                  href={projectRow.projectCardDriveUrl ?? undefined}
+                  target={
+                    projectRow.projectCardDriveUrl === null
+                      ? undefined
+                      : "_blank"
+                  }
+                  rel="noopener noreferrer"
+                  className="text-destructive hover:text-destructive/80"
+                  title={
+                    projectRow.projectCardDriveUrl === null
+                      ? "Brak daty rozpoczęcia"
+                      : "Brak daty rozpoczęcia — otwórz kartę projektu"
+                  }
+                >
+                  <FileWarning className="size-5" />
+                </a>
+              ) : null}
+              {missingDocumentation.length === 0 ? null : (
+                <Badge
+                  variant="destructive"
+                  className="gap-1"
+                  asChild={canManage}
+                >
+                  {canManage ? (
+                    <Link href={`/projects/${projectRow.slug}/edit`}>
+                      <FileWarning className="size-3" />
+                      {missingDocumentation.length === 2
+                        ? "Brak dokumentacji"
+                        : missingDocumentation[0] === "karty projektu"
+                          ? "Brak karty projektu"
+                          : "Brak sprawozdania"}
+                    </Link>
+                  ) : (
+                    <>
+                      <FileWarning className="size-3" />
+                      {missingDocumentation.length === 2
+                        ? "Brak dokumentacji"
+                        : missingDocumentation[0] === "karty projektu"
+                          ? "Brak karty projektu"
+                          : "Brak sprawozdania"}
+                    </>
+                  )}
+                </Badge>
+              )}
+            </div>
+            <p className="text-muted-foreground flex items-center gap-2 text-sm">
+              {projectRow.visibility === "public" ? "publiczny" : "wewnętrzny"}
+              {projectRow.startedAt === null ? null : (
+                <span>
+                  · {new Date(projectRow.startedAt).toLocaleDateString("pl-PL")}
+                </span>
+              )}
+              {projectRow.endedAt === null ? null : (
+                <span>
+                  · {new Date(projectRow.endedAt).toLocaleDateString("pl-PL")}
+                </span>
+              )}
+            </p>
+          </div>
+          <div className="flex flex-col gap-2 min-[360px]:flex-row sm:flex-row">
+            {canManage ? (
+              <Button asChild variant="outline">
+                <Link
+                  href={`/projects/${projectRow.slug}/edit`}
+                  transitionTypes={["nav-forward"]}
+                >
+                  <Pencil />
+                  Edytuj
+                </Link>
+              </Button>
+            ) : null}
+            {canDeleteProject ? (
+              <DeleteButton
+                action={deleteProject.bind(null, projectId)}
+                preview={previewDeleteProject.bind(null, projectId)}
+                hasAccessProviders={hasAccessProviders}
+                confirmMessage={`Na pewno usunąć projekt "${projectRow.name}"? Tej operacji nie można cofnąć.`}
+              >
+                Usuń projekt
+              </DeleteButton>
+            ) : null}
+          </div>
+        </div>
+
+        <ProjectLinkPills
+          productionUrl={projectRow.productionUrl}
+          driveFolderUrl={projectRow.driveFolderUrl}
+          reportUrl={
+            projectRow.status === "completed"
+              ? projectRow.reportDriveUrl
+              : projectRow.projectCardDriveUrl
+          }
+          reportLabel={
+            projectRow.status === "completed"
+              ? "Sprawozdanie"
+              : "Karta projektu"
+          }
+          repositories={projectRow.repositories.map((repo) => ({
+            id: repo.id,
+            label: repo.githubRepoFullName,
+            status: repo.githubStatus,
+          }))}
+          projectSlug={projectRow.slug}
+        />
+
+        <ContributorLeaderboardCard
+          weekly={weeklyRanking}
+          monthly={monthlyRanking}
+          allTime={allTimeRanking}
+          includeExternal={projectRow.leaderboardIncludeExternal}
+          includeBots={projectRow.leaderboardIncludeBots}
+          canAddMembers={canAddMembers}
+        />
+
+        {activeProjectRoles.length > 0 ? (
+          <Card size="sm">
+            <CardHeader>
+              <CardTitle>Role projektowe</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-2">
+                {activeProjectRoles.map((assignment) => (
+                  <li
+                    key={assignment.id}
+                    className="rounded-md border p-3 text-sm"
+                  >
+                    <Link
+                      href={`/members/${assignment.member.id}`}
+                      className="font-medium hover:underline"
+                    >
+                      {assignment.member.fullName}
+                    </Link>
+                    <div className="text-muted-foreground">
+                      {assignment.roleDefinition.name}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        <div className="space-y-4">
+          <ProjectActivityPanel
+            projectId={projectId}
+            projectSlug={projectRow.slug}
+            canManage={canManage}
+            counts={dailyActivity}
+            autoSync={canManage ? ingestActivity === "1" : false}
+          />
+          <Card size="sm">
+            <CardHeader>
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                <CardTitle>Ostatnia aktywność</CardTitle>
+                {hasMoreActivity ? (
+                  <Link
+                    href={`/projects/${projectRow.slug}/activity`}
+                    transitionTypes={["nav-forward"]}
+                    className="text-sm hover:underline"
+                  >
+                    Zobacz całą aktywność
+                  </Link>
+                ) : null}
+              </div>
+            </CardHeader>
+            <CardContent>
+              <ActivityTimeline
+                items={recentActivity.map((event) => ({
+                  id: event.id,
+                  type: event.type,
+                  url: event.url,
+                  occurredAt: event.occurredAt,
+                  title: event.title ?? fallbackActivityTitle(event),
+                  actorName:
+                    event.member?.fullName ??
+                    event.githubLogin ??
+                    event.authorName ??
+                    "Nieznany autor",
+                  actorHref:
+                    event.member === null
+                      ? undefined
+                      : `/members/${event.member.id}`,
+                  addMemberHref:
+                    canAddMembers &&
+                    event.member === null &&
+                    event.githubLogin !== null
+                      ? `/members/new?githubUsername=${encodeURIComponent(event.githubLogin)}`
+                      : undefined,
+                  assignToTeam:
+                    canManage &&
+                    event.member !== null &&
+                    !activeProjectMemberIds.has(event.member.id)
+                      ? {
+                          projectId,
+                          memberId: event.member.id,
+                          teams: teamOptions,
+                          roleDefinitions: projectRoleDefinitions.map(
+                            (role) => ({
+                              id: role.id,
+                              name: role.name,
+                            }),
+                          ),
+                        }
+                      : undefined,
+                  subtitle: event.projectRepository.githubRepoFullName,
+                }))}
+              />
+            </CardContent>
+          </Card>
+        </div>
+
+        {canManage && unassignedActivityMembers.length > 0 ? (
+          <Card size="sm">
+            <CardHeader>
+              <CardTitle>Kontrybutorzy bez zespołu</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-2 text-sm">
+                {unassignedActivityMembers.map((memberRow) => (
+                  <li
+                    key={memberRow.id}
+                    className="flex items-center justify-between gap-2 rounded-md border p-2"
+                  >
+                    <Link
+                      href={`/members/${memberRow.id}`}
+                      className="hover:underline"
+                    >
+                      {memberRow.fullName}
+                    </Link>
+                    <AssignActivityMemberToTeam
+                      projectId={projectId}
+                      memberId={memberRow.id}
+                      teams={teamOptions}
+                      roleDefinitions={projectRoleDefinitions.map((role) => ({
+                        id: role.id,
+                        name: role.name,
+                      }))}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        ) : null}
+
         <Card size="sm">
           <CardHeader>
-            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-              <CardTitle>Ostatnia aktywność</CardTitle>
-              {hasMoreActivity ? (
-                <Link
-                  href={`/projects/${projectRow.slug}/activity`}
-                  transitionTypes={["nav-forward"]}
-                  className="text-sm hover:underline"
-                >
-                  Zobacz całą aktywność
-                </Link>
-              ) : null}
-            </div>
+            <CardTitle>Zespoły</CardTitle>
           </CardHeader>
-          <CardContent>
-            <ActivityTimeline
-              items={recentActivity.map((event) => ({
-                id: event.id,
-                type: event.type,
-                url: event.url,
-                occurredAt: event.occurredAt,
-                title: event.title ?? fallbackActivityTitle(event),
-                actorName:
-                  event.member?.fullName ??
-                  event.githubLogin ??
-                  event.authorName ??
-                  "Nieznany autor",
-                actorHref:
-                  event.member === null
-                    ? undefined
-                    : `/members/${event.member.id}`,
-                addMemberHref:
-                  canAddMembers &&
-                  event.member === null &&
-                  event.githubLogin !== null
-                    ? `/members/new?githubUsername=${encodeURIComponent(event.githubLogin)}`
-                    : undefined,
-                assignToTeam:
-                  canManage &&
-                  event.member !== null &&
-                  !activeProjectMemberIds.has(event.member.id)
-                    ? {
-                        projectId,
-                        memberId: event.member.id,
-                        teams: teamOptions,
-                        roleDefinitions: projectRoleDefinitions.map((role) => ({
-                          id: role.id,
-                          name: role.name,
-                        })),
-                      }
-                    : undefined,
-                subtitle: event.projectRepository.githubRepoFullName,
-              }))}
-            />
+          <CardContent className="space-y-3">
+            {projectRow.teams.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                Ten projekt nie ma jeszcze zespołów.
+              </p>
+            ) : null}
+            {projectRow.teams.map((teamRow) => (
+              <div key={teamRow.id} className="space-y-2 rounded-md border p-3">
+                <h3 className="text-sm font-medium">{teamRow.name}</h3>
+                <TeamPanel
+                  teamId={teamRow.id}
+                  hasAccessProviders={hasAccessProviders}
+                  teamName={teamRow.name}
+                  canManage={false}
+                  roleDefinitions={projectRoleDefinitions.map((role) => ({
+                    id: role.id,
+                    name: role.name,
+                  }))}
+                  members={teamRow.members.map((teamMembership) => ({
+                    teamMemberId: teamMembership.id,
+                    memberId: teamMembership.memberId,
+                    fullName: teamMembership.member.fullName,
+                    roleDefinitionId: teamMembership.roleDefinitionId,
+                    roleDefinitionName: teamMembership.roleDefinition.name,
+                    joinedAt: teamMembership.joinedAt,
+                    leftAt: teamMembership.leftAt,
+                  }))}
+                  repositories={projectRow.repositories.map((repo) => ({
+                    id: repo.id,
+                    name: repo.githubRepoFullName,
+                  }))}
+                  selectedRepositoryIds={teamRow.repositories.map(
+                    (repo) => repo.projectRepositoryId,
+                  )}
+                  availableMembers={[]}
+                  projectStartedAt={projectStartDate ?? undefined}
+                  projectEndedAt={
+                    projectRow.endedAt === null
+                      ? undefined
+                      : projectRow.endedAt.toISOString().slice(0, 10)
+                  }
+                />
+              </div>
+            ))}
           </CardContent>
         </Card>
       </div>
-
-      {canManage && unassignedActivityMembers.length > 0 ? (
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>Kontrybutorzy bez zespołu</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ul className="space-y-2 text-sm">
-              {unassignedActivityMembers.map((memberRow) => (
-                <li
-                  key={memberRow.id}
-                  className="flex items-center justify-between gap-2 rounded-md border p-2"
-                >
-                  <Link
-                    href={`/members/${memberRow.id}`}
-                    className="hover:underline"
-                  >
-                    {memberRow.fullName}
-                  </Link>
-                  <AssignActivityMemberToTeam
-                    projectId={projectId}
-                    memberId={memberRow.id}
-                    teams={teamOptions}
-                    roleDefinitions={projectRoleDefinitions.map((role) => ({
-                      id: role.id,
-                      name: role.name,
-                    }))}
-                  />
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>Zespoły</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {projectRow.teams.length === 0 ? (
-            <p className="text-muted-foreground text-sm">
-              Ten projekt nie ma jeszcze zespołów.
-            </p>
-          ) : null}
-          {projectRow.teams.map((teamRow) => (
-            <div key={teamRow.id} className="space-y-2 rounded-md border p-3">
-              <h3 className="text-sm font-medium">{teamRow.name}</h3>
-              <TeamPanel
-                teamId={teamRow.id}
-                hasAccessProviders={hasAccessProviders}
-                teamName={teamRow.name}
-                canManage={false}
-                roleDefinitions={projectRoleDefinitions.map((role) => ({
-                  id: role.id,
-                  name: role.name,
-                }))}
-                members={teamRow.members.map((teamMembership) => ({
-                  teamMemberId: teamMembership.id,
-                  memberId: teamMembership.memberId,
-                  fullName: teamMembership.member.fullName,
-                  roleDefinitionId: teamMembership.roleDefinitionId,
-                  roleDefinitionName: teamMembership.roleDefinition.name,
-                  joinedAt: teamMembership.joinedAt,
-                  leftAt: teamMembership.leftAt,
-                }))}
-                repositories={projectRow.repositories.map((repo) => ({
-                  id: repo.id,
-                  name: repo.githubRepoFullName,
-                }))}
-                selectedRepositoryIds={teamRow.repositories.map(
-                  (repo) => repo.projectRepositoryId,
-                )}
-                availableMembers={[]}
-                projectStartedAt={projectStartDate ?? undefined}
-                projectEndedAt={
-                  projectRow.endedAt === null
-                    ? undefined
-                    : projectRow.endedAt.toISOString().slice(0, 10)
-                }
-              />
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-    </div>
+    </RoleAuthorityProvider>
   );
 }

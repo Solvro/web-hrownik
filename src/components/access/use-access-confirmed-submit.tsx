@@ -21,6 +21,7 @@ import type { BatchExecutionResult } from "@/lib/access/executor";
 import { STALE_PREVIEW_MESSAGE } from "@/lib/access/messages";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
 import { isRedirectError } from "@/lib/redirect-error";
+import { isRoleAuthorityError } from "@/lib/roles/messages";
 import { showActionError } from "@/lib/show-action-error";
 
 import type { AccessApplyState } from "./access-diff-panel";
@@ -166,6 +167,10 @@ export function useAccessConfirmedSubmit() {
     } catch (error) {
       if (isRedirectError(error)) {
         // Hand it to the caller of `run`; throwing here would be unhandled.
+        fail(error);
+        return;
+      }
+      if (isRoleAuthorityError(error)) {
         fail(error);
         return;
       }
