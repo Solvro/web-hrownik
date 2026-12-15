@@ -1,6 +1,7 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Save, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { Controller, useForm } from "react-hook-form";
 
 import {
@@ -24,17 +25,24 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { handleFormSubmit } from "@/lib/form-submit";
+import type { RoleSettingsAccess } from "@/lib/roles/access";
 import type { PermissionGroupFormValues } from "@/lib/schemas/permission-groups";
 import { permissionGroupFormSchema } from "@/lib/schemas/permission-groups";
 import { showActionError } from "@/lib/show-action-error";
 
 export function PermissionGroupForm({
+  settingsAccess,
   group,
   onSaved,
 }: {
+  settingsAccess: RoleSettingsAccess;
   group?: { id: string; name: string; description: string | null };
   onSaved: () => void;
 }) {
+  const editable =
+    group === undefined ||
+    (settingsAccess.groups[group.id]?.update.allowed ?? false);
+  const router = useRouter();
   const form = useForm<PermissionGroupFormValues>({
     resolver: zodResolver(permissionGroupFormSchema),
     defaultValues: {
@@ -52,6 +60,7 @@ export function PermissionGroupForm({
       onSaved();
     } catch (error) {
       showActionError(error);
+      router.refresh();
     }
   }
 
@@ -75,6 +84,7 @@ export function PermissionGroupForm({
               <Field data-invalid={fieldState.invalid}>
                 <FieldLabel htmlFor={field.name}>Nazwa</FieldLabel>
                 <Input
+                  readOnly={!editable}
                   {...field}
                   id={field.name}
                   aria-invalid={fieldState.invalid}
@@ -92,6 +102,7 @@ export function PermissionGroupForm({
               <Field data-invalid={fieldState.invalid}>
                 <FieldLabel htmlFor={field.name}>Opis (opcjonalnie)</FieldLabel>
                 <Input
+                  readOnly={!editable}
                   {...field}
                   id={field.name}
                   aria-invalid={fieldState.invalid}
@@ -109,7 +120,10 @@ export function PermissionGroupForm({
                 Anuluj
               </Button>
             </DialogClose>
-            <Button type="submit" disabled={form.formState.isSubmitting}>
+            <Button
+              type="submit"
+              disabled={!editable || form.formState.isSubmitting}
+            >
               <Save aria-hidden="true" data-icon="inline-start" />
               Zapisz
             </Button>

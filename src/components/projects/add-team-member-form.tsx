@@ -1,5 +1,4 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
@@ -20,15 +19,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { handleFormSubmit } from "@/lib/form-submit";
+import type { RoleAssignmentAccess } from "@/lib/roles/access";
+import { allowedRoleIds } from "@/lib/roles/access";
 import { addTeamMemberSchema } from "@/lib/schemas/projects";
 import type { AddTeamMemberFormValues } from "@/lib/schemas/projects";
 
 export function AddTeamMemberForm({
+  assignmentAccess,
   members,
   roleDefinitions,
   disabled = false,
   onSubmit,
 }: {
+  assignmentAccess: RoleAssignmentAccess;
   members: { id: string; fullName: string }[];
   roleDefinitions: { id: string; name: string }[];
   disabled?: boolean;
@@ -38,9 +41,11 @@ export function AddTeamMemberForm({
     resolver: zodResolver(addTeamMemberSchema),
     defaultValues: {
       memberId: "",
-      roleDefinitionId: roleDefinitions[0]?.id ?? "",
+      roleDefinitionId: "",
     },
   });
+
+  const targetMemberId = form.watch("memberId");
 
   return (
     <form
@@ -64,7 +69,10 @@ export function AddTeamMemberForm({
                   label: member.fullName,
                 }))}
                 value={field.value}
-                onValueChange={field.onChange}
+                onValueChange={(value) => {
+                  field.onChange(value);
+                  form.setValue("roleDefinitionId", "");
+                }}
                 disabled={disabled || form.formState.isSubmitting}
                 placeholder="Wybierz członka"
                 aria-invalid={fieldState.invalid}
@@ -96,11 +104,17 @@ export function AddTeamMemberForm({
                   <SelectValue placeholder="Wybierz rolę" />
                 </SelectTrigger>
                 <SelectContent>
-                  {roleDefinitions.map((role) => (
-                    <SelectItem key={role.id} value={role.id}>
-                      {role.name}
-                    </SelectItem>
-                  ))}
+                  {roleDefinitions
+                    .filter((role) =>
+                      allowedRoleIds(assignmentAccess, targetMemberId).includes(
+                        role.id,
+                      ),
+                    )
+                    .map((role) => (
+                      <SelectItem key={role.id} value={role.id}>
+                        {role.name}
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
               {fieldState.invalid ? (

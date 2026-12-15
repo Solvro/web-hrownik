@@ -1,5 +1,4 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, UserPlus, X } from "lucide-react";
 import { useState } from "react";
@@ -22,17 +21,21 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { handleFormSubmit } from "@/lib/form-submit";
+import type { RoleAssignmentAccess } from "@/lib/roles/access";
+import { allowedRoleIds } from "@/lib/roles/access";
 import { assignProjectMemberToTeamFormSchema } from "@/lib/schemas/projects";
 import { showActionError } from "@/lib/show-action-error";
 
 type FormValues = z.infer<typeof assignProjectMemberToTeamFormSchema>;
 
 export function AssignActivityMemberToTeam({
+  assignmentAccess,
   projectId,
   memberId,
   teams,
   roleDefinitions,
 }: {
+  assignmentAccess: RoleAssignmentAccess;
   projectId: string;
   memberId: string;
   teams: { id: string; name: string }[];
@@ -45,7 +48,10 @@ export function AssignActivityMemberToTeam({
     defaultValues: {
       teamId: teams[0]?.id ?? "new",
       newTeamName: "",
-      roleDefinitionId: roleDefinitions[0]?.id ?? "",
+      roleDefinitionId:
+        roleDefinitions.find((role) =>
+          allowedRoleIds(assignmentAccess, memberId).includes(role.id),
+        )?.id ?? "",
     },
   });
   const teamId = form.watch("teamId");
@@ -152,11 +158,17 @@ export function AssignActivityMemberToTeam({
                 <SelectValue placeholder="Rola" />
               </SelectTrigger>
               <SelectContent>
-                {roleDefinitions.map((role) => (
-                  <SelectItem key={role.id} value={role.id}>
-                    {role.name}
-                  </SelectItem>
-                ))}
+                {roleDefinitions
+                  .filter((role) =>
+                    allowedRoleIds(assignmentAccess, memberId).includes(
+                      role.id,
+                    ),
+                  )
+                  .map((role) => (
+                    <SelectItem key={role.id} value={role.id}>
+                      {role.name}
+                    </SelectItem>
+                  ))}
               </SelectContent>
             </Select>
             {fieldState.invalid ? (

@@ -1,5 +1,4 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Check,
@@ -27,6 +26,7 @@ import { MultiSelect } from "@/components/multi-select";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DisabledReason } from "@/components/ui/disabled-reason";
 import {
   Field,
   FieldDescription,
@@ -47,6 +47,8 @@ import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
 import { handleFormSubmit } from "@/lib/form-submit";
 import { declineNumeric } from "@/lib/polish";
 import { isRedirectError } from "@/lib/redirect-error";
+import type { RoleAssignmentAccess } from "@/lib/roles/access";
+import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import type { ProjectFormValues } from "@/lib/schemas/projects";
 import { projectFormSchema } from "@/lib/schemas/projects";
 import { showActionError } from "@/lib/show-action-error";
@@ -60,6 +62,7 @@ function slugify(value: string) {
 }
 
 export function ProjectForm({
+  assignmentAccess,
   mode = "create",
   projectId,
   repoOptions,
@@ -67,8 +70,10 @@ export function ProjectForm({
   memberOptions = [],
   projectRoleDefinitions = [],
   defaultValues,
-}: {
-  mode?: "create" | "edit";
+}: (
+  | { mode?: "create"; assignmentAccess?: never }
+  | { mode: "edit"; assignmentAccess: RoleAssignmentAccess }
+) & {
   projectId?: string;
   repoOptions: { value: string; label: string }[];
   statusHistory?: { id: string; status: string; createdAt: Date }[];
@@ -154,6 +159,7 @@ export function ProjectForm({
         throw error;
       }
       showActionError(error);
+      router.refresh();
     }
   }
 
@@ -573,7 +579,7 @@ export function ProjectForm({
               )}
             />
           </div>
-          {mode === "edit" ? (
+          {mode === "edit" && assignmentAccess !== undefined ? (
             <Field>
               <FieldLabel>Role w całym projekcie</FieldLabel>
               <FieldDescription>
@@ -581,147 +587,197 @@ export function ProjectForm({
                 całego projektu poza zespołami.
               </FieldDescription>
               <div className="space-y-2">
-                {projectRoles.fields.map((role, index) => (
-                  <div
-                    key={role.id}
-                    className="flex flex-wrap gap-2 rounded-md border p-2"
-                  >
-                    <Controller
-                      name={`projectRoles.${index}.memberId`}
-                      control={form.control}
-                      render={({ field, fieldState }) => (
-                        <Field
-                          data-invalid={fieldState.invalid}
-                          className="min-w-48 flex-1 gap-1"
-                        >
-                          <FieldLabel className="sr-only" htmlFor={field.name}>
-                            Osoba
-                          </FieldLabel>
-                          <Select
-                            value={field.value}
-                            onValueChange={field.onChange}
-                          >
-                            <SelectTrigger
-                              id={field.name}
-                              ref={field.ref}
-                              onBlur={field.onBlur}
-                              aria-invalid={fieldState.invalid}
-                              aria-label="Osoba"
-                              className="w-full"
-                            >
-                              <SelectValue placeholder="Osoba" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {memberOptions.map((member) => (
-                                <SelectItem key={member.id} value={member.id}>
-                                  {member.fullName}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <FieldError errors={[fieldState.error]} />
-                        </Field>
-                      )}
-                    />
-                    <Controller
-                      name={`projectRoles.${index}.roleDefinitionId`}
-                      control={form.control}
-                      render={({ field, fieldState }) => (
-                        <Field
-                          data-invalid={fieldState.invalid}
-                          className="min-w-44 flex-1 gap-1"
-                        >
-                          <FieldLabel className="sr-only" htmlFor={field.name}>
-                            Rola
-                          </FieldLabel>
-                          <Select
-                            value={field.value}
-                            onValueChange={field.onChange}
-                          >
-                            <SelectTrigger
-                              id={field.name}
-                              ref={field.ref}
-                              onBlur={field.onBlur}
-                              aria-invalid={fieldState.invalid}
-                              aria-label="Rola"
-                              className="w-full"
-                            >
-                              <SelectValue placeholder="Rola" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {projectRoleDefinitions.map((roleDefinition) => (
-                                <SelectItem
-                                  key={roleDefinition.id}
-                                  value={roleDefinition.id}
-                                >
-                                  {roleDefinition.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <FieldError errors={[fieldState.error]} />
-                        </Field>
-                      )}
-                    />
-                    <Controller
-                      name={`projectRoles.${index}.startedAt`}
-                      control={form.control}
-                      render={({ field, fieldState }) => (
-                        <Field
-                          data-invalid={fieldState.invalid}
-                          className="w-40 gap-1"
-                        >
-                          <FieldLabel className="sr-only" htmlFor={field.name}>
-                            Data objęcia roli
-                          </FieldLabel>
-                          <Input
-                            id={field.name}
-                            {...field}
-                            type="date"
-                            aria-invalid={fieldState.invalid}
-                            aria-label="Data objęcia roli"
-                            className="w-40"
-                          />
-                          <FieldError errors={[fieldState.error]} />
-                        </Field>
-                      )}
-                    />
-                    <Controller
-                      name={`projectRoles.${index}.endedAt`}
-                      control={form.control}
-                      render={({ field, fieldState }) => (
-                        <Field
-                          data-invalid={fieldState.invalid}
-                          className="w-40 gap-1"
-                        >
-                          <FieldLabel className="sr-only" htmlFor={field.name}>
-                            Data zakończenia roli
-                          </FieldLabel>
-                          <Input
-                            id={field.name}
-                            {...field}
-                            type="date"
-                            aria-invalid={fieldState.invalid}
-                            aria-label="Data zakończenia roli"
-                            className="w-40"
-                          />
-                          <FieldError errors={[fieldState.error]} />
-                        </Field>
-                      )}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      aria-label="Usuń rolę"
-                      onClick={() => {
-                        projectRoles.remove(index);
-                      }}
+                {projectRoles.fields.map((role, index) => {
+                  const access = assignmentDecisions(assignmentAccess, role);
+                  return (
+                    <div
+                      key={role.id}
+                      className="flex flex-wrap gap-2 rounded-md border p-2"
                     >
-                      <Trash2 />
-                    </Button>
-                  </div>
-                ))}
+                      <Controller
+                        name={`projectRoles.${index}.memberId`}
+                        control={form.control}
+                        render={({ field, fieldState }) => (
+                          <Field
+                            data-invalid={fieldState.invalid}
+                            className="min-w-48 flex-1 gap-1"
+                          >
+                            <FieldLabel
+                              className="sr-only"
+                              htmlFor={field.name}
+                            >
+                              Osoba
+                            </FieldLabel>
+                            <Select
+                              disabled={!access.target.allowed}
+                              value={field.value}
+                              onValueChange={(value) => {
+                                field.onChange(value);
+                                form.setValue(
+                                  `projectRoles.${index}.roleDefinitionId`,
+                                  "",
+                                );
+                              }}
+                            >
+                              <SelectTrigger
+                                id={field.name}
+                                ref={field.ref}
+                                onBlur={field.onBlur}
+                                aria-invalid={fieldState.invalid}
+                                aria-label="Osoba"
+                                className="w-full"
+                              >
+                                <SelectValue placeholder="Osoba" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {memberOptions.map((member) => (
+                                  <SelectItem key={member.id} value={member.id}>
+                                    {member.fullName}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <FieldError errors={[fieldState.error]} />
+                          </Field>
+                        )}
+                      />
+                      <Controller
+                        name={`projectRoles.${index}.roleDefinitionId`}
+                        control={form.control}
+                        render={({ field, fieldState }) => (
+                          <Field
+                            data-invalid={fieldState.invalid}
+                            className="min-w-44 flex-1 gap-1"
+                          >
+                            <FieldLabel
+                              className="sr-only"
+                              htmlFor={field.name}
+                            >
+                              Rola
+                            </FieldLabel>
+                            <Select
+                              disabled={!access.change.allowed}
+                              value={field.value}
+                              onValueChange={field.onChange}
+                            >
+                              <SelectTrigger
+                                id={field.name}
+                                ref={field.ref}
+                                onBlur={field.onBlur}
+                                aria-invalid={fieldState.invalid}
+                                aria-label="Rola"
+                                className="w-full"
+                              >
+                                <SelectValue placeholder="Rola" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {projectRoleDefinitions
+                                  .filter(
+                                    (option) =>
+                                      option.id === role.roleDefinitionId ||
+                                      allowedRoleIds(
+                                        assignmentAccess,
+                                        form.watch(
+                                          `projectRoles.${index}.memberId`,
+                                        ),
+                                      ).includes(option.id),
+                                  )
+                                  .map((roleDefinition) => (
+                                    <SelectItem
+                                      key={roleDefinition.id}
+                                      value={roleDefinition.id}
+                                    >
+                                      {roleDefinition.name}
+                                    </SelectItem>
+                                  ))}
+                              </SelectContent>
+                            </Select>
+                            <FieldError errors={[fieldState.error]} />
+                          </Field>
+                        )}
+                      />
+                      <Controller
+                        name={`projectRoles.${index}.startedAt`}
+                        control={form.control}
+                        render={({ field, fieldState }) => (
+                          <Field
+                            data-invalid={fieldState.invalid}
+                            className="w-40 gap-1"
+                          >
+                            <FieldLabel
+                              className="sr-only"
+                              htmlFor={field.name}
+                            >
+                              Data objęcia roli
+                            </FieldLabel>
+                            <Input
+                              disabled={!access.startDate.allowed}
+                              id={field.name}
+                              {...field}
+                              type="date"
+                              aria-invalid={fieldState.invalid}
+                              aria-label="Data objęcia roli"
+                              className="w-40"
+                            />
+                            <FieldError errors={[fieldState.error]} />
+                          </Field>
+                        )}
+                      />
+                      <Controller
+                        name={`projectRoles.${index}.endedAt`}
+                        control={form.control}
+                        render={({ field, fieldState }) => (
+                          <Field
+                            data-invalid={fieldState.invalid}
+                            className="w-40 gap-1"
+                          >
+                            <FieldLabel
+                              className="sr-only"
+                              htmlFor={field.name}
+                            >
+                              Data zakończenia roli
+                            </FieldLabel>
+                            <Input
+                              disabled={!access.end.allowed}
+                              id={field.name}
+                              {...field}
+                              onChange={(event) => {
+                                const decision = access.reactivate;
+                                if (
+                                  event.target.value === "" &&
+                                  !decision.allowed
+                                ) {
+                                  showActionError(new Error(decision.reason));
+                                  return;
+                                }
+                                field.onChange(event);
+                              }}
+                              type="date"
+                              aria-invalid={fieldState.invalid}
+                              aria-label="Data zakończenia roli"
+                              className="w-40"
+                            />
+                            <FieldError errors={[fieldState.error]} />
+                          </Field>
+                        )}
+                      />
+                      <DisabledReason decision={access.remove}>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          disabled={!access.remove.allowed}
+                          aria-label="Usuń rolę"
+                          onClick={() => {
+                            projectRoles.remove(index);
+                          }}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </DisabledReason>
+                    </div>
+                  );
+                })}
                 <Button
                   type="button"
                   variant="outline"
@@ -732,7 +788,7 @@ export function ProjectForm({
                   onClick={() => {
                     projectRoles.append({
                       memberId: "",
-                      roleDefinitionId: projectRoleDefinitions[0]?.id ?? "",
+                      roleDefinitionId: "",
                       startedAt: new Date().toISOString().slice(0, 10),
                       endedAt: "",
                     });

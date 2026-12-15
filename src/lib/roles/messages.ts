@@ -1,0 +1,15 @@
+export const ROLE_HIERARCHY_DENIED =
+  "Możesz nadawać, odbierać i zmieniać tylko role oraz grupy z mniejszą liczbą uprawnień niż Twoja najwyższa aktywna rola.";
+
+export const BOARD_TERM_SWITCH_DENIED =
+  "Aktywną kadencję zarządu może zmienić tylko osoba z najwyższym poziomem uprawnień.";
+
+export function isRoleAuthorityError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : error;
+  return (
+    message === ROLE_HIERARCHY_DENIED ||
+    message === BOARD_TERM_SWITCH_DENIED ||
+    message === "ROLE_HIERARCHY_DENIED" ||
+    message === "BOARD_TERM_SWITCH_DENIED"
+  );
+}

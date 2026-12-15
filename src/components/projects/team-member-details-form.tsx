@@ -22,10 +22,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { handleFormSubmit } from "@/lib/form-submit";
+import type { AssignmentDecisions } from "@/lib/roles/access";
 import { teamMemberDetailsSchema } from "@/lib/schemas/projects";
 import type { TeamMemberDetailsFormValues } from "@/lib/schemas/projects";
+import { showActionError } from "@/lib/show-action-error";
 
 export function TeamMemberDetailsForm({
+  access,
   memberId,
   roleDefinitions,
   roleDefinitionId,
@@ -37,6 +40,7 @@ export function TeamMemberDetailsForm({
   disabled = false,
   onSubmit,
 }: {
+  access: AssignmentDecisions;
   memberId: string;
   roleDefinitions: { id: string; name: string }[];
   roleDefinitionId: string;
@@ -92,7 +96,7 @@ export function TeamMemberDetailsForm({
               <Select
                 value={field.value}
                 onValueChange={field.onChange}
-                disabled={submitting}
+                disabled={submitting || !access.change.allowed}
               >
                 <SelectTrigger
                   id={`${joinedFieldId}-role`}
@@ -123,16 +127,16 @@ export function TeamMemberDetailsForm({
               <FieldLabel htmlFor={joinedFieldId}>Data dołączenia</FieldLabel>
               <Input
                 {...field}
+                disabled={submitting || !access.startDate.allowed}
                 id={joinedFieldId}
                 type="date"
-                disabled={submitting}
                 aria-invalid={fieldState.invalid}
               />
               {firstCommitDate === undefined ? null : (
                 <button
                   type="button"
                   className="text-muted-foreground hover:text-foreground cursor-pointer text-left text-[10px] underline underline-offset-2"
-                  disabled={submitting}
+                  disabled={submitting || !access.startDate.allowed}
                   onClick={() => {
                     form.setValue("joinedAt", firstCommitDate, {
                       shouldDirty: true,
@@ -165,9 +169,16 @@ export function TeamMemberDetailsForm({
               <Input
                 {...field}
                 value={field.value ?? ""}
+                onChange={(event) => {
+                  if (event.target.value === "" && !access.reactivate.allowed) {
+                    showActionError(new Error(access.reactivate.reason));
+                    return;
+                  }
+                  field.onChange(event);
+                }}
+                disabled={submitting || !access.end.allowed}
                 id={leftFieldId}
                 type="date"
-                disabled={submitting}
                 aria-invalid={fieldState.invalid}
               />
               {fieldState.invalid ? (

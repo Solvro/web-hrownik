@@ -1,5 +1,4 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Check, Plus, Save, Trash2, X } from "lucide-react";
 import Link from "next/link";
@@ -19,6 +18,7 @@ import type { RoleDefinitionOption } from "@/components/members/role-picker-fiel
 import { RolePickerFields } from "@/components/members/role-picker-fields";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
+import { DisabledReason } from "@/components/ui/disabled-reason";
 import {
   Field,
   FieldDescription,
@@ -39,6 +39,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
 import { handleFormSubmit } from "@/lib/form-submit";
+import type { RoleAssignmentAccess } from "@/lib/roles/access";
+import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import type {
   MemberFormInput,
   MemberFormValues,
@@ -76,6 +78,7 @@ const memberStatusLabels: Record<(typeof memberStatusOptions)[number], string> =
   };
 
 export function MemberForm({
+  assignmentAccess,
   mode,
   memberId,
   fullAccess,
@@ -87,6 +90,7 @@ export function MemberForm({
   universityInfoOptions,
   defaultValues,
 }: {
+  assignmentAccess: RoleAssignmentAccess;
   mode: "create" | "edit";
   memberId?: string;
   fullAccess: boolean;
@@ -215,6 +219,7 @@ export function MemberForm({
     } catch (error) {
       console.error("MemberForm onSubmit error:", error);
       showActionError(error);
+      router.refresh();
     }
   }
 
@@ -701,38 +706,57 @@ export function MemberForm({
               <Field>
                 <FieldLabel>Role</FieldLabel>
                 <div className="flex flex-col gap-2">
-                  {roleFields.fields.map((roleField, index) => (
-                    <div key={roleField.id} className="flex flex-col gap-1">
-                      <div className="flex gap-2">
-                        <Controller
-                          name={`roleAssignments.${index}`}
-                          control={form.control}
-                          render={({ field }) => (
-                            <RolePickerFields
-                              roleDefinitions={roleDefinitions}
-                              boardTerms={boardTerms}
-                              sections={sections}
-                              value={field.value}
-                              errors={
-                                form.formState.errors.roleAssignments?.[index]
-                              }
-                              onChange={field.onChange}
-                            />
-                          )}
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => {
-                            roleFields.remove(index);
-                          }}
-                        >
-                          <Trash2 />
-                        </Button>
+                  {roleFields.fields.map((roleField, index) => {
+                    const access = assignmentDecisions(assignmentAccess, {
+                      ...roleField,
+                      memberId,
+                    });
+                    return (
+                      <div key={roleField.id} className="flex flex-col gap-1">
+                        <div className="flex gap-2">
+                          <Controller
+                            name={`roleAssignments.${index}`}
+                            control={form.control}
+                            render={({ field }) => (
+                              <RolePickerFields
+                                access={access}
+                                roleDefinitions={roleDefinitions}
+                                allowedRoleIds={allowedRoleIds(
+                                  assignmentAccess,
+                                  memberId,
+                                )}
+                                boardTerms={boardTerms.filter(
+                                  (term) =>
+                                    assignmentAccess.availableTermIds.includes(
+                                      term.id,
+                                    ) || term.id === roleField.boardTermId,
+                                )}
+                                sections={sections}
+                                value={field.value}
+                                errors={
+                                  form.formState.errors.roleAssignments?.[index]
+                                }
+                                onChange={field.onChange}
+                              />
+                            )}
+                          />
+                          <DisabledReason decision={access.remove}>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              disabled={!access.remove.allowed}
+                              onClick={() => {
+                                roleFields.remove(index);
+                              }}
+                            >
+                              <Trash2 />
+                            </Button>
+                          </DisabledReason>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                   <Button
                     type="button"
                     variant="outline"
