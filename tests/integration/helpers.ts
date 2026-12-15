@@ -1,7 +1,8 @@
-import { eq, ne } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 
 import { db } from "@/db";
 import { member, memberEmail } from "@/db/schema/members";
+import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
 
 /** The seeded administrator — a board member with `members:write`. */
@@ -49,4 +50,31 @@ export async function resetMembersAndSections(
     .values(names.map((name) => ({ name })))
     .returning();
   return Object.fromEntries(created.map((row) => [row.name, row.id]));
+}
+
+/**
+ * A member who leads `projectId` through the seeded "Product Owner" role, so
+ * the role hierarchy lets them hand out lower team roles there.
+ */
+export async function createProjectLeader(
+  projectId: string,
+  fullName = "Lider Projektu",
+): Promise<string> {
+  const owner = await db.query.roleDefinition.findFirst({
+    where: and(
+      eq(roleDefinition.scope, "project"),
+      eq(roleDefinition.name, "Product Owner"),
+    ),
+  });
+  if (owner === undefined) {
+    throw new Error("The test database was not seeded.");
+  }
+  const [created] = await db
+    .insert(member)
+    .values({ fullName, status: "active" })
+    .returning();
+  await db
+    .insert(roleAssignment)
+    .values({ memberId: created.id, roleDefinitionId: owner.id, projectId });
+  return created.id;
 }

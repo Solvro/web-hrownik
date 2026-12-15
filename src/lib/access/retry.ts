@@ -17,7 +17,7 @@ export function isSerializationFailure(error: unknown): boolean {
 }
 
 /**
- * Re-runs a REPEATABLE READ transaction that Postgres aborted because of a
+ * Re-runs a REPEATABLE READ or SERIALIZABLE transaction that Postgres aborted because of a
  * concurrent write (SQLSTATE 40001). Other errors are rethrown at once.
  */
 export async function retryOnSerializationFailure<T>(

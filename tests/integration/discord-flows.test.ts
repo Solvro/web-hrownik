@@ -51,7 +51,11 @@ import {
   resetAccessTables,
 } from "./access-helpers";
 import { joinAndLink, scanDiscord } from "./discord-helpers";
-import { getAdminMemberId, resetMembersAndSections } from "./helpers";
+import {
+  createProjectLeader,
+  getAdminMemberId,
+  resetMembersAndSections,
+} from "./helpers";
 
 vi.mock("@/lib/integrations/discord", async (importOriginal) => {
   const { createDiscordMock } = await import("../fixtures/fake-discord-guild");
@@ -638,7 +642,7 @@ describe("discord flows", () => {
       projectId = projectRow.id;
       teamId = teamRow.id;
       leader = {
-        memberId: await createTestMember("Lider Projektu", "active"),
+        memberId: await createProjectLeader(projectRow.id),
         grants: new Set(),
         leadProjectIds: [projectId],
       };
