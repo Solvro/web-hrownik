@@ -56,6 +56,7 @@ export function DeleteButton({
   children,
   size,
   ariaLabel,
+  disabled = false,
 }: {
   action: (approved: AccessApprovals) => Promise<unknown>;
   preview?: () => Promise<AccessPreview>;
@@ -65,6 +66,7 @@ export function DeleteButton({
   children: React.ReactNode;
   size?: React.ComponentProps<typeof Button>["size"];
   ariaLabel?: string;
+  disabled?: boolean;
 }) {
   const router = useRouter();
   const preview = hasAccessProviders ? loadAccessPreview : undefined;
@@ -151,6 +153,7 @@ export function DeleteButton({
           variant="destructive"
           size={size}
           aria-label={ariaLabel}
+          disabled={disabled}
         >
           <Trash2 aria-hidden="true" data-icon="inline-start" />
           {children}
@@ -214,7 +217,7 @@ export function DeleteButton({
               <Button
                 type="button"
                 variant="destructive"
-                disabled={pending || loadingPreview}
+                disabled={disabled || pending || loadingPreview}
                 onClick={() => void handleConfirm()}
               >
                 <Trash2 aria-hidden="true" data-icon="inline-start" />

@@ -2,6 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { describeActionError, genericActionError } from "@/lib/action-error";
+import {
+  BOARD_TERM_SWITCH_DENIED,
+  ROLE_HIERARCHY_DENIED,
+} from "@/lib/roles/messages";
 
 function zodError() {
   return z.object({ name: z.string().trim() }).safeParse({ name: 1 }).error;
@@ -58,6 +62,18 @@ describe("describeActionError", () => {
     [zodError(), "Nieprawidłowe dane"],
   ])("maps %s to a category", (error, title) => {
     expect(describeActionError(error).title).toBe(title);
+  });
+
+  it.each([
+    ROLE_HIERARCHY_DENIED,
+    BOARD_TERM_SWITCH_DENIED,
+    "ROLE_HIERARCHY_DENIED",
+    "BOARD_TERM_SWITCH_DENIED",
+  ])("explains hierarchy denial: %s", (message) => {
+    const result = describeActionError(new Error(message));
+    expect(result.title).toBe("Brak uprawnień");
+    expect(result.description).toMatch(/rol|kadencję/u);
+    expect(result.description).not.toContain("DENIED");
   });
 
   it("treats the browser being offline as a network error", () => {

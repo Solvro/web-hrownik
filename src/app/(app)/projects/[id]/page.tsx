@@ -29,6 +29,7 @@ import {
 } from "@/lib/integrations/github-activity";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import { toProjectStartDate } from "@/lib/project-dates";
+import { getRoleAssignmentAccess } from "@/lib/roles/authority";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RECENT_ACTIVITY_PREVIEW_LIMIT = 5;
@@ -138,6 +139,10 @@ export default async function ProjectPage({
   if (projectRow.status === "completed" && projectRow.reportDriveUrl === null) {
     missingDocumentation.push("sprawozdania");
   }
+
+  const assignmentAccess = await getRoleAssignmentAccess(currentMember?.id, {
+    projectId: projectRow.id,
+  });
 
   return (
     <div className="max-w-5xl space-y-8">
@@ -345,6 +350,7 @@ export default async function ProjectPage({
                   event.member !== null &&
                   !activeProjectMemberIds.has(event.member.id)
                     ? {
+                        assignmentAccess,
                         projectId,
                         memberId: event.member.id,
                         teams: teamOptions,
@@ -380,6 +386,7 @@ export default async function ProjectPage({
                     {memberRow.fullName}
                   </Link>
                   <AssignActivityMemberToTeam
+                    assignmentAccess={assignmentAccess}
                     projectId={projectId}
                     memberId={memberRow.id}
                     teams={teamOptions}
@@ -409,6 +416,7 @@ export default async function ProjectPage({
             <div key={teamRow.id} className="space-y-2 rounded-md border p-3">
               <h3 className="text-sm font-medium">{teamRow.name}</h3>
               <TeamPanel
+                assignmentAccess={assignmentAccess}
                 teamId={teamRow.id}
                 hasAccessProviders={hasAccessProviders}
                 teamName={teamRow.name}

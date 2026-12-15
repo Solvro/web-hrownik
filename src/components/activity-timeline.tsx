@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AssignActivityMemberToTeam } from "@/components/projects/assign-activity-member-to-team";
 import { Button } from "@/components/ui/button";
 import { formatRelativeTime } from "@/lib/relative-time";
+import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { cn } from "@/lib/utils";
 
 export interface ActivityTimelineItem {
@@ -16,6 +17,7 @@ export interface ActivityTimelineItem {
   actorHref?: string;
   addMemberHref?: string;
   assignToTeam?: {
+    assignmentAccess: RoleAssignmentAccess;
     projectId: string;
     memberId: string;
     teams: { id: string; name: string }[];

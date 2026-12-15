@@ -14,7 +14,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { AssignmentDecisions } from "@/lib/roles/access";
 import type { RoleAssignmentDraft } from "@/lib/schemas/roles";
+import { showActionError } from "@/lib/show-action-error";
 
 export interface RoleDefinitionOption {
   id: string;
@@ -38,12 +40,16 @@ export function RolePickerFields({
   value,
   onChange,
   errors,
+  allowedRoleIds,
+  access,
 }: {
   roleDefinitions: RoleDefinitionOption[];
   boardTerms: { id: string; name: string }[];
   sections: { id: string; name: string }[];
   value: RoleAssignmentDraft;
   onChange: (value: RoleAssignmentDraft) => void;
+  allowedRoleIds: string[];
+  access?: AssignmentDecisions;
   errors?: FieldErrors<RoleAssignmentDraft>;
 }) {
   const id = useId();
@@ -61,6 +67,7 @@ export function RolePickerFields({
           Rola
         </FieldLabel>
         <Select
+          disabled={access !== undefined && !access.change.allowed}
           value={value.roleDefinitionId}
           onValueChange={(roleDefinitionId) => {
             onChange({ roleDefinitionId });
@@ -77,13 +84,20 @@ export function RolePickerFields({
           <SelectContent>
             {scopeOrder.map((scope) => {
               const options = roleDefinitions.filter(
-                (role) => role.scope === scope,
+                (role) =>
+                  role.scope === scope &&
+                  (role.id === value.roleDefinitionId ||
+                    allowedRoleIds.includes(role.id)),
               );
               return options.length === 0 ? null : (
                 <SelectGroup key={scope}>
                   <SelectLabel>{scopeLabels[scope]}</SelectLabel>
                   {options.map((role) => (
-                    <SelectItem key={role.id} value={role.id}>
+                    <SelectItem
+                      key={role.id}
+                      value={role.id}
+                      disabled={!allowedRoleIds.includes(role.id)}
+                    >
                       {role.name}
                     </SelectItem>
                   ))}
@@ -104,6 +118,7 @@ export function RolePickerFields({
             Kadencja
           </FieldLabel>
           <Select
+            disabled={access !== undefined && !access.target.allowed}
             value={value.boardTermId ?? ""}
             onValueChange={(boardTermId) => {
               onChange({ ...value, boardTermId });
@@ -138,6 +153,7 @@ export function RolePickerFields({
             Sekcja
           </FieldLabel>
           <Select
+            disabled={access !== undefined && !access.target.allowed}
             value={value.sectionId ?? ""}
             onValueChange={(sectionId) => {
               onChange({ ...value, sectionId });
@@ -171,6 +187,7 @@ export function RolePickerFields({
           Data objęcia roli
         </FieldLabel>
         <Input
+          disabled={access !== undefined && !access.startDate.allowed}
           id={`${id}-startedAt`}
           aria-invalid={errors?.startedAt !== undefined}
           type="date"
@@ -191,11 +208,19 @@ export function RolePickerFields({
           Data zakończenia roli
         </FieldLabel>
         <Input
+          disabled={access !== undefined && !access.end.allowed}
           id={`${id}-endedAt`}
           aria-invalid={errors?.endedAt !== undefined}
           type="date"
           value={value.endedAt ?? ""}
           onChange={(event) => {
+            if (
+              event.target.value === "" &&
+              access?.reactivate.allowed === false
+            ) {
+              showActionError(new Error(access.reactivate.reason));
+              return;
+            }
             onChange({ ...value, endedAt: event.target.value });
           }}
           aria-label="Data zakończenia roli"

@@ -10,6 +10,7 @@ import { getCurrentMember } from "@/lib/current-member";
 import { getGithubUserProfile } from "@/lib/integrations/github";
 import { getUniversityInfoOptions } from "@/lib/integrations/topwr";
 import { can, getMemberPermissions } from "@/lib/permissions";
+import { getRoleAssignmentAccess } from "@/lib/roles/authority";
 import type { MemberFormInput } from "@/lib/schemas/members";
 
 const emptyValues: MemberFormInput = {
@@ -76,10 +77,13 @@ export default async function NewMemberPage({
     fullName: fullName ?? githubProfile?.name ?? "",
   };
 
+  const assignmentAccess = await getRoleAssignmentAccess(currentMember?.id);
+
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">Dodaj członka</h1>
       <MemberForm
+        assignmentAccess={assignmentAccess}
         mode="create"
         fullAccess
         sections={sections}

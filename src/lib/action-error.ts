@@ -1,3 +1,8 @@
+import {
+  BOARD_TERM_SWITCH_DENIED,
+  ROLE_HIERARCHY_DENIED,
+} from "@/lib/roles/messages";
+
 /**
  * Turns anything thrown by a server action (or the request carrying it) into
  * a short, user-facing Polish message. Technical details never reach the UI:
@@ -175,6 +180,26 @@ export function describeActionError(error: unknown): ActionErrorMessage {
   const message = messageOf(error);
   if (message === "" || redactedMessage.test(message)) {
     return genericActionError;
+  }
+
+  if (
+    message === ROLE_HIERARCHY_DENIED ||
+    message === "ROLE_HIERARCHY_DENIED"
+  ) {
+    return {
+      title: forbiddenTitle,
+      description:
+        "Nie możesz zmienić tej roli lub grupy. Sprawdź, czy ma mniej uprawnień niż Twoja rola i czy możesz je wszystkie nadawać. Rolę na najwyższym poziomie może zmienić tylko inna osoba z zarządu.",
+    };
+  }
+  if (
+    message === BOARD_TERM_SWITCH_DENIED ||
+    message === "BOARD_TERM_SWITCH_DENIED"
+  ) {
+    return {
+      title: forbiddenTitle,
+      description: "Aktywną kadencję może zmienić tylko osoba z zarządu.",
+    };
   }
 
   for (const rule of technicalRules) {

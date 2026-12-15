@@ -4,11 +4,14 @@ import { useState } from "react";
 
 import { setActiveBoardTerm } from "@/actions/boards";
 import { Button } from "@/components/ui/button";
+import type { OperationDecision } from "@/lib/authorization/decisions";
 import { showActionError } from "@/lib/show-action-error";
 
 export function SetActiveBoardTermButton({
+  decision,
   boardTermId,
 }: {
+  decision: OperationDecision;
   boardTermId: string;
 }) {
   const [pending, setPending] = useState(false);
@@ -22,6 +25,10 @@ export function SetActiveBoardTermButton({
     } finally {
       setPending(false);
     }
+  }
+
+  if (!decision.allowed) {
+    return null;
   }
 
   return (

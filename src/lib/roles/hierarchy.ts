@@ -12,19 +12,22 @@ import {
   roleDefinitionPermissionGroup,
 } from "@/db/schema/roles";
 import { retryOnSerializationFailure } from "@/lib/access/retry";
+import {
+  BOARD_TERM_SWITCH_DENIED,
+  ROLE_HIERARCHY_DENIED,
+} from "@/lib/roles/messages";
 
-export const ROLE_HIERARCHY_DENIED =
-  "Możesz nadawać, odbierać i zmieniać tylko role oraz grupy z mniejszą liczbą uprawnień niż Twoja najwyższa aktywna rola.";
-
-export const BOARD_TERM_SWITCH_DENIED =
-  "Aktywną kadencję zarządu może zmienić tylko osoba z najwyższym poziomem uprawnień.";
+export {
+  ROLE_HIERARCHY_DENIED,
+  BOARD_TERM_SWITCH_DENIED,
+} from "@/lib/roles/messages";
 
 /**
  * Read from the transaction, never from cached permissions or client input.
  * Only active assignments and memberships matter: ended ones grant nothing,
  * so editing history is not a role change.
  */
-async function snapshot(tx: Transaction) {
+export async function snapshot(tx: Transaction) {
   const [
     roles,
     groups,
@@ -89,7 +92,11 @@ const scopeOf = (state: Snapshot, roleId: string) =>
  * A term that is over: it ended, or it started before the active one.
  * Upcoming terms are not history: their rows decide the next board.
  */
-function isPastTerm(state: Snapshot, termId: string, now: Date): boolean {
+export function isPastTerm(
+  state: Snapshot,
+  termId: string,
+  now: Date,
+): boolean {
   const term = state.terms.find(({ id }) => id === termId);
   const active = state.terms.find(({ id }) => id === state.activeBoardTermId);
   if (term === undefined || term.id === active?.id) {
@@ -177,16 +184,13 @@ function activeRows(
   return result;
 }
 
-function assertChanges(
-  before: Snapshot,
-  after: Snapshot,
-  actorMemberId: string,
-) {
-  const held = heldRoleIds(before, actorMemberId);
-  const rank = Math.max(0, ...[...held].map((id) => roleRank(before, id)));
+/** Shared authority calculation for transaction guards and server-rendered UI hints. */
+export function computeAuthority(state: Snapshot, actorMemberId: string) {
+  const held = heldRoleIds(state, actorMemberId);
+  const rank = Math.max(0, ...[...held].map((id) => roleRank(state, id)));
   const topRank = Math.max(
     0,
-    ...before.roles.map(({ id }) => roleRank(before, id)),
+    ...state.roles.map(({ id }) => roleRank(state, id)),
   );
   // Nobody outranks the top level, so its holders manage each other's roles
   // (otherwise nobody could ever hand over the board) but never their own.
@@ -195,7 +199,7 @@ function assertChanges(
   // Like getMemberPermissions: project rows and team roles grant nothing
   // globally, only the right to lead a project.
   const actorGrants = new Set(
-    before.assignments
+    state.assignments
       .filter(
         (row) =>
           row.memberId === actorMemberId &&
@@ -203,28 +207,71 @@ function assertChanges(
           held.has(row.roleDefinitionId),
       )
       .flatMap((row) => [
-        ...(before.roleGrants.get(row.roleDefinitionId) ?? []),
+        ...(state.roleGrants.get(row.roleDefinitionId) ?? []),
       ]),
   );
   const leadsProject = [...held].some(
-    (id) => before.roleGrants.get(id)?.has("project_team:lead") === true,
+    (id) => state.roleGrants.get(id)?.has("project_team:lead") === true,
   );
   // Managing every project includes leading any of them (see canManageProject).
   if (leadsProject || actorGrants.has("projects:write")) {
     actorGrants.add("project_team:lead");
   }
-  const allowed = (counts: number[], own: boolean) =>
-    counts.every((count) => count < rank) ||
-    (isTop && !own && counts.every((count) => count <= rank));
+  const heldGroupIds = new Set(
+    state.links
+      .filter((link) => held.has(link.roleDefinitionId))
+      .map((link) => link.permissionGroupId),
+  );
+  const canManage = (
+    counts: number[],
+    own: boolean,
+    grantSets: Iterable<string>[],
+  ) =>
+    grantSets.every((grants) =>
+      [...grants].every((grant) => actorGrants.has(grant)),
+    ) &&
+    (counts.every((count) => count < rank) ||
+      (isTop && !own && counts.every((count) => count <= rank)));
+  return {
+    rank,
+    topRank,
+    isTop,
+    grants: actorGrants,
+    heldRoleIds: held,
+    heldGroupIds,
+    canManage,
+    canManageRole: (roleId: string, options?: { targetMemberId: string }) =>
+      state.roleGrants.has(roleId) &&
+      canManage(
+        [roleRank(state, roleId)],
+        options === undefined
+          ? held.has(roleId)
+          : options.targetMemberId === actorMemberId,
+        [state.roleGrants.get(roleId) ?? []],
+      ),
+    canManageGroup: (groupId: string) =>
+      state.groupGrants.has(groupId) &&
+      canManage(
+        [state.groupGrants.get(groupId)?.length ?? 0],
+        heldGroupIds.has(groupId),
+        [state.groupGrants.get(groupId) ?? []],
+      ),
+  };
+}
+
+function assertChanges(
+  before: Snapshot,
+  after: Snapshot,
+  actorMemberId: string,
+) {
+  const authority = computeAuthority(before, actorMemberId);
+  const { heldRoleIds: held, isTop } = authority;
   const assertAllowed = (
     counts: number[],
     own: boolean,
     grantSets: Iterable<string>[],
   ) => {
-    const covered = grantSets.every((grants) =>
-      [...grants].every((grant) => actorGrants.has(grant)),
-    );
-    if (!covered || !allowed(counts, own)) {
+    if (!authority.canManage(counts, own, grantSets)) {
       throw new Error(ROLE_HIERARCHY_DENIED);
     }
   };

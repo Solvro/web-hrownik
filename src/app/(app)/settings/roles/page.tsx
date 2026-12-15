@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { permissionGroup, roleDefinition } from "@/db/schema/roles";
 import { getCurrentMember } from "@/lib/current-member";
 import { can, getMemberPermissions } from "@/lib/permissions";
+import { getRoleSettingsAccess } from "@/lib/roles/authority";
 
 export default async function RolesSettingsPage() {
   const currentMember = await getCurrentMember();
@@ -40,6 +41,8 @@ export default async function RolesSettingsPage() {
     ]),
   );
 
+  const settingsAccess = await getRoleSettingsAccess(currentMember.id);
+
   return (
     <div className="max-w-4xl space-y-6">
       <div>
@@ -50,6 +53,7 @@ export default async function RolesSettingsPage() {
         </p>
       </div>
       <RolesPermissionsTabs
+        settingsAccess={settingsAccess}
         accessCards={accessCards}
         roleDefinitions={roleDefinitions.map((role) => ({
           id: role.id,

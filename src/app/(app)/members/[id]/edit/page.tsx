@@ -15,6 +15,7 @@ import {
   canEditOwnProfile,
   getMemberPermissions,
 } from "@/lib/permissions";
+import { getRoleAssignmentAccess } from "@/lib/roles/authority";
 import { studyYearOptions } from "@/lib/schemas/members";
 
 export default async function EditMemberPage({
@@ -76,6 +77,10 @@ export default async function EditMemberPage({
       ])
     : [[], [], [], [], await getUniversityInfoOptions()];
 
+  const assignmentAccess = await getRoleAssignmentAccess(currentMember?.id, {
+    memberId: id,
+  });
+
   return (
     <div className="space-y-6">
       <PageNavigation
@@ -89,6 +94,7 @@ export default async function EditMemberPage({
         Edytuj: {profile.fullName}
       </h1>
       <MemberForm
+        assignmentAccess={assignmentAccess}
         mode="edit"
         memberId={id}
         fullAccess={fullAccess}

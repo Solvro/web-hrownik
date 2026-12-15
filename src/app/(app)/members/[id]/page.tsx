@@ -39,6 +39,7 @@ import {
   canEditOwnProfile,
   getMemberPermissions,
 } from "@/lib/permissions";
+import { getRoleAssignmentAccess } from "@/lib/roles/authority";
 
 const RECENT_ACTIVITY_PREVIEW_LIMIT = 5;
 
@@ -170,6 +171,10 @@ export default async function MemberProfilePage({
         }),
       ])
     : [undefined, undefined];
+
+  const assignmentAccess = await getRoleAssignmentAccess(currentMember?.id, {
+    memberId: id,
+  });
 
   return (
     <div className="max-w-5xl space-y-8">
@@ -353,11 +358,14 @@ export default async function MemberProfilePage({
           </CardHeader>
           <CardContent>
             <RoleManager
+              assignmentAccess={assignmentAccess}
               memberId={id}
               activeRoles={roles
                 .filter((assignment) => assignment.endedAt === null)
                 .map((assignment) => ({
                   id: assignment.id,
+                  roleDefinitionId: assignment.roleDefinitionId,
+                  boardTermId: assignment.boardTermId,
                   roleDefinitionName: assignment.roleDefinition.name,
                   targetLabel:
                     assignment.section?.name ??

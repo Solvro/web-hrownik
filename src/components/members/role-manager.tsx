@@ -1,7 +1,7 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleStop, Plus } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import * as z from "zod";
@@ -14,7 +14,10 @@ import {
 } from "@/actions/roles";
 import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { Button } from "@/components/ui/button";
+import { DisabledReason } from "@/components/ui/disabled-reason";
 import { handleFormSubmit } from "@/lib/form-submit";
+import type { RoleAssignmentAccess } from "@/lib/roles/access";
+import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import type { RoleAssignmentDraft } from "@/lib/schemas/roles";
 import { roleAssignmentDraftSchema } from "@/lib/schemas/roles";
 import { showActionError } from "@/lib/show-action-error";
@@ -24,6 +27,8 @@ import { RolePickerFields } from "./role-picker-fields";
 
 interface ActiveRole {
   id: string;
+  roleDefinitionId: string;
+  boardTermId: string | null;
   roleDefinitionName: string;
   targetLabel: string | null;
 }
@@ -38,18 +43,21 @@ const emptyValues = {
 };
 
 export function RoleManager({
+  assignmentAccess,
   memberId,
   activeRoles,
   roleDefinitions,
   boardTerms,
   sections,
 }: {
+  assignmentAccess: RoleAssignmentAccess;
   memberId: string;
   activeRoles: ActiveRole[];
   roleDefinitions: RoleDefinitionOption[];
   boardTerms: { id: string; name: string }[];
   sections: { id: string; name: string }[];
 }) {
+  const router = useRouter();
   const form = useForm<RoleManagerFormInput, unknown, RoleManagerFormValues>({
     resolver: zodResolver(roleManagerFormSchema),
     defaultValues: { draft: emptyValues },
@@ -69,6 +77,7 @@ export function RoleManager({
       }
     } catch (error_) {
       showActionError(error_);
+      router.refresh();
     } finally {
       setPending(false);
     }
@@ -85,6 +94,7 @@ export function RoleManager({
       });
     } catch (error_) {
       showActionError(error_);
+      router.refresh();
     } finally {
       setPending(false);
     }
@@ -94,27 +104,35 @@ export function RoleManager({
     <div className="space-y-2">
       {confirmAccess.dialog}
       <ul className="divide-y rounded-md border">
-        {activeRoles.map((role) => (
-          <li
-            key={role.id}
-            className="flex items-center justify-between p-2 text-sm"
-          >
-            <span>
-              {role.roleDefinitionName}
-              {role.targetLabel === null ? "" : ` — ${role.targetLabel}`}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={pending}
-              onClick={() => void handleEnd(role.id)}
+        {activeRoles.map((role) => {
+          const access = assignmentDecisions(assignmentAccess, {
+            ...role,
+            memberId,
+          });
+          return (
+            <li
+              key={role.id}
+              className="flex items-center justify-between p-2 text-sm"
             >
-              <CircleStop aria-hidden="true" data-icon="inline-start" />
-              Zakończ
-            </Button>
-          </li>
-        ))}
+              <span>
+                {role.roleDefinitionName}
+                {role.targetLabel === null ? "" : ` — ${role.targetLabel}`}
+              </span>
+              <DisabledReason decision={access.end}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={pending || !access.end.allowed}
+                  onClick={() => void handleEnd(role.id)}
+                >
+                  <CircleStop aria-hidden="true" data-icon="inline-start" />
+                  Zakończ
+                </Button>
+              </DisabledReason>
+            </li>
+          );
+        })}
         {activeRoles.length === 0 ? (
           <li className="text-muted-foreground p-2 text-sm">
             Brak aktywnych ról
@@ -132,7 +150,10 @@ export function RoleManager({
           render={({ field }) => (
             <RolePickerFields
               roleDefinitions={roleDefinitions}
-              boardTerms={boardTerms}
+              allowedRoleIds={allowedRoleIds(assignmentAccess, memberId)}
+              boardTerms={boardTerms.filter((term) =>
+                assignmentAccess.availableTermIds.includes(term.id),
+              )}
               sections={sections}
               value={field.value}
               errors={form.formState.errors.draft}

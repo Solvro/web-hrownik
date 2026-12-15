@@ -27,6 +27,7 @@ import {
 import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import { toProjectStartDate } from "@/lib/project-dates";
+import { getRoleAssignmentAccess } from "@/lib/roles/authority";
 
 export default async function EditProjectPage({
   params,
@@ -158,6 +159,10 @@ export default async function EditProjectPage({
   );
   const projectStartDate = toProjectStartDate(projectRow.startedAt);
 
+  const assignmentAccess = await getRoleAssignmentAccess(currentMember?.id, {
+    projectId: projectRow.id,
+  });
+
   return (
     <div className="space-y-6">
       <PageNavigation
@@ -171,6 +176,7 @@ export default async function EditProjectPage({
         Edytuj: {projectRow.name}
       </h1>
       <ProjectForm
+        assignmentAccess={assignmentAccess}
         mode="edit"
         projectId={projectRow.id}
         repoOptions={repoOptions}
@@ -251,6 +257,7 @@ export default async function EditProjectPage({
             return (
               <div key={teamRow.id} className="space-y-2 rounded-md border p-3">
                 <TeamPanel
+                  assignmentAccess={assignmentAccess}
                   teamId={teamRow.id}
                   hasAccessProviders={hasAccessProviders}
                   githubChip={githubChips[teamRow.id]}

@@ -12,6 +12,7 @@ import { roleAssignment } from "@/db/schema/roles";
 import { sortBoardAssignments } from "@/lib/boards/sort-board-members";
 import { getCurrentMember } from "@/lib/current-member";
 import { can, getMemberPermissions } from "@/lib/permissions";
+import { getBoardTermAccess } from "@/lib/roles/authority";
 
 export default async function BoardsPage() {
   const currentMember = await getCurrentMember();
@@ -41,6 +42,8 @@ export default async function BoardsPage() {
     }),
   ]);
   const activeBoardTermId = settings?.activeBoardTermId ?? null;
+
+  const boardTermAccess = await getBoardTermAccess(currentMember?.id);
 
   return (
     <div className="space-y-6">
@@ -102,7 +105,10 @@ export default async function BoardsPage() {
                         }}
                       />
                       {isActive ? null : (
-                        <SetActiveBoardTermButton boardTermId={term.id} />
+                        <SetActiveBoardTermButton
+                          boardTermId={term.id}
+                          decision={boardTermAccess}
+                        />
                       )}
                     </div>
                   ) : null}

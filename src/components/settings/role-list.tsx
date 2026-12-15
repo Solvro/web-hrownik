@@ -1,5 +1,4 @@
 "use client";
-
 import { Pencil, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
@@ -11,6 +10,8 @@ import { RoleForm } from "@/components/settings/role-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import { DisabledReason } from "@/components/ui/disabled-reason";
+import type { RoleSettingsAccess } from "@/lib/roles/access";
 
 const scopeLabels = {
   board: "Zarząd",
@@ -20,10 +21,12 @@ const scopeLabels = {
 } as const;
 
 export function RoleList({
+  settingsAccess,
   roles,
   permissionGroups,
   accessCards = {},
 }: {
+  settingsAccess: RoleSettingsAccess;
   roles: RoleDefinitionData[];
   permissionGroups: { id: string; name: string }[];
   accessCards?: Record<string, ReactNode>;
@@ -45,6 +48,7 @@ export function RoleList({
             </Button>
           </DialogTrigger>
           <RoleForm
+            settingsAccess={settingsAccess}
             permissionGroups={permissionGroups}
             onSaved={() => {
               setCreateOpen(false);
@@ -61,6 +65,9 @@ export function RoleList({
             <div className="min-w-0 space-y-1">
               <div className="flex items-center gap-2">
                 <span className="font-medium">{role.name}</span>
+                <span className="text-muted-foreground text-xs">
+                  {settingsAccess.rolePermissionCounts[role.id] ?? 0} uprawnień
+                </span>
                 <Badge variant="outline">{scopeLabels[role.scope]}</Badge>
               </div>
               <div className="flex flex-wrap gap-1">
@@ -84,13 +91,23 @@ export function RoleList({
                   setEditingRoleId(open ? role.id : null);
                 }}
               >
-                <DialogTrigger asChild>
-                  <Button type="button" variant="outline" size="sm">
-                    <Pencil />
-                    Edytuj
-                  </Button>
-                </DialogTrigger>
+                <DisabledReason decision={settingsAccess.roles[role.id]}>
+                  <DialogTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={
+                        !(settingsAccess.roles[role.id]?.allowed ?? false)
+                      }
+                    >
+                      <Pencil />
+                      Edytuj
+                    </Button>
+                  </DialogTrigger>
+                </DisabledReason>
                 <RoleForm
+                  settingsAccess={settingsAccess}
                   role={role}
                   permissionGroups={permissionGroups}
                   accessCard={accessCards[role.id]}
@@ -99,12 +116,15 @@ export function RoleList({
                   }}
                 />
               </Dialog>
-              <DeleteButton
-                action={deleteRoleDefinition.bind(null, role.id)}
-                confirmMessage={`Na pewno usunąć rolę "${role.name}"?`}
-              >
-                Usuń
-              </DeleteButton>
+              <DisabledReason decision={settingsAccess.roles[role.id]}>
+                <DeleteButton
+                  disabled={!(settingsAccess.roles[role.id]?.allowed ?? false)}
+                  action={deleteRoleDefinition.bind(null, role.id)}
+                  confirmMessage={`Na pewno usunąć rolę "${role.name}"?`}
+                >
+                  Usuń
+                </DeleteButton>
+              </DisabledReason>
             </div>
           </li>
         ))}

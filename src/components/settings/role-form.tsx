@@ -1,6 +1,7 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Save, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";
 
@@ -31,6 +32,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { handleFormSubmit } from "@/lib/form-submit";
+import type { RoleSettingsAccess } from "@/lib/roles/access";
 import type { RoleDefinitionFormValues } from "@/lib/schemas/roles";
 import { roleDefinitionFormSchema } from "@/lib/schemas/roles";
 import { showActionError } from "@/lib/show-action-error";
@@ -50,17 +52,22 @@ export interface RoleDefinitionData {
 }
 
 export function RoleForm({
+  settingsAccess,
   role,
   permissionGroups,
   onSaved,
   accessCard,
 }: {
+  settingsAccess: RoleSettingsAccess;
   role?: RoleDefinitionData;
   permissionGroups: { id: string; name: string }[];
   onSaved: () => void;
   /** „Dostępy" of an existing role (rules on the platforms). */
   accessCard?: ReactNode;
 }) {
+  const editable =
+    role === undefined || (settingsAccess.roles[role.id]?.allowed ?? false);
+  const router = useRouter();
   const form = useForm<RoleDefinitionFormValues>({
     resolver: zodResolver(roleDefinitionFormSchema),
     defaultValues: {
@@ -79,6 +86,7 @@ export function RoleForm({
       onSaved();
     } catch (error) {
       showActionError(error);
+      router.refresh();
     }
   }
 
@@ -102,6 +110,7 @@ export function RoleForm({
               <Field data-invalid={fieldState.invalid}>
                 <FieldLabel htmlFor={field.name}>Nazwa</FieldLabel>
                 <Input
+                  readOnly={!editable}
                   {...field}
                   id={field.name}
                   aria-invalid={fieldState.invalid}
@@ -118,7 +127,11 @@ export function RoleForm({
             render={({ field, fieldState }) => (
               <Field data-invalid={fieldState.invalid}>
                 <FieldLabel htmlFor={field.name}>Zakres</FieldLabel>
-                <Select value={field.value} onValueChange={field.onChange}>
+                <Select
+                  disabled={!editable}
+                  value={field.value}
+                  onValueChange={field.onChange}
+                >
                   <SelectTrigger id={field.name}>
                     <SelectValue />
                   </SelectTrigger>
@@ -144,10 +157,15 @@ export function RoleForm({
               <Field>
                 <FieldLabel>Grupy uprawnień</FieldLabel>
                 <MultiSelect
-                  options={permissionGroups.map((group) => ({
-                    value: group.id,
-                    label: group.name,
-                  }))}
+                  disabled={!editable}
+                  options={permissionGroups
+                    .filter((group) =>
+                      settingsAccess.attachableGroupIds.includes(group.id),
+                    )
+                    .map((group) => ({
+                      value: group.id,
+                      label: group.name,
+                    }))}
                   value={field.value}
                   onChange={field.onChange}
                   placeholder="Brak grup"
@@ -162,7 +180,10 @@ export function RoleForm({
                 Anuluj
               </Button>
             </DialogClose>
-            <Button type="submit" disabled={form.formState.isSubmitting}>
+            <Button
+              type="submit"
+              disabled={!editable || form.formState.isSubmitting}
+            >
               <Save aria-hidden="true" data-icon="inline-start" />
               Zapisz
             </Button>
