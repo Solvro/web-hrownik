@@ -75,7 +75,7 @@
     "tsx": "^4.23.15",
     "typescript": "^6",
     "vitest": "^4.1.12",
-    "write-excel-file": "^4.1.1"
+    "write-excel-file": "^4.1.13"
   },
   "packageManager": "pnpm@10.18.0",
   "engines": {
