@@ -74,35 +74,40 @@ const roleRank = (state: Snapshot, roleId: string) =>
 
 /** Roles that currently give the actor authority (board roles only in the active term). */
 function heldRoleIds(state: Snapshot, actorMemberId: string): Set<string> {
-  const boardRoleIds = new Set(
-    state.roles.filter((role) => role.scope === "board").map(({ id }) => id),
-  );
+  const scopeOf = (roleId: string) =>
+    state.roles.find((role) => role.id === roleId)?.scope;
   return new Set([
     ...state.assignments
       .filter(
         (row) =>
           row.memberId === actorMemberId &&
-          (!boardRoleIds.has(row.roleDefinitionId) ||
+          (scopeOf(row.roleDefinitionId) !== "board" ||
             row.boardTermId === state.activeBoardTermId),
       )
       .map((row) => row.roleDefinitionId),
+    // Team roles only; any other role on a team grants nothing.
     ...state.memberships
-      .filter((row) => row.memberId === actorMemberId)
+      .filter(
+        (row) =>
+          row.memberId === actorMemberId &&
+          scopeOf(row.roleDefinitionId) === "project_team",
+      )
       .map((row) => row.roleDefinitionId),
   ]);
-}
-
-/** Forms round dates to calendar days; replacing unchanged rows is not a role change. */
-function day(value: Date): string {
-  return `${value.getFullYear()}-${value.getMonth()}-${value.getDate()}`;
 }
 
 interface Row {
   roleId: string;
   memberId: string;
+  /** Board row outside the active term: grants nothing until the term is switched. */
+  dormant: boolean;
 }
 
-/** Active rows grouped by everything that defines them, so bulk replacements cancel out. */
+/**
+ * Active rows grouped by who holds which role where, so bulk replacements
+ * cancel out. Dates are left out: moving a start date is not a role change,
+ * and form round-trips may shift it.
+ */
 function activeRows(state: Snapshot): Map<string, Row & { count: number }> {
   const result = new Map<string, Row & { count: number }>();
   const add = (row: Row, values: unknown[]) => {
@@ -110,24 +115,29 @@ function activeRows(state: Snapshot): Map<string, Row & { count: number }> {
     result.set(key, { ...row, count: (result.get(key)?.count ?? 0) + 1 });
   };
   for (const row of state.assignments) {
-    add({ roleId: row.roleDefinitionId, memberId: row.memberId }, [
-      "role",
-      row.memberId,
-      row.roleDefinitionId,
-      row.boardTermId,
-      row.sectionId,
-      row.projectId,
-      day(row.startedAt),
-    ]);
+    add(
+      {
+        roleId: row.roleDefinitionId,
+        memberId: row.memberId,
+        dormant:
+          row.boardTermId !== null &&
+          row.boardTermId !== state.activeBoardTermId,
+      },
+      [
+        "role",
+        row.memberId,
+        row.roleDefinitionId,
+        row.boardTermId,
+        row.sectionId,
+        row.projectId,
+      ],
+    );
   }
   for (const row of state.memberships) {
-    add({ roleId: row.roleDefinitionId, memberId: row.memberId }, [
-      "team",
-      row.memberId,
-      row.roleDefinitionId,
-      row.teamId,
-      day(row.joinedAt),
-    ]);
+    add(
+      { roleId: row.roleDefinitionId, memberId: row.memberId, dormant: false },
+      ["team", row.memberId, row.roleDefinitionId, row.teamId],
+    );
   }
   return result;
 }
@@ -146,14 +156,31 @@ function assertChanges(
   // Nobody outranks the top level, so its holders manage each other's roles
   // (otherwise nobody could ever hand over the board) but never their own.
   const isTop = rank > 0 && rank === topRank;
+  // Stacking several lower roles must not add up to more than the actor has.
+  const actorGrants = new Set(
+    [...held].flatMap((id) => [...(before.roleGrants.get(id) ?? [])]),
+  );
+  // Managing every project includes leading any of them (see canManageProject).
+  if (actorGrants.has("projects:write")) {
+    actorGrants.add("project_team:lead");
+  }
   const allowed = (counts: number[], own: boolean) =>
     counts.every((count) => count < rank) ||
     (isTop && !own && counts.every((count) => count <= rank));
-  const assertAllowed = (counts: number[], own: boolean) => {
-    if (!allowed(counts, own)) {
+  const assertAllowed = (
+    counts: number[],
+    own: boolean,
+    grantSets: Iterable<string>[],
+  ) => {
+    const covered = grantSets.every((grants) =>
+      [...grants].every((grant) => actorGrants.has(grant)),
+    );
+    if (!covered || !allowed(counts, own)) {
       throw new Error(ROLE_HIERARCHY_DENIED);
     }
   };
+  const grantsOf = (state: Snapshot, roleId: string) =>
+    state.roleGrants.get(roleId) ?? [];
 
   // Switching the term activates and deactivates whole boards at once.
   if (before.activeBoardTermId !== after.activeBoardTermId && !isTop) {
@@ -165,14 +192,19 @@ function assertChanges(
   for (const key of new Set([...beforeRows.keys(), ...afterRows.keys()])) {
     const previous = beforeRows.get(key);
     const next = afterRows.get(key);
-    if (previous?.count !== next?.count) {
-      const row = previous ?? next;
-      if (row !== undefined) {
-        assertAllowed(
-          [roleRank(before, row.roleId), roleRank(after, row.roleId)],
-          row.memberId === actorMemberId,
-        );
-      }
+    const row = previous ?? next;
+    const removedOnly = (next?.count ?? 0) < (previous?.count ?? 0);
+    // Dropping a dormant board row (e.g. a past term) changes nobody's authority.
+    if (
+      row !== undefined &&
+      previous?.count !== next?.count &&
+      !(row.dormant && removedOnly)
+    ) {
+      assertAllowed(
+        [roleRank(before, row.roleId), roleRank(after, row.roleId)],
+        row.memberId === actorMemberId,
+        [grantsOf(before, row.roleId), grantsOf(after, row.roleId)],
+      );
     }
   }
 
@@ -196,6 +228,7 @@ function assertChanges(
       assertAllowed(
         [roleRank(before, id), roleRank(after, id)],
         held.has(id) || heldAfter.has(id),
+        [grantsOf(before, id), grantsOf(after, id)],
       );
     }
   }
@@ -219,12 +252,12 @@ function assertChanges(
         state.groupGrants.get(id),
       ]);
     if (groupState(before) !== groupState(after)) {
+      const grantsBefore = before.groupGrants.get(id) ?? [];
+      const grantsAfter = after.groupGrants.get(id) ?? [];
       assertAllowed(
-        [
-          before.groupGrants.get(id)?.length ?? 0,
-          after.groupGrants.get(id)?.length ?? 0,
-        ],
+        [grantsBefore.length, grantsAfter.length],
         heldGroups.has(id),
+        [grantsBefore, grantsAfter],
       );
     }
   }

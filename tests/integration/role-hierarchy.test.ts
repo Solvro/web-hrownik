@@ -458,6 +458,81 @@ describe("backend role hierarchy", () => {
     ).toBeUndefined();
   });
 
+  it("blocks stacking lower roles with grants the actor lacks", async () => {
+    const [group] = await db
+      .insert(permissionGroup)
+      .values({ name: "hierarchy-foreign" })
+      .returning();
+    const [foreign] = await db
+      .insert(roleDefinition)
+      .values({ name: "hierarchy-foreign", scope: "section" })
+      .returning();
+    try {
+      await db.insert(permissionGrant).values({
+        permissionGroupId: group.id,
+        resource: "boards",
+        action: "write",
+      });
+      await db
+        .insert(roleDefinitionPermissionGroup)
+        .values({ roleDefinitionId: foreign.id, permissionGroupId: group.id });
+      for (const memberId of [actor.id, targetId]) {
+        await expect(
+          assignRole(memberId, draft(foreign.id, sectionId)),
+        ).rejects.toThrow(ROLE_HIERARCHY_DENIED);
+      }
+      await expect(
+        createRoleDefinition({
+          name: "hierarchy-foreign-clone",
+          scope: "section",
+          permissionGroupIds: [group.id],
+        }),
+      ).rejects.toThrow(ROLE_HIERARCHY_DENIED);
+    } finally {
+      await db.delete(roleDefinition).where(eq(roleDefinition.id, foreign.id));
+      await db.delete(permissionGroup).where(eq(permissionGroup.id, group.id));
+    }
+  });
+
+  it("does not treat a shifted start date as a role change", async () => {
+    await updateMember(actor.id, {
+      roleAssignments: [
+        {
+          roleDefinitionId: roles.actor.id,
+          sectionId,
+          startedAt: "2025-12-31",
+        },
+      ],
+    });
+    const own = await db.query.roleAssignment.findFirst({
+      where: eq(roleAssignment.id, ownAssignmentId),
+    });
+    expect(own).toBeUndefined();
+  });
+
+  it("does not count non-team roles held through a team as rank", async () => {
+    const [proj] = await db
+      .insert(project)
+      .values({ name: "Hierarchy", slug: "hierarchy-scope", status: "active" })
+      .returning();
+    try {
+      const [projectTeam] = await db
+        .insert(team)
+        .values({ projectId: proj.id, name: "Team" })
+        .returning();
+      await db.insert(teamMember).values({
+        teamId: projectTeam.id,
+        memberId: actor.id,
+        roleDefinitionId: roles.president.id,
+      });
+      await expect(
+        assignRole(targetId, draft(roles.equal.id, sectionId)),
+      ).rejects.toThrow(ROLE_HIERARCHY_DENIED);
+    } finally {
+      await db.delete(project).where(eq(project.id, proj.id));
+    }
+  });
+
   describe("top level (board)", () => {
     let adminId: string;
     let activeTermId: string;
@@ -534,6 +609,26 @@ describe("backend role hierarchy", () => {
         );
         const settings = await db.query.boardSettings.findFirst();
         expect(settings?.activeBoardTermId).toBe(activeTermId);
+      } finally {
+        await db.delete(boardTerm).where(eq(boardTerm.id, term.id));
+      }
+    });
+
+    it("lets lower levels delete alumni of past board terms", async () => {
+      const [term] = await db
+        .insert(boardTerm)
+        .values({ name: "hierarchy-past" })
+        .returning();
+      try {
+        await db.insert(roleAssignment).values({
+          memberId: targetId,
+          roleDefinitionId: boardRoles.prezes,
+          boardTermId: term.id,
+        });
+        await expect(deleteMember(targetId)).rejects.toThrow("NEXT_REDIRECT");
+        expect(
+          await db.query.member.findFirst({ where: eq(member.id, targetId) }),
+        ).toBeUndefined();
       } finally {
         await db.delete(boardTerm).where(eq(boardTerm.id, term.id));
       }

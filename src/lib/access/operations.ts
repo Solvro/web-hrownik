@@ -380,10 +380,12 @@ export async function previewAccessChanges<T>(
   options: AccessChangeScope<T> & { permissions: MemberPermissions },
 ): Promise<AccessPreview> {
   if (configuredProviders().length === 0) {
-    await withRollback(
-      async (tx) =>
-        guardRoleHierarchy(tx, options.permissions.memberId, mutate),
-      SNAPSHOT_ISOLATION,
+    await retryOnSerializationFailure(async () =>
+      withRollback(
+        async (tx) =>
+          guardRoleHierarchy(tx, options.permissions.memberId, mutate),
+        SNAPSHOT_ISOLATION,
+      ),
     );
     return EMPTY_ACCESS_PREVIEW;
   }
