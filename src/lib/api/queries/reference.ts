@@ -6,10 +6,10 @@ import { projectStatusEnum, projectVisibilityEnum } from "@/db/schema/enums";
 import { member } from "@/db/schema/members";
 import { roleDefinition } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
+import { toOptionalFormDate } from "@/lib/members/role-assignments";
 import { memberStatusOptions, studyYearOptions } from "@/lib/schemas/members";
 
 import type { Reader } from "./shared";
-import { toOptionalCalendarDay } from "./shared";
 
 /** IDs and allowed values needed to call the other operations. */
 export async function getReferenceData({ key, actor }: Reader) {
@@ -45,8 +45,8 @@ export async function getReferenceData({ key, actor }: Reader) {
     boardTerms: boardTerms.map((term) => ({
       id: term.id,
       name: term.name,
-      startsAt: toOptionalCalendarDay(term.startsAt),
-      endsAt: toOptionalCalendarDay(term.endsAt),
+      startsAt: toOptionalFormDate(term.startsAt),
+      endsAt: toOptionalFormDate(term.endsAt),
       active: term.id === settings?.activeBoardTermId,
     })),
     memberStatuses: memberStatusOptions,

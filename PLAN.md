@@ -242,7 +242,7 @@ api_audit_event (src/db/schema/api-keys.ts)
 - Autoryzacja: `authenticateApiKey` (`src/lib/api/authenticate.ts`) — `Authorization: Bearer <klucz>`, zliczanie użyć per zasób.
 - Odczyt (`GET`): `/api/v1/members[/id]`, `/api/v1/projects[/id]`, `/api/v1/sections[/id]`, `/api/v1/boards[/id]`, `/api/v1/boards/active` — przez `listReadOnly` / `getReadOnly` (`src/lib/api/read-only.ts`; paginacja `page`/`pageSize` lub `limit`/`offset`, relacje przez `include`) z konfiguracjami `memberApiConfig`, `projectApiConfig`, `sectionApiConfig`, `boardApiConfig` (`src/lib/api/resources.ts`). Prywatne pola członka (notatki HR itp.) nie są zwracane.
 - Zapis (`POST`, `PATCH`): komendy z `src/lib/api/commands/` (`WRITE_COMMANDS`) przez `handleCommand`. Klucz musi mieć dostęp `write` i działa z uprawnieniami osoby, która go utworzyła. Zmiany na platformach wymagają potwierdzenia (`runConfirmedChange`), a każda próba zapisu trafia do `api_audit_event`. Bez trwałego usuwania.
-- MCP: `/api/v1/mcp` (`src/lib/mcp/`), te same komendy jako narzędzia oraz narzędzia odczytu oparte na `src/lib/api/queries/`. E-maile, numer indeksu, podany login Discord i notatki HR widzi tylko klucz `write`, którego właściciel ma `members:write`.
+- MCP: `/api/v1/mcp` (`src/lib/mcp/`), te same komendy jako narzędzia oraz narzędzia odczytu oparte na `src/lib/api/queries/`. E-maile, numer indeksu, podany login Discord i notatki HR widzi tylko klucz `write`, którego właściciel ma `members:write`. E-maile i notatki HR ten sam klucz dostaje też w `GET /members/:id`.
 - Szczegóły i lista endpointów: `mcp-plan.md`.
 
 ### Panel GitHub (`/settings/github`)

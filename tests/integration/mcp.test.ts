@@ -533,3 +533,18 @@ describe("reading through MCP", () => {
     expect(structuredContent).toMatchObject({ code });
   });
 });
+
+describe("mCP search filters", () => {
+  beforeEach(reset);
+
+  it("accepts a project slug and refuses unknown IDs", async () => {
+    const janId = await createTestMember("Jan Kowalski", "active");
+    await createProjectWithTeam(janId);
+    expect(await foundNames({ projectId: "topwr" })).toEqual(["Jan Kowalski"]);
+    for (const input of [{ projectId: "brak" }, { sectionId: "brak" }]) {
+      const result = await callTool(readSecret, "search_members", input);
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({ code: "not_found" });
+    }
+  });
+});

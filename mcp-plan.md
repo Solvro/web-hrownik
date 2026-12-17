@@ -57,6 +57,10 @@ MCP używa `@modelcontextprotocol/server` v2. Jego `createMcpHandler` pasuje do 
 
 Edycja jest częściowa: pominięte pole się nie zmienia, `null` je czyści. Daty mają format `YYYY-MM-DD`.
 
+Treść żądania to dane wejściowe narzędzia MCP o tej samej nazwie, bez ID podanego w adresie. Pełne schematy pól zwraca `tools/list` serwera MCP.
+
+Daty to dni w strefie Europe/Warsaw. Rola, członkostwo i data odejścia działają od razu po zapisaniu, więc API odrzuca daty z przyszłości, z wyjątkiem ról w nadchodzącej kadencji zarządu. Odczyt REST zwraca znaczniki czasu, zapis przyjmuje dni.
+
 Zapis zwraca `201` albo `200`. `428` oznacza, że nic nie zapisano i trzeba potwierdzić zmiany na platformach. Błędy mają `code`, polskie `error`, a przy walidacji także `issues` ze ścieżką pola.
 
 ## Narzędzia MCP
@@ -72,7 +76,7 @@ Każda komenda z tabeli powyżej jest narzędziem o tej samej nazwie. Klucz tylk
 | `get_project`        | Dane, role projektowe, zespoły ze składem, repozytoria, historia statusów                |
 | `get_section`        | Dane i skład sekcji                                                                      |
 
-E-maile, numer indeksu, podany login Discord i notatki HR dostaje tylko klucz `write`, którego właściciel ma `members:write`. Dzięki temu wcześniejsze klucze nie zyskują danych, których REST im nie pokazuje.
+E-maile, numer indeksu, podany login Discord i notatki HR dostaje tylko klucz `write`, którego właściciel ma `members:write`. Przez REST e-maile i notatki HR widzi ten sam klucz w `GET /members/:id`, bo edycja zastępuje całą listę adresów. Numer indeksu i login Discord REST nadal pokazuje każdemu kluczowi; ogranicza to osobny PR #207.
 
 Członkostwo w sekcji to rola „członek” o zakresie `section`. Tabela `member_section` nie jest źródłem tych danych.
 
@@ -115,7 +119,9 @@ Nie daje to gwarancji, że człowiek zobaczył podgląd, bo agent może potwierd
 - **Edycja projektu:** potrzebny wariant częściowy, który nie rusza ról ani repozytoriów.
 - **Nieistniejące ID:** edycja członka i sekcji nie zgłaszała braku rekordu.
 - **Powtórzone wywołanie:** baza nie blokuje dwóch takich samych aktywnych przypisań.
-- **Data końca w przyszłości:** system traktuje każdą datę końca jako zakończenie, więc API jej nie przyjmuje.
+- **Daty w przyszłości:** rola działa od zapisania do jakiejkolwiek daty końca, więc API nie przyjmuje przyszłych dat początku ani końca.
+- **Nadchodząca kadencja:** jej obsadę zmienia tylko osoba z najwyższym poziomem uprawnień. Dotąd pilnowało tego tylko UI.
+- **Dane logowania:** kto loguje się adresem z listy `login` albo numerem indeksu osoby, staje się tą osobą. Przez API zmienić je może tylko ktoś z wyższą rolą niż ta osoba albo ona sama.
 
 ## Audyt
 

@@ -14,9 +14,16 @@ import * as z from "zod";
 
 import { db } from "@/db";
 import { member, memberEmail } from "@/db/schema/members";
-import { team, teamMember } from "@/db/schema/projects";
+import {
+  project as projectTable,
+  team,
+  teamMember,
+} from "@/db/schema/projects";
 import { roleAssignment } from "@/db/schema/roles";
+import { section as sectionTable } from "@/db/schema/sections";
 import { idInput } from "@/lib/api/commands/input";
+import { loadPrivateMemberData } from "@/lib/api/private-data";
+import { toFormDate, toOptionalFormDate } from "@/lib/members/role-assignments";
 import { OperationError } from "@/lib/operation-error";
 import { memberStatusOptions } from "@/lib/schemas/members";
 
@@ -26,8 +33,6 @@ import {
   matchesWords,
   pageInput,
   searchInputSchema,
-  toCalendarDay,
-  toOptionalCalendarDay,
 } from "./shared";
 
 export const searchMembersInputSchema = z.strictObject({
@@ -38,7 +43,7 @@ export const searchMembersInputSchema = z.strictObject({
     .meta({ description: "Tylko osoby o tym statusie." }),
   sectionId: idInput("Tylko osoby z aktywną rolą w tej sekcji.").optional(),
   projectId: idInput(
-    "Tylko osoby z aktywną rolą w tym projekcie lub jego zespole.",
+    "ID albo slug projektu: tylko osoby z aktywną rolą w nim lub w jego zespole.",
   ).optional(),
   ...pageInput,
 });
@@ -92,10 +97,39 @@ function distinct<T extends { id: string }>(rows: readonly (T | null)[]): T[] {
   return [...byId.values()];
 }
 
+/** An unknown ID must not look like an empty result. */
+async function resolveFilters(input: z.infer<typeof searchMembersInputSchema>) {
+  let projectId = input.projectId;
+  if (projectId !== undefined) {
+    const found = await db.query.project.findFirst({
+      columns: { id: true },
+      where: or(
+        eq(projectTable.id, projectId),
+        eq(projectTable.slug, projectId),
+      ),
+    });
+    if (found === undefined) {
+      throw new OperationError("not_found", "Nie znaleziono projektu.");
+    }
+    projectId = found.id;
+  }
+  if (input.sectionId !== undefined) {
+    const found = await db.query.section.findFirst({
+      columns: { id: true },
+      where: eq(sectionTable.id, input.sectionId),
+    });
+    if (found === undefined) {
+      throw new OperationError("not_found", "Nie znaleziono sekcji.");
+    }
+  }
+  return { ...input, projectId };
+}
+
 export async function searchMembers(
   reader: Reader,
-  input: z.infer<typeof searchMembersInputSchema>,
+  query: z.infer<typeof searchMembersInputSchema>,
 ) {
+  const input = await resolveFilters(query);
   const matchingText = matchesWords(input.query, [
     member.fullName,
     member.githubUsername,
@@ -242,43 +276,23 @@ export async function getMember(
   const { roleAssignments, teamMemberships, ...fields } = profile;
   return {
     ...fields,
-    ...(isPrivate ? await getPrivateMemberData(memberId) : {}),
+    ...(isPrivate ? await loadPrivateMemberData(memberId) : {}),
     roleAssignments: roleAssignments.map((assignment) => ({
       roleAssignmentId: assignment.id,
       role: assignment.roleDefinition,
       boardTerm: assignment.boardTerm,
       section: assignment.section,
       project: assignment.project,
-      startedAt: toCalendarDay(assignment.startedAt),
-      endedAt: toOptionalCalendarDay(assignment.endedAt),
+      startedAt: toFormDate(assignment.startedAt),
+      endedAt: toOptionalFormDate(assignment.endedAt),
     })),
     teamMemberships: teamMemberships.map((membership) => ({
       teamMembershipId: membership.id,
       team: { id: membership.team.id, name: membership.team.name },
       project: membership.team.project,
       role: membership.roleDefinition,
-      joinedAt: toCalendarDay(membership.joinedAt),
-      leftAt: toOptionalCalendarDay(membership.leftAt),
+      joinedAt: toFormDate(membership.joinedAt),
+      leftAt: toOptionalFormDate(membership.leftAt),
     })),
-  };
-}
-
-async function getPrivateMemberData(memberId: string) {
-  const row = await db.query.member.findFirst({
-    columns: { studentIndex: true, discordHandleHint: true },
-    where: eq(member.id, memberId),
-    with: {
-      emails: {
-        columns: { email: true, kind: true },
-        orderBy: asc(memberEmail.email),
-      },
-      hrNote: { columns: { content: true } },
-    },
-  });
-  return {
-    studentIndex: row?.studentIndex ?? null,
-    discordHandleHint: row?.discordHandleHint ?? null,
-    emails: row?.emails ?? [],
-    hrNotes: row?.hrNote?.content ?? null,
   };
 }

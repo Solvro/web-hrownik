@@ -53,7 +53,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
     name: "search_members",
     title: "Szukaj członków",
     description:
-      "Wyszukuje członków koła po imieniu, nazwisku lub loginie GitHub, z filtrem statusu, sekcji i projektu. Wyniki są stronicowane, `total` to liczba wszystkich pasujących osób.",
+      "Wyszukuje członków koła po imieniu, nazwisku lub loginie GitHub (a klucz, który widzi e-maile, także po adresie e-mail), z filtrem statusu, sekcji i projektu. Wyniki są stronicowane, `total` to liczba wszystkich pasujących osób.",
     input: searchMembersInputSchema,
     read: searchMembers,
   }),

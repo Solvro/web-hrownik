@@ -2,23 +2,8 @@ import type { AnyColumn, SQL } from "drizzle-orm";
 import { and, ilike, or } from "drizzle-orm";
 import * as z from "zod";
 
-import type { Actor } from "@/lib/actor";
-import type { AuthenticatedApiKey } from "@/lib/api/authenticate";
-import { can } from "@/lib/permissions";
-
-/** Who is reading. Every query gets it, so private fields can't be forgotten. */
-export interface Reader {
-  key: AuthenticatedApiKey;
-  actor: Actor;
-}
-
-/**
- * E-mails, HR notes and student data. Keys issued as read-only never had
- * them in the REST API, so they need a write key whose owner manages members.
- */
-export function canReadPrivateMemberData({ key, actor }: Reader): boolean {
-  return key.access === "write" && can(actor.permissions, "members", "write");
-}
+export type { Reader } from "@/lib/api/private-data";
+export { canReadPrivateMemberData } from "@/lib/api/private-data";
 
 export const pageInput = {
   limit: z
@@ -52,16 +37,4 @@ export function matchesWords(
       return or(...columns.map((column) => ilike(column, pattern)));
     }),
   );
-}
-
-/** The calendar day `parseFormDate` would read back as the same date. */
-export function toCalendarDay(date: Date): string {
-  const year = String(date.getFullYear()).padStart(4, "0");
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-export function toOptionalCalendarDay(date: Date | null): string | null {
-  return date === null ? null : toCalendarDay(date);
 }

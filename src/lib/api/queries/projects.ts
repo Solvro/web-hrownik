@@ -7,16 +7,11 @@ import { projectRepository } from "@/db/schema/github";
 import { project, projectStatus, team, teamMember } from "@/db/schema/projects";
 import { roleAssignment } from "@/db/schema/roles";
 import { idInput } from "@/lib/api/commands/input";
+import { toFormDate, toOptionalFormDate } from "@/lib/members/role-assignments";
 import { OperationError } from "@/lib/operation-error";
 
 import type { Reader } from "./shared";
-import {
-  matchesWords,
-  pageInput,
-  searchInputSchema,
-  toCalendarDay,
-  toOptionalCalendarDay,
-} from "./shared";
+import { matchesWords, pageInput, searchInputSchema } from "./shared";
 
 export const listProjectsInputSchema = z.strictObject({
   query: searchInputSchema,
@@ -118,14 +113,14 @@ export async function getProject(
   }
   return {
     ...row,
-    startedAt: toOptionalCalendarDay(row.startedAt),
-    endedAt: toOptionalCalendarDay(row.endedAt),
+    startedAt: toOptionalFormDate(row.startedAt),
+    endedAt: toOptionalFormDate(row.endedAt),
     roleAssignments: row.roleAssignments.map((assignment) => ({
       roleAssignmentId: assignment.id,
       member: assignment.member,
       role: assignment.roleDefinition,
-      startedAt: toCalendarDay(assignment.startedAt),
-      endedAt: toOptionalCalendarDay(assignment.endedAt),
+      startedAt: toFormDate(assignment.startedAt),
+      endedAt: toOptionalFormDate(assignment.endedAt),
     })),
     teams: row.teams.map((teamRow) => ({
       id: teamRow.id,
@@ -134,13 +129,13 @@ export async function getProject(
         teamMembershipId: membership.id,
         member: membership.member,
         role: membership.roleDefinition,
-        joinedAt: toCalendarDay(membership.joinedAt),
-        leftAt: toOptionalCalendarDay(membership.leftAt),
+        joinedAt: toFormDate(membership.joinedAt),
+        leftAt: toOptionalFormDate(membership.leftAt),
       })),
     })),
     statusHistory: row.statusHistory.map(({ status, createdAt }) => ({
       status,
-      since: toCalendarDay(createdAt),
+      since: toFormDate(createdAt),
     })),
   };
 }
