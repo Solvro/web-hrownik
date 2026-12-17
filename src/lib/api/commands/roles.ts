@@ -1,6 +1,8 @@
+import { eq } from "drizzle-orm";
 import * as z from "zod";
 
-import type { roleAssignment } from "@/db/schema/roles";
+import { db } from "@/db";
+import { roleAssignment } from "@/db/schema/roles";
 import { toFormDate } from "@/lib/members/role-assignments";
 import { OperationError } from "@/lib/operation-error";
 import {
@@ -8,7 +10,12 @@ import {
   prepareUpdateRoleAssignment,
 } from "@/lib/roles/operations";
 
-import { assertNotInFuture, dateInput } from "./dates";
+import {
+  assertEndNotInFuture,
+  assertRoleStart,
+  dateInput,
+  today,
+} from "./dates";
 import type { WriteCommand } from "./define";
 import { defineCommand } from "./define";
 import { assertAnyChange, idInput, nullToEmpty } from "./input";
@@ -53,7 +60,7 @@ function assignmentOutcome(row: typeof roleAssignment.$inferSelect) {
       `/members/${row.memberId}`,
       ...(row.boardTermId === null ? [] : ["/boards"]),
       ...(row.sectionId === null ? [] : [`/sections/${row.sectionId}`]),
-      ...(row.projectId === null ? [] : [`/projects/${row.projectId}`]),
+      ...(row.projectId === null ? [] : ["/projects"]),
     ],
   };
 }
@@ -69,22 +76,28 @@ export const assignRoleCommand = defineCommand({
     memberId: idInput("ID osoby."),
     roleDefinitionId: idInput("ID definicji roli."),
     ...roleTargetShape,
-    startedAt: dateInput("Data początku, domyślnie dzisiaj."),
+    startedAt: dateInput(
+      "Data początku, domyślnie dzisiaj. Rola działa od razu po zapisaniu, więc data z przyszłości jest możliwa tylko w nadchodzącej kadencji.",
+    ),
     endedAt: dateInput(
       "Data końca, tylko przy dopisywaniu zakończonej roli do historii. Wymaga daty początku.",
     ),
   }),
   prepare: async (actor, { memberId, ...values }) => {
     assertSingleTarget(values);
-    assertNotInFuture(values.endedAt);
+    assertEndNotInFuture(values.endedAt);
     if (values.endedAt !== undefined && values.startedAt === undefined) {
       throw new OperationError(
         "invalid",
         "Podaj datę początku zakończonej roli.",
       );
     }
+    await assertRoleStart(values.startedAt, values.boardTermId);
     return {
-      change: await prepareAssignRole(actor, memberId, values),
+      change: await prepareAssignRole(actor, memberId, {
+        startedAt: today(),
+        ...values,
+      }),
       outcome: assignmentOutcome,
     };
   },
@@ -106,7 +119,14 @@ export const updateRoleAssignmentCommand = defineCommand({
   }),
   prepare: async (actor, { roleAssignmentId, ...values }) => {
     assertAnyChange(values);
-    assertNotInFuture(values.endedAt);
+    assertEndNotInFuture(values.endedAt);
+    if (values.startedAt !== undefined) {
+      const current = await db.query.roleAssignment.findFirst({
+        columns: { boardTermId: true },
+        where: eq(roleAssignment.id, roleAssignmentId),
+      });
+      await assertRoleStart(values.startedAt, current?.boardTermId);
+    }
     return {
       change: await prepareUpdateRoleAssignment(
         actor,

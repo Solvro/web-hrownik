@@ -15,12 +15,15 @@ import {
   toFormDate,
 } from "@/lib/members/role-assignments";
 import { OperationError } from "@/lib/operation-error";
-import { can, canManageProject } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
+import { assertCanManageProject } from "@/lib/projects/authorize";
 import {
   ROLE_HIERARCHY_DENIED,
   computeAuthority,
+  isUpcomingTerm,
   snapshot,
 } from "@/lib/roles/hierarchy";
+import { UPCOMING_TERM_DENIED } from "@/lib/roles/messages";
 import type {
   RoleAssignmentDates,
   RoleAssignmentDraft,
@@ -49,11 +52,8 @@ export function assertCanWriteRoles(actor: Actor): void {
 function assertCanManageAssignment(actor: Actor, projectId: string | null) {
   if (projectId === null) {
     assertCanWriteRoles(actor);
-  } else if (!canManageProject(actor.permissions, projectId)) {
-    throw new OperationError(
-      "forbidden",
-      "Brak uprawnień do zarządzania tym projektem.",
-    );
+  } else {
+    assertCanManageProject(actor, projectId);
   }
 }
 
@@ -128,6 +128,23 @@ async function assertNotHeldAlready(
       throw new OperationError("forbidden", ROLE_HIERARCHY_DENIED);
     }
     throw new OperationError("conflict", "Ta osoba ma już tę rolę.");
+  }
+}
+
+async function assertCanChangeTerm(
+  tx: Transaction,
+  actor: Actor,
+  boardTermId: string | null,
+) {
+  if (boardTermId === null) {
+    return;
+  }
+  const state = await snapshot(tx);
+  if (
+    isUpcomingTerm(state, boardTermId, new Date()) &&
+    !computeAuthority(state, actor.permissions.memberId).isTop
+  ) {
+    throw new OperationError("forbidden", UPCOMING_TERM_DENIED);
   }
 }
 
@@ -260,6 +277,13 @@ export async function prepareUpdateRoleAssignment(
       }
       if (endedAt === null && current.endedAt !== null) {
         await assertNotHeldAlready(tx, actor, current, current.id);
+      }
+      // The hierarchy guard doesn't look at start dates.
+      if (
+        current.endedAt === null &&
+        startedAt.getTime() !== current.startedAt.getTime()
+      ) {
+        await assertCanChangeTerm(tx, actor, current.boardTermId);
       }
       return setDates(tx, roleAssignmentId, { startedAt, endedAt });
     },

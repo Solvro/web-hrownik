@@ -1,9 +1,10 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import type { Transaction } from "@/db";
 import { db } from "@/db";
 import { externalAccount } from "@/db/schema/access";
-import { member } from "@/db/schema/members";
+import { member, memberEmail } from "@/db/schema/members";
+import { roleAssignment } from "@/db/schema/roles";
 import type { PreparedChange } from "@/lib/access/prepared-change";
 import { resolveGithubAccount } from "@/lib/access/providers/github-identity";
 import { recordGithubLoginCheck } from "@/lib/access/providers/github-missing-logins";
@@ -12,10 +13,12 @@ import { isGithubConfigured } from "@/lib/integrations/github";
 import { runOnboardingAutomations } from "@/lib/onboarding";
 import { OperationError } from "@/lib/operation-error";
 import { can, canEditOwnProfile } from "@/lib/permissions";
+import { computeAuthority, snapshot } from "@/lib/roles/hierarchy";
 import type { MemberFormValues } from "@/lib/schemas/members";
 import { memberFormSchema, memberSelfEditSchema } from "@/lib/schemas/members";
 import { emptyToNull } from "@/lib/utils";
 
+import type { NewMemberRoleAssignment } from "./create-member";
 import { createMemberRecord } from "./create-member";
 import { assertDiscordHintEditable } from "./discord-hint";
 import { resolveMemberRoleAssignments } from "./role-assignments";
@@ -42,6 +45,79 @@ async function requireMember(
   return row;
 }
 
+async function roleDefinitionsWithoutSection(
+  memberId: string,
+): Promise<Set<string>> {
+  const rows = await db.query.roleAssignment.findMany({
+    columns: { roleDefinitionId: true },
+    where: and(
+      eq(roleAssignment.memberId, memberId),
+      isNull(roleAssignment.sectionId),
+    ),
+  });
+  return new Set(rows.map(({ roleDefinitionId }) => roleDefinitionId));
+}
+
+function assertNoRepeatedRole(rows: readonly NewMemberRoleAssignment[]) {
+  const active = rows
+    .filter(({ endedAt }) => endedAt == null)
+    .map((row) =>
+      JSON.stringify([row.roleDefinitionId, row.boardTermId, row.sectionId]),
+    );
+  if (new Set(active).size < active.length) {
+    throw new OperationError("invalid", "Ta sama rola jest podana dwa razy.");
+  }
+}
+
+/** The set of login addresses, in a comparable form. */
+function loginsOf(emails: readonly { email: string; kind: string }[]): string {
+  return JSON.stringify(
+    emails
+      .filter(({ kind }) => kind === "login")
+      .map(({ email }) => email.toLowerCase())
+      .toSorted(),
+  );
+}
+
+/**
+ * Whoever signs in with a member's login e-mail or student index becomes that
+ * member (see `getCurrentMember`). Through the API, changing them is limited
+ * like handing out roles: a key must not be a way into a higher account.
+ */
+async function assertCanChangeSignIn(
+  tx: Transaction,
+  actor: Actor,
+  current: MemberRow,
+  values: Partial<MemberFormValues>,
+) {
+  const { memberId: actorId } = actor.permissions;
+  if (actor.source === "ui" || actorId === current.id) {
+    return;
+  }
+  const changesIndex =
+    values.studentIndex !== undefined &&
+    emptyToNull(values.studentIndex) !== current.studentIndex;
+  const changesLogin =
+    values.emails !== undefined &&
+    loginsOf(values.emails) !==
+      loginsOf(
+        await tx.query.memberEmail.findMany({
+          where: eq(memberEmail.memberId, current.id),
+        }),
+      );
+  if (!changesIndex && !changesLogin) {
+    return;
+  }
+  const state = await snapshot(tx);
+  const own = computeAuthority(state, actorId);
+  if (!own.isTop && computeAuthority(state, current.id).rank >= own.rank) {
+    throw new OperationError(
+      "forbidden",
+      "Adresy do logowania i numer indeksu tej osoby może zmienić tylko ktoś z wyższą rolą.",
+    );
+  }
+}
+
 export interface PreparedCreateMember {
   change: PreparedChange<MemberRow>;
   /** Side effects outside the mutation, once the member is saved. */
@@ -58,6 +134,7 @@ export async function prepareCreateMember(
     db,
     values.roleAssignments,
   );
+  assertNoRepeatedRole(roleAssignments);
   // Resolved up front: the mutation runs in a transaction (twice, for the preview).
   const { account: githubAccount, unavailable: githubUnavailable } =
     await resolveGithubAccount(values.githubUsername ?? null);
@@ -197,14 +274,19 @@ export async function prepareUpdateMember(
   // everything else (socials + study data) is self-editable per FEATURES.md.
   const roleAssignments =
     fullAccess && values.roleAssignments !== undefined
-      ? await resolveMemberRoleAssignments(db, values.roleAssignments)
+      ? await resolveMemberRoleAssignments(
+          db,
+          values.roleAssignments,
+          await roleDefinitionsWithoutSection(memberId),
+        )
       : undefined;
   return {
     actor,
     origin: "member.update",
     memberIds: [memberId],
     mutate: async (tx) => {
-      await requireMember(tx, memberId);
+      const current = await requireMember(tx, memberId);
+      await assertCanChangeSignIn(tx, actor, current, values);
       await updateMemberRecord(tx, {
         memberId,
         values,

@@ -12,11 +12,10 @@ import type {
   RoleSettingsAccess,
 } from "@/lib/roles/access";
 import { computeAuthority, isPastTerm, snapshot } from "@/lib/roles/hierarchy";
+import { UPCOMING_TERM_DENIED } from "@/lib/roles/messages";
 
 const hierarchyReason =
   "Ta rola lub grupa ma zbyt wysoki poziom albo uprawnienia, których nie możesz nadawać. Własną rolę zarządu może zmienić tylko inna osoba z zarządu.";
-const upcomingReason =
-  "Przypisania w nadchodzącej kadencji może zmieniać tylko osoba z najwyższym poziomem uprawnień.";
 const allowed: OperationDecision = { allowed: true };
 const decide = (
   permitted: boolean,
@@ -101,7 +100,7 @@ export async function getRoleAssignmentAccess(
         const restriction = !history && upcoming && !authority.isTop;
         const change = decide(
           !restriction && canChange,
-          restriction ? upcomingReason : hierarchyReason,
+          restriction ? UPCOMING_TERM_DENIED : hierarchyReason,
         );
         return {
           change,
@@ -125,7 +124,7 @@ export async function getRoleAssignmentAccess(
           // A start date does not alter anyone's authority. Upcoming boards stay read-only in the UI.
           startDate: decide(
             memberId !== undefined && !restriction,
-            restriction ? upcomingReason : hierarchyReason,
+            restriction ? UPCOMING_TERM_DENIED : hierarchyReason,
           ),
         };
       };
