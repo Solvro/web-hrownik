@@ -106,7 +106,9 @@ export function ApiKeyTable({ apiKeys }: { apiKeys: ApiKeyData[] }) {
                     <Badge
                       variant={key.access === "write" ? "default" : "outline"}
                     >
-                      {key.access === "write" ? "Odczyt i zapis" : "Odczyt"}
+                      {key.access === "write"
+                        ? "Odczyt i zapis"
+                        : "Tylko odczyt"}
                     </Badge>
                   </TableCell>
                   <TableCell>
