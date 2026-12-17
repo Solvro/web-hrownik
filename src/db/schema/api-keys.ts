@@ -1,6 +1,18 @@
-import { integer, pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
+import {
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+} from "drizzle-orm/pg-core";
 
 import { id } from "./columns.helpers";
+import {
+  apiAuditOutcomeEnum,
+  apiAuditSourceEnum,
+  apiKeyAccessEnum,
+} from "./enums";
 import { member } from "./members";
 
 export const apiKey = pgTable("api_key", {
@@ -12,6 +24,9 @@ export const apiKey = pgTable("api_key", {
   // First few characters of the raw secret, kept so the key can be
   // recognized in the list without exposing enough to forge a match.
   keyPrefix: text("key_prefix").notNull(),
+  // Keys issued before writes existed stay read-only (the column default).
+  access: apiKeyAccessEnum("access").notNull().default("read"),
+  // The key acts on this member's behalf, with their current permissions.
   createdByMemberId: text("created_by_member_id").references(() => member.id, {
     onDelete: "set null",
   }),
@@ -38,5 +53,34 @@ export const apiKeyEndpointStat = pgTable(
       table.apiKeyId,
       table.resource,
     ),
+  ],
+);
+
+// Who changed what through the API or MCP. Names of the changed fields only:
+// values would copy personal data. Key name and prefix outlive the key.
+export const apiAuditEvent = pgTable(
+  "api_audit_event",
+  {
+    id: id(),
+    source: apiAuditSourceEnum("source").notNull(),
+    apiKeyId: text("api_key_id").references(() => apiKey.id, {
+      onDelete: "set null",
+    }),
+    apiKeyName: text("api_key_name").notNull(),
+    apiKeyPrefix: text("api_key_prefix").notNull(),
+    actorMemberId: text("actor_member_id").references(() => member.id, {
+      onDelete: "set null",
+    }),
+    command: text("command").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id"),
+    changedFields: text("changed_fields").array().notNull(),
+    outcome: apiAuditOutcomeEnum("outcome").notNull(),
+    errorCode: text("error_code"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("api_audit_event_created_at_idx").on(table.createdAt),
+    index("api_audit_event_entity_idx").on(table.entityType, table.entityId),
   ],
 );
