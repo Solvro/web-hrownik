@@ -119,7 +119,7 @@ Nie daje to gwarancji, że człowiek zobaczył podgląd, bo agent może potwierd
 
 ## Audyt
 
-Tabela `api_audit_event`: źródło (REST albo MCP), klucz, właściciel, komenda, rekord, nazwy zmienionych pól i wynik. Bez wartości pól, żeby nie kopiować danych osobowych. Udana zmiana zapisuje wpis w tej samej transakcji, odrzucona osobno. Operacje na platformach mają `origin` z prefiksem `api.` albo `mcp.`.
+Tabela `api_audit_event`: źródło (REST albo MCP), klucz, właściciel, komenda, rekord, nazwy zmienionych pól i wynik. Bez wartości pól, żeby nie kopiować danych osobowych. Udana zmiana zapisuje wpis w tej samej transakcji, odrzucona osobno. Nie zapisujemy podglądów ani żądań, których treści nie da się odczytać. Operacje na platformach mają `origin` z prefiksem `api.` albo `mcp.`.
 
 ## Kolejność prac
 

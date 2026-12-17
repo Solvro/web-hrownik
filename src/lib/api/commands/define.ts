@@ -32,7 +32,7 @@ export interface CommandOutcome {
 export interface PreparedCommand<T> {
   change: PreparedChange<T>;
   outcome: (result: T) => CommandOutcome;
-  /** Side effects outside the database, after the commit. Must not throw. */
+  /** Best-effort side effects after the commit; a failure is only logged. */
   afterCommit?: (result: T) => Promise<void>;
 }
 
@@ -104,10 +104,16 @@ export function defineCommand<Schema extends z.ZodObject, T>(
         return confirmed;
       }
       const { result, ...rest } = confirmed;
-      await afterCommit?.(result);
       const { data, revalidate } = outcome(result);
-      for (const path of revalidate) {
-        revalidatePath(path);
+      // Already saved: an error here must not look like a refused change or
+      // lose a single-use invite link.
+      try {
+        await afterCommit?.(result);
+        for (const path of revalidate) {
+          revalidatePath(path);
+        }
+      } catch (error) {
+        console.error(`[api] ${command.name}: follow-up failed`, error);
       }
       return { ...rest, data };
     },

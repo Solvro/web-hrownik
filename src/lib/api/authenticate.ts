@@ -17,7 +17,10 @@ type ApiKeyAuthResult =
 function unauthorized(message: string): ApiKeyAuthResult {
   return {
     ok: false,
-    response: NextResponse.json({ error: message }, { status: 401 }),
+    response: NextResponse.json(
+      { code: "unauthorized", error: message },
+      { status: 401 },
+    ),
   };
 }
 

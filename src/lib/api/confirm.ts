@@ -17,6 +17,7 @@ import type {
 import type { PreparedChange } from "@/lib/access/prepared-change";
 import { commitChange, previewChange } from "@/lib/access/prepared-change";
 import type { AccessProviderKey, PlannedOperation } from "@/lib/access/types";
+import { describeActionError } from "@/lib/action-error";
 import type { Confirmation } from "@/lib/schemas/api-confirmation";
 
 export interface DescribedOperation {
@@ -25,6 +26,8 @@ export interface DescribedOperation {
   account: string | null;
   /** Takes access away. */
   destructive: boolean;
+  /** A further effect or condition, e.g. an invitation sent along the way. */
+  note: string | null;
 }
 
 export interface PlatformPreview {
@@ -83,6 +86,10 @@ function describePlanned(
         : (labels.members[operation.memberId] ?? null),
     account: operation.account === null ? null : accountName(operation.account),
     destructive: isDestructiveOperation(operation),
+    note:
+      operation.precondition === null
+        ? null
+        : describePrecondition(operation.precondition, operation.target),
   };
 }
 
@@ -122,7 +129,11 @@ function describeExecutions(
           ? null
           : (labels.members[operation.memberId] ?? null),
       status: operation.status,
-      error: operation.error,
+      // May hold a raw exception message, kept for the operation history.
+      error:
+        operation.error === null
+          ? null
+          : describeActionError(operation.error).description,
       inviteUrl: operation.inviteUrl,
     })),
   }));
@@ -135,7 +146,23 @@ function describeExecutions(
  */
 export async function runConfirmedChange<T>(
   change: PreparedChange<T>,
-  confirmation: Confirmation | undefined,
+  confirmation?: Confirmation,
+): Promise<ConfirmedChange<T>> {
+  try {
+    return await previewAndCommit(change, confirmation);
+  } catch (error) {
+    // The plan changed between our own preview and the commit, so nothing was
+    // saved. The second run shows the new plan or saves without one.
+    if (error instanceof Error && error.message === STALE_PREVIEW_MESSAGE) {
+      return previewAndCommit(change, confirmation);
+    }
+    throw error;
+  }
+}
+
+async function previewAndCommit<T>(
+  change: PreparedChange<T>,
+  confirmation?: Confirmation,
 ): Promise<ConfirmedChange<T>> {
   const preview = await previewChange(change);
   const decisions = confirmation?.platforms ?? {};
@@ -145,9 +172,15 @@ export async function runConfirmedChange<T>(
     ({ key, operations }) =>
       operations.length > 0 && decisions[key] === undefined,
   );
-  const stale = preview.providers.some(({ key, fingerprint }) => {
+  // With nothing left to do on the platform (e.g. the same call repeated after
+  // a lost response) there is nothing to confirm again.
+  const stale = preview.providers.some(({ key, operations, fingerprint }) => {
     const decision = decisions[key];
-    return decision?.apply === true && decision.fingerprint !== fingerprint;
+    return (
+      operations.length > 0 &&
+      decision?.apply === true &&
+      decision.fingerprint !== fingerprint
+    );
   });
   if (undecided || stale) {
     return {
