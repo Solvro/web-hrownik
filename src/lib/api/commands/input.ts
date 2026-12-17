@@ -22,6 +22,11 @@ export function clearableText(description: string) {
     .meta({ description: `${description} Wartość null czyści pole.` });
 }
 
+/** An optional text field when creating; null is the same as omitting it. */
+export function optionalText(description: string) {
+  return z.string().trim().nullable().optional().meta({ description });
+}
+
 /** Forms represent an empty field as "", the API as null. */
 export function nullToEmpty<T extends Record<string, unknown>>(
   values: T,

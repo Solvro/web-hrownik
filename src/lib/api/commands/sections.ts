@@ -7,7 +7,13 @@ import {
 } from "@/lib/sections/operations";
 
 import { defineCommand } from "./define";
-import { assertAnyChange, clearableText, idInput, nullToEmpty } from "./input";
+import {
+  assertAnyChange,
+  clearableText,
+  idInput,
+  nullToEmpty,
+  optionalText,
+} from "./input";
 
 function sectionOutcome({
   id,
@@ -31,7 +37,7 @@ export const createSectionCommand = defineCommand({
       .string()
       .trim()
       .meta({ description: "Nazwa sekcji, niepowtarzalna." }),
-    description: clearableText("Krótki opis sekcji."),
+    description: optionalText("Krótki opis sekcji."),
   }),
   prepare: (actor, input) => ({
     change: prepareCreateSection(actor, nullToEmpty(input)),

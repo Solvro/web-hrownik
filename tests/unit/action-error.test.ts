@@ -94,6 +94,7 @@ describe("describeActionError", () => {
 
   it.each([
     ["Nie znaleziono roli członka sekcji.", "Nie znaleziono"],
+    ["Nie znaleziono roli.", "Nie znaleziono"],
     ["Tylko zarząd może tworzyć projekty.", "Brak uprawnień"],
     ["Brak uprawnień do edycji tego profilu.", "Brak uprawnień"],
     ["Podaj nazwę zespołu.", "Nie udało się wykonać operacji"],

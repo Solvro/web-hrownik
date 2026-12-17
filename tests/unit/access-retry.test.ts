@@ -17,10 +17,10 @@ describe("retryOnSerializationFailure", () => {
     expect(run).toHaveBeenCalledTimes(3);
   });
 
-  it("gives up after 3 attempts", async () => {
+  it("gives up after 8 attempts", async () => {
     const run = vi.fn().mockRejectedValue(wrapped());
     await expect(retryOnSerializationFailure(run)).rejects.toBeDefined();
-    expect(run).toHaveBeenCalledTimes(3);
+    expect(run).toHaveBeenCalledTimes(8);
   });
 
   it("does not retry other errors", async () => {
