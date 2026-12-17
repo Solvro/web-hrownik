@@ -116,7 +116,26 @@ Both use keys from **Ustawienia → Klucze API**, sent as `Authorization: Bearer
 
 ### REST
 
-`GET` endpoints under `/api/v1` (`/members`, `/projects`, `/sections`, `/boards`) work with any key. Write endpoints use `POST` to create and `PATCH` to edit, and need a write key. An edit changes only the fields you send; `null` clears a field. Permanent deletion is only available in the app.
+`GET` endpoints under `/api/v1` (`/members`, `/projects`, `/sections`, `/boards`, `/roles`) work with any key. Write endpoints use `POST` to create and `PATCH` to edit, and need a write key. Permanent deletion is only available in the app.
+
+| Request                                                  | Same as MCP tool                        |
+| -------------------------------------------------------- | --------------------------------------- |
+| `POST /members`, `PATCH /members/:id`                    | `create_member`, `update_member`        |
+| `POST /role-assignments`, `PATCH /role-assignments/:id`  | `assign_role`, `update_role_assignment` |
+| `POST /sections`, `PATCH /sections/:id`                  | `create_section`, `update_section`      |
+| `POST /projects`, `PATCH /projects/:id`                  | `create_project`, `update_project`      |
+| `POST /projects/:id/teams`, `PATCH /teams/:id`           | `create_team`, `update_team`            |
+| `POST /teams/:id/members`, `PATCH /team-memberships/:id` | `add_team_member`, `update_team_member` |
+
+The body is that tool's input without the ID from the path; the MCP server's `tools/list` describes every field. For example, putting someone in a section:
+
+```bash
+curl -X POST "$NEXT_PUBLIC_APP_URL/api/v1/role-assignments" \
+  -H "Authorization: Bearer hrk_…" -H "Content-Type: application/json" \
+  -d '{"memberId":"…","roleDefinitionId":"<„członek” from /roles?scope=section>","sectionId":"…"}'
+```
+
+An edit changes only the fields you send; `null` clears a field. `emails` replaces the whole list; `GET /members/:id` shows it to keys that may edit it. Dates are days (`YYYY-MM-DD`, Europe/Warsaw). A role works as soon as it is saved, so start and end dates can't be in the future, except for roles in an upcoming board term.
 
 A change that affects Discord or GitHub answers `428` and saves nothing. The response lists the platform changes. Repeat the same request with a decision for each platform:
 

@@ -5,10 +5,10 @@ import { db } from "@/db";
 import { roleAssignment } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
 import { idInput } from "@/lib/api/commands/input";
+import { toFormDate, toOptionalFormDate } from "@/lib/members/role-assignments";
 import { OperationError } from "@/lib/operation-error";
 
 import type { Reader } from "./shared";
-import { toCalendarDay, toOptionalCalendarDay } from "./shared";
 
 export const getSectionInputSchema = z.strictObject({
   sectionId: idInput("ID sekcji."),
@@ -48,8 +48,8 @@ export async function getSection(
       roleAssignmentId: assignment.id,
       member: assignment.member,
       role: assignment.roleDefinition,
-      startedAt: toCalendarDay(assignment.startedAt),
-      endedAt: toOptionalCalendarDay(assignment.endedAt),
+      startedAt: toFormDate(assignment.startedAt),
+      endedAt: toOptionalFormDate(assignment.endedAt),
     })),
   };
 }
