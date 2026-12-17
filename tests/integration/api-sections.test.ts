@@ -137,6 +137,10 @@ describe("pOST /sections", () => {
   it("reports a taken name as a conflict", async () => {
     const response = await post({ name: "Backend" });
     expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: "Sekcja o tej nazwie już istnieje.",
+      issues: [{ path: "name" }],
+    });
   });
 
   it.each([

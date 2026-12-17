@@ -25,18 +25,62 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
 };
 
 /** drizzle wraps driver errors, keeping the original in `cause`. */
-function postgresCode(error: unknown): string | null {
+function postgresError(
+  error: unknown,
+): { code: string; constraint: string | null } | null {
   for (const candidate of [
     error,
     (error as { cause?: unknown } | null)?.cause,
   ]) {
     const code = (candidate as { code?: unknown } | null | undefined)?.code;
     if (typeof code === "string" && /^[0-9A-Z]{5}$/u.test(code)) {
-      return code;
+      const { constraint_name: constraint } = candidate as {
+        constraint_name?: unknown;
+      };
+      return {
+        code,
+        constraint: typeof constraint === "string" ? constraint : null,
+      };
     }
   }
   return null;
 }
+
+/** Says which value is the problem, so a client can correct the request. */
+const CONSTRAINT_ERRORS: Partial<
+  Record<string, { code: ApiErrorCode; error: string; path: string }>
+> = {
+  section_name_unique: {
+    code: "conflict",
+    error: "Sekcja o tej nazwie już istnieje.",
+    path: "name",
+  },
+  project_slug_unique: {
+    code: "conflict",
+    error: "Projekt z tym slugiem już istnieje.",
+    path: "slug",
+  },
+  member_email_email_unique: {
+    code: "conflict",
+    error: "Ten adres e-mail jest już przypisany albo podany dwa razy.",
+    path: "emails",
+  },
+  member_parent_id_member_id_fk: {
+    code: "not_found",
+    error: "Nie znaleziono osoby podanej w parentId.",
+    path: "parentId",
+  },
+  role_assignment_section_id_section_id_fk: {
+    code: "not_found",
+    error: "Nie znaleziono sekcji.",
+    path: "sectionId",
+  },
+  role_assignment_board_term_id_board_term_id_fk: {
+    code: "not_found",
+    error: "Nie znaleziono kadencji zarządu.",
+    path: "boardTermId",
+  },
+};
 
 const POSTGRES_ERRORS: Partial<
   Record<string, { code: ApiErrorCode; error: string }>
@@ -96,7 +140,13 @@ export function describeApiError(error: unknown): ApiErrorBody {
       error: "Dane zmieniły się w międzyczasie. Spróbuj ponownie.",
     };
   }
-  const known = POSTGRES_ERRORS[postgresCode(error) ?? ""];
+  const postgres = postgresError(error);
+  const violated = CONSTRAINT_ERRORS[postgres?.constraint ?? ""];
+  if (violated !== undefined) {
+    const { path, ...described } = violated;
+    return { ...described, issues: [{ path, message: described.error }] };
+  }
+  const known = POSTGRES_ERRORS[postgres?.code ?? ""];
   if (known !== undefined) {
     return known;
   }
