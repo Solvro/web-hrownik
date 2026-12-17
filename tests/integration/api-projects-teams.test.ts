@@ -296,6 +296,7 @@ describe("editing a project", () => {
     expect(await findProject()).toMatchObject({
       status: "active",
       reportDriveUrl: "https://example.com/raport",
+      endedAt: null,
     });
   });
 
@@ -409,6 +410,18 @@ describe("teams", () => {
     expect(renamed.status).toBe(200);
     expect(renamed.body.data?.name).toBe("API");
     expect(revalidated.paths).toContain("/projects/topwr");
+
+    const repeated = await call(postTeamRoute, projectId, { name: "API" });
+    expect(repeated.status).toBe(409);
+    const second = await call(postTeamRoute, projectId, { name: "Mobile" });
+    const clash = await call(patchTeamRoute, second.body.data?.id ?? "", {
+      name: "API",
+    });
+    expect(clash.status).toBe(409);
+    const unchanged = await call(patchTeamRoute, created.body.data?.id ?? "", {
+      name: "API",
+    });
+    expect(unchanged.status).toBe(200);
   });
 
   it("reports missing projects, teams and memberships", async () => {

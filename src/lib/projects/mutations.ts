@@ -405,7 +405,8 @@ export function assertReportAllowed(
 
 /**
  * Changes only the given fields; roles, teams and repositories stay. Completing
- * the project sets its end date, as adding a status entry does.
+ * the project sets its end date, as adding a status entry does; a project that
+ * isn't completed has none.
  */
 export async function updateProjectDetails(
   tx: Transaction,
@@ -418,6 +419,7 @@ export async function updateProjectDetails(
   const completes = status === "completed" && before.status !== "completed";
   const after = await saveProjectFields(tx, before, values, {
     ...(completes && { endedAt: new Date() }),
+    ...(status !== "completed" && { endedAt: null }),
   });
   return { before, after };
 }
