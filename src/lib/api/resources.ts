@@ -2,6 +2,7 @@ import { db } from "@/db";
 import { boardTerm } from "@/db/schema/boards";
 import { member } from "@/db/schema/members";
 import { project } from "@/db/schema/projects";
+import { roleDefinition } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
 
 interface RelationSpec {
@@ -17,6 +18,10 @@ type SectionQueryConfiguration = Parameters<
 >[0];
 type BoardTermQueryConfiguration = Parameters<
   typeof db.query.boardTerm.findMany
+>[0];
+
+type RoleQueryConfiguration = Parameters<
+  typeof db.query.roleDefinition.findMany
 >[0];
 
 const memberRelations: RelationSpec = {};
@@ -171,4 +176,25 @@ export const boardApiConfig = {
   defaultSort: "name",
   searchable: ["name", "description"],
   relations: boardTermRelations,
+};
+
+/** What can be assigned; permission groups stay private. */
+export const roleApiConfig = {
+  query: {
+    findMany: (configuration: object) =>
+      db.query.roleDefinition.findMany(configuration as RoleQueryConfiguration),
+    findFirst: (configuration: object) =>
+      db.query.roleDefinition.findFirst(
+        configuration as RoleQueryConfiguration,
+      ),
+  },
+  resource: "roles",
+  table: roleDefinition,
+  columns: {
+    id: roleDefinition.id,
+    name: roleDefinition.name,
+    scope: roleDefinition.scope,
+  },
+  defaultSort: "name",
+  searchable: ["name"],
 };
