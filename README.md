@@ -109,3 +109,42 @@ curl -X POST -H "Authorization: Bearer $CRON_SECRET" "$NEXT_PUBLIC_APP_URL/api/v
 1. Deploy with the variables above and run the migrations.
 2. Run the first scan (`access-scan`).
 3. Review the discovered accounts, proposed mappings and rules in the integration settings before applying anything. Nothing is changed on Discord or GitHub until you confirm a diff.
+
+## API and MCP
+
+Both use keys from **Ustawienia → Klucze API**, sent as `Authorization: Bearer hrk_…`. A key acts on behalf of the member who created it, with their current permissions. Its own access is either read-only or read and write.
+
+### REST
+
+`GET` endpoints under `/api/v1` (`/members`, `/projects`, `/sections`, `/boards`) work with any key. Write endpoints use `POST` to create and `PATCH` to edit, and need a write key. An edit changes only the fields you send; `null` clears a field. Permanent deletion is only available in the app. The full list of endpoints is in [`mcp-plan.md`](mcp-plan.md).
+
+A change that affects Discord or GitHub answers `428` and saves nothing. The response lists the platform changes. Repeat the same request with a decision for each platform:
+
+```json
+{
+  "name": "…",
+  "confirmation": {
+    "platforms": {
+      "github": { "apply": true, "fingerprint": "<from the response>" },
+      "discord": { "apply": false }
+    }
+  }
+}
+```
+
+### MCP
+
+The MCP server is at `/api/v1/mcp` (Streamable HTTP). Every write endpoint is also a tool, next to tools for searching and reading. A read-only key doesn't see the write tools.
+
+```bash
+claude mcp add --transport http hrownik "$NEXT_PUBLIC_APP_URL/api/v1/mcp" \
+  --header "Authorization: Bearer hrk_…"
+```
+
+The client has to support custom headers; OAuth isn't available.
+
+### Adding an operation
+
+1. Put the permission check, validation and database change in `src/lib/<domain>/operations.ts` and call it from the server action.
+2. Describe it with `defineCommand` in `src/lib/api/commands/` and add it to `WRITE_COMMANDS`. This makes it an MCP tool.
+3. Add a REST route that calls `handleCommand`.

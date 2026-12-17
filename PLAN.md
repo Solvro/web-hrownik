@@ -223,20 +223,27 @@ role_definition_permission_group (src/db/schema/roles.ts)  role_definition_id, p
 - Katalog grantów w kodzie — `src/lib/permissions/catalog.ts` (`PERMISSION_RESOURCES`, `PERMISSION_MATRIX_COLUMNS`, `grantKey`, `isValidGrant`): `members`, `boards`, `sections`, `projects`, `roles` (`read`/`write`) oraz `project_team:lead`. Kto ma które granty — tylko w bazie.
 - Akcje `src/actions/permission-groups.ts`: `createPermissionGroup`, `updatePermissionGroup`, `deletePermissionGroup`, `setPermissionGrant`; UI: `roles-permissions-tabs.tsx`, `permission-matrix.tsx`, `permission-group-form.tsx`, `role-list.tsx`, `role-form.tsx` (`src/components/settings/`).
 
-### Publiczne API tylko do odczytu (`/api/v1`, `/settings/api-keys`)
+### API i MCP (`/api/v1`, `/settings/api-keys`)
 
 ```
 api_key (src/db/schema/api-keys.ts)
-  id, name, key_hash (sha256, unique), key_prefix, created_by_member_id
+  id, name, key_hash (sha256, unique), key_prefix, access (read | write), created_by_member_id
   request_count, last_used_at, created_at
 
 api_key_endpoint_stat (src/db/schema/api-keys.ts)
   id, api_key_id, resource, request_count, last_used_at  (unique para klucz/zasób)
+
+api_audit_event (src/db/schema/api-keys.ts)
+  id, source (api | mcp), api_key_id, api_key_name, api_key_prefix, actor_member_id
+  command, entity_type, entity_id, changed_fields, outcome (saved | rejected), error_code, created_at
 ```
 
 - Klucze: `createApiKey`, `deleteApiKey` (`src/actions/api-keys.ts`), `generateApiKeySecret`, `hashApiKeySecret`, `getApiKeyDisplayPrefix` (`src/lib/api-keys.ts`); surowy klucz pokazywany tylko raz.
 - Autoryzacja: `authenticateApiKey` (`src/lib/api/authenticate.ts`) — `Authorization: Bearer <klucz>`, zliczanie użyć per zasób.
-- Endpointy (`GET`): `/api/v1/members[/id]`, `/api/v1/projects[/id]`, `/api/v1/sections[/id]`, `/api/v1/boards[/id]`, `/api/v1/boards/active` — przez `listReadOnly` / `getReadOnly` (`src/lib/api/read-only.ts`; paginacja `page`/`pageSize` lub `limit`/`offset`, relacje przez `include`) z konfiguracjami `memberApiConfig`, `projectApiConfig`, `sectionApiConfig`, `boardApiConfig` (`src/lib/api/resources.ts`). Prywatne pola członka (notatki HR itp.) nie są zwracane.
+- Odczyt (`GET`): `/api/v1/members[/id]`, `/api/v1/projects[/id]`, `/api/v1/sections[/id]`, `/api/v1/boards[/id]`, `/api/v1/boards/active` — przez `listReadOnly` / `getReadOnly` (`src/lib/api/read-only.ts`; paginacja `page`/`pageSize` lub `limit`/`offset`, relacje przez `include`) z konfiguracjami `memberApiConfig`, `projectApiConfig`, `sectionApiConfig`, `boardApiConfig` (`src/lib/api/resources.ts`). Prywatne pola członka (notatki HR itp.) nie są zwracane.
+- Zapis (`POST`, `PATCH`): komendy z `src/lib/api/commands/` (`WRITE_COMMANDS`) przez `handleCommand`. Klucz musi mieć dostęp `write` i działa z uprawnieniami osoby, która go utworzyła. Zmiany na platformach wymagają potwierdzenia (`runConfirmedChange`), a każda próba zapisu trafia do `api_audit_event`. Bez trwałego usuwania.
+- MCP: `/api/v1/mcp` (`src/lib/mcp/`), te same komendy jako narzędzia oraz narzędzia odczytu oparte na `src/lib/api/queries/`. E-maile, numer indeksu, podany login Discord i notatki HR widzi tylko klucz `write`, którego właściciel ma `members:write`.
+- Szczegóły i lista endpointów: `mcp-plan.md`.
 
 ### Panel GitHub (`/settings/github`)
 

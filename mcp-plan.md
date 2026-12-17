@@ -72,7 +72,7 @@ Każda komenda z tabeli powyżej jest narzędziem o tej samej nazwie. Klucz tylk
 | `get_project`        | Dane, role projektowe, zespoły ze składem, repozytoria, historia statusów                |
 | `get_section`        | Dane i skład sekcji                                                                      |
 
-E-maile i notatki HR dostaje tylko klucz `write`, którego właściciel ma `members:write`. Dzięki temu wcześniejsze klucze nie zyskują danych, których REST im nie pokazuje.
+E-maile, numer indeksu, podany login Discord i notatki HR dostaje tylko klucz `write`, którego właściciel ma `members:write`. Dzięki temu wcześniejsze klucze nie zyskują danych, których REST im nie pokazuje.
 
 Członkostwo w sekcji to rola „członek” o zakresie `section`. Tabela `member_section` nie jest źródłem tych danych.
 
