@@ -1,9 +1,8 @@
-import { eq } from "drizzle-orm";
 import * as z from "zod";
 
 import { db } from "@/db";
-import { boardSettings } from "@/db/schema/boards";
 import { OperationError } from "@/lib/operation-error";
+import { isUpcomingTerm, snapshot } from "@/lib/roles/hierarchy";
 
 const EARLIEST_DATE = "1900-01-01";
 
@@ -47,7 +46,7 @@ export function assertStartNotInFuture(date: string | undefined): void {
   }
 }
 
-/** A role in an upcoming board term grants nothing until the term is active. */
+/** A role in an upcoming board term grants nothing until the term starts. */
 export async function assertRoleStart(
   date: string | undefined,
   boardTermId: string | null | undefined,
@@ -56,10 +55,11 @@ export async function assertRoleStart(
     return;
   }
   if (boardTermId != null) {
-    const settings = await db.query.boardSettings.findFirst({
-      where: eq(boardSettings.id, "singleton"),
-    });
-    if (settings?.activeBoardTermId !== boardTermId) {
+    const upcoming = await db.transaction(
+      async (tx) => isUpcomingTerm(await snapshot(tx), boardTermId, new Date()),
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    );
+    if (upcoming) {
       return;
     }
   }

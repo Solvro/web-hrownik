@@ -3,6 +3,7 @@ import type * as z from "zod";
 
 import type { DatabaseExecutor } from "@/db";
 import { roleDefinition } from "@/db/schema/roles";
+import { parseFormDate } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
 import type { roleAssignmentFieldSchema } from "@/lib/schemas/members";
 
@@ -10,23 +11,12 @@ import type { NewMemberRoleAssignment } from "./create-member";
 
 export type RoleAssignmentField = z.infer<typeof roleAssignmentFieldSchema>;
 
-/** The inverse of `parseFormDate`. */
-export function toFormDate(date: Date): string {
-  const part = (value: number) => String(value).padStart(2, "0");
-  return `${String(date.getFullYear()).padStart(4, "0")}-${part(date.getMonth() + 1)}-${part(date.getDate())}`;
-}
-
-export function toOptionalFormDate(date: Date | null): string | null {
-  return date === null ? null : toFormDate(date);
-}
-
-/** Form dates are local calendar days. */
-export function parseFormDate(value: string | undefined): Date | null {
-  if (value === undefined || value === "") {
-    return null;
-  }
-  return new Date(`${value}T00:00:00`);
-}
+// Kept here as well: pages and forms import them from this module.
+export {
+  parseFormDate,
+  toFormDate,
+  toOptionalFormDate,
+} from "@/lib/form-dates";
 
 function requireTarget(value: string | undefined, message: string): string {
   if (value === undefined || value === "") {
