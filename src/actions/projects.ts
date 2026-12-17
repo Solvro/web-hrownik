@@ -8,154 +8,72 @@ import type * as z from "zod";
 import type { Transaction } from "@/db";
 import { db } from "@/db";
 import { projectRepository, teamRepository } from "@/db/schema/github";
-import { member } from "@/db/schema/members";
-import { project, projectStatus, team, teamMember } from "@/db/schema/projects";
+import { team } from "@/db/schema/projects";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
 import {
   commitWithAccessChanges,
   previewAccessChanges,
 } from "@/lib/access/operations";
+import { commitChange, previewChange } from "@/lib/access/prepared-change";
 import type { CommittedWithRedirect } from "@/lib/access/redirect";
 import { redirectUnlessResultsMatter } from "@/lib/access/redirect";
-import { getCurrentMember } from "@/lib/current-member";
-import { parseFormDate } from "@/lib/form-dates";
-import { repositorySelectionId } from "@/lib/github-repository-id";
+import type { Actor } from "@/lib/actor";
+import { requireCurrentActor } from "@/lib/current-actor";
 import { syncRepositories } from "@/lib/integrations/github-activity";
 import type { SyncResult } from "@/lib/integrations/github-activity";
+import { assertCanManageProject } from "@/lib/projects/authorize";
+import type { ProjectStatusValue } from "@/lib/projects/mutations";
 import {
-  assertRepositoriesUnlinked,
-  requireOrgRepos,
-} from "@/lib/integrations/github-repositories";
-import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
-import type {
-  ProjectRepositoryChange,
-  ProjectStatusValue,
-} from "@/lib/projects/mutations";
+  prepareAddProjectStatus,
+  prepareCreateProject,
+  prepareDeleteProject,
+  prepareDeleteProjectStatus,
+  prepareUpdateProject,
+} from "@/lib/projects/operations";
 import {
-  addProjectStatus,
-  assignMemberToTeam,
-  deleteProjectRecord,
-  deleteProjectStatusRecord,
-  deleteTeamRecord,
-  insertTeamMember,
-  leaveTeam,
-  projectFormMemberIds,
-  projectMemberIds,
-  updateProjectRecord,
-  updateTeamMemberRow,
-} from "@/lib/projects/mutations";
+  prepareAddTeamMember,
+  prepareAssignProjectMemberToTeam,
+  prepareCreateTeam,
+  prepareDeleteTeam,
+  prepareRemoveTeamMember,
+  prepareUpdateTeam,
+  prepareUpdateTeamMember,
+} from "@/lib/projects/team-operations";
 import { accessApprovalsSchema } from "@/lib/schemas/access";
 import { teamRepositoryPermissionSchema } from "@/lib/schemas/github";
 import type { TeamRepositoryPermission } from "@/lib/schemas/github";
-import {
-  addTeamMemberSchema,
-  assignProjectMemberToTeamSchema,
-  projectFormSchema,
-  teamFormSchema,
-  teamMemberDetailsSchema,
-} from "@/lib/schemas/projects";
+import { teamMemberDetailsSchema } from "@/lib/schemas/projects";
 import type {
   ProjectFormValues,
   TeamFormInput,
   TeamMemberDetailsFormValues,
+  assignProjectMemberToTeamSchema,
 } from "@/lib/schemas/projects";
 
+async function requireProjectManager(projectId: string): Promise<Actor> {
+  const actor = await requireCurrentActor();
+  assertCanManageProject(actor, projectId);
+  return actor;
+}
+
 export async function createProject(input: ProjectFormValues) {
-  const currentMember = await getCurrentMember();
-  if (currentMember === null) {
-    throw new Error("Unauthorized");
-  }
-  const permissions = await getMemberPermissions(currentMember.id);
-  if (!can(permissions, "projects", "write")) {
-    throw new Error("Tylko zarząd może tworzyć projekty.");
-  }
-
-  const values = projectFormSchema.parse(input);
-
-  // Resolve GitHub ids before creating anything, so a GitHub outage doesn't
-  // leave a half-created project behind.
-  const matchedRepos = await requireOrgRepos(values.repositoryIds);
-  await assertRepositoriesUnlinked(matchedRepos);
-
-  const created = await db.transaction(async (tx) => {
-    const [projectRow] = await tx
-      .insert(project)
-      .values({
-        name: values.name,
-        slug: values.slug,
-        status: values.status,
-        visibility: values.visibility,
-        productionUrl: emptyToNull(values.productionUrl),
-        driveFolderUrl: emptyToNull(values.driveFolderUrl),
-        projectCardDriveUrl: emptyToNull(values.projectCardDriveUrl),
-        reportDriveUrl:
-          values.status === "completed"
-            ? emptyToNull(values.reportDriveUrl)
-            : null,
-        startedAt: parseFormDate(values.startedAt) ?? new Date(),
-        leaderboardLimit: values.leaderboardLimit,
-        leaderboardIncludeExternal: values.leaderboardIncludeExternal,
-        leaderboardIncludeBots: values.leaderboardIncludeBots,
-      })
-      .returning();
-
-    await tx.insert(projectStatus).values({
-      projectId: projectRow.id,
-      status: values.status,
-    });
-
-    if (values.repositoryIds.length > 0) {
-      await tx
-        .insert(projectRepository)
-        .values(
-          matchedRepos.map((repo) => ({
-            projectId: projectRow.id,
-            githubRepoFullName: repo.fullName,
-            githubRepoId: String(repo.id),
-          })),
-        )
-        .returning();
-    }
-
-    return projectRow;
-  });
-
+  const actor = await requireCurrentActor();
+  const { result } = await commitChange(
+    await prepareCreateProject(actor, input),
+    {},
+  );
   redirect(
-    `/projects/${created.slug}${matchedRepos.length > 0 ? "?ingestActivity=1" : ""}`,
+    `/projects/${result.project.slug}${result.repositoryCount > 0 ? "?ingestActivity=1" : ""}`,
   );
 }
 
-async function prepareUpdateProject(
-  projectId: string,
-  input: ProjectFormValues,
-) {
-  const permissions = await assertCanManageProject(projectId);
-  const values = projectFormSchema.parse(input);
-  const memberIds = await projectFormMemberIds(db, projectId, values);
-  return { permissions, values, memberIds };
-}
-
-/**
- * Platform changes of saving the project form (status, project roles).
- * Repository links don't affect member access, so the preview skips
- * resolving them on GitHub.
- */
+/** Platform changes of saving the project form (status, project roles). */
 export async function previewUpdateProject(
   projectId: string,
   input: ProjectFormValues,
 ): Promise<AccessPreview> {
-  const { permissions, values, memberIds } = await prepareUpdateProject(
-    projectId,
-    input,
-  );
-  const repositories = await resolveProjectRepositories(
-    projectId,
-    values.repositoryIds,
-  );
-  return previewAccessChanges(
-    async (tx) => updateProjectRecord(tx, projectId, values, repositories),
-    { memberIds, permissions },
-  );
+  const actor = await requireCurrentActor();
+  return previewChange(await prepareUpdateProject(actor, projectId, input));
 }
 
 export async function updateProject(
@@ -163,153 +81,55 @@ export async function updateProject(
   input: ProjectFormValues,
   approved: AccessApprovals = {},
 ): Promise<CommittedWithRedirect> {
-  const { permissions, values, memberIds } = await prepareUpdateProject(
-    projectId,
-    input,
-  );
-  const repositories = await resolveProjectRepositories(
-    projectId,
-    values.repositoryIds,
+  const actor = await requireCurrentActor();
+  const { result: addedRepositoryCount, executions } = await commitChange(
+    await prepareUpdateProject(actor, projectId, input),
+    accessApprovalsSchema.parse(approved),
   );
 
-  const { result: addedRepositoryCount, executions } =
-    await commitWithAccessChanges(
-      async (tx) => updateProjectRecord(tx, projectId, values, repositories),
-      {
-        memberIds,
-        permissions,
-        approved: accessApprovalsSchema.parse(approved),
-        origin: "project.update",
-      },
-    );
-
-  revalidatePath(`/projects/${values.slug}`);
+  const slug = input.slug.trim();
+  revalidatePath(`/projects/${slug}`);
   revalidatePath("/settings/github", "layout");
   return redirectUnlessResultsMatter(
-    `/projects/${values.slug}${addedRepositoryCount > 0 ? "?ingestActivity=1" : ""}`,
+    `/projects/${slug}${addedRepositoryCount > 0 ? "?ingestActivity=1" : ""}`,
     executions,
   );
 }
 
-/** Which linked repositories to unlink and which org repositories to link,
- * so the project's repositories match `repositoryIds`. Unlinking
- * takes collected activity and team assignments with it. Everything is
- * validated and resolved on GitHub before the database is touched. */
-async function resolveProjectRepositories(
-  projectId: string,
-  repositoryIds: string[],
-): Promise<ProjectRepositoryChange> {
-  const wanted = new Set(repositoryIds);
-  const current = await db.query.projectRepository.findMany({
-    where: eq(projectRepository.projectId, projectId),
-  });
-  const currentIds = new Set(
-    current.map((repo) => repositorySelectionId(repo)),
-  );
-  const toAdd = [...wanted].filter((id) => !currentIds.has(id));
-  const matched = await requireOrgRepos(toAdd);
-  await assertRepositoriesUnlinked(matched);
-
-  return {
-    removedIds: current
-      .filter((repo) => !wanted.has(repositorySelectionId(repo)))
-      .map((repo) => repo.id),
-    added: matched.map((repo) => ({ fullName: repo.fullName, id: repo.id })),
-  };
-}
-
 export async function createTeam(projectId: string, input: TeamFormInput) {
-  await assertCanManageProject(projectId);
-  const values = teamFormSchema.parse(input);
-
-  await db.insert(team).values({ projectId, ...values });
+  const actor = await requireCurrentActor();
+  const { change } = await prepareCreateTeam(actor, projectId, input);
+  await commitChange(change, {});
   revalidatePath(`/projects/${projectId}`);
 }
 
 export async function updateTeam(teamId: string, input: TeamFormInput) {
-  const teamRow = await db.query.team.findFirst({ where: eq(team.id, teamId) });
-  if (teamRow === undefined) {
-    throw new Error("Nie znaleziono zespołu.");
-  }
-  await assertCanManageProject(teamRow.projectId);
-  const values = teamFormSchema.parse(input);
-
-  await db.update(team).set(values).where(eq(team.id, teamId));
-  revalidatePath(`/projects/${teamRow.projectId}`);
-}
-
-async function prepareDeleteTeam(teamId: string) {
-  const teamRow = await db.query.team.findFirst({
-    where: eq(team.id, teamId),
-    with: { members: true, repositories: true },
-  });
-  if (teamRow === undefined) {
-    throw new Error("Nie znaleziono zespołu.");
-  }
-  const permissions = await assertCanManageProject(teamRow.projectId);
-  if (teamRow.members.length > 0 || teamRow.repositories.length > 0) {
-    throw new Error(
-      "Można usunąć tylko pusty zespół bez członków i repozytoriów.",
-    );
-  }
-  return {
-    permissions,
-    teamRow,
-    // An empty team grants nobody anything; deleting it only drops its rules.
-    memberIds: [] as string[],
-    mutate: async (tx: Transaction) => deleteTeamRecord(tx, teamId),
-  };
+  const actor = await requireCurrentActor();
+  const { project, change } = await prepareUpdateTeam(actor, teamId, input);
+  await commitChange(change, {});
+  revalidatePath(`/projects/${project.id}`);
 }
 
 export async function previewDeleteTeam(
   teamId: string,
 ): Promise<AccessPreview> {
-  const { permissions, memberIds, mutate } = await prepareDeleteTeam(teamId);
-  return previewAccessChanges(mutate, { memberIds, permissions });
+  const actor = await requireCurrentActor();
+  const { change } = await prepareDeleteTeam(actor, teamId);
+  return previewChange(change);
 }
 
 export async function deleteTeam(
   teamId: string,
   approved: AccessApprovals = {},
 ) {
-  const { permissions, teamRow, memberIds, mutate } =
-    await prepareDeleteTeam(teamId);
-  const { executions } = await commitWithAccessChanges(mutate, {
-    memberIds,
-    permissions,
-    approved: accessApprovalsSchema.parse(approved),
-    origin: "team.delete",
-  });
-  revalidatePath(`/projects/${teamRow.projectId}`);
+  const actor = await requireCurrentActor();
+  const { project, change } = await prepareDeleteTeam(actor, teamId);
+  const { executions } = await commitChange(
+    change,
+    accessApprovalsSchema.parse(approved),
+  );
+  revalidatePath(`/projects/${project.id}`);
   return { executions };
-}
-
-async function prepareAddTeamMember(
-  teamId: string,
-  memberId: string,
-  roleDefinitionId: string,
-) {
-  const values = addTeamMemberSchema.parse({ memberId, roleDefinitionId });
-  const teamRow = await db.query.team.findFirst({ where: eq(team.id, teamId) });
-  if (teamRow === undefined) {
-    throw new Error("Nie znaleziono zespołu.");
-  }
-  const permissions = await assertCanManageProject(teamRow.projectId);
-
-  const memberRow = await db.query.member.findFirst({
-    where: eq(member.id, values.memberId),
-  });
-  if (memberRow === undefined) {
-    throw new Error("Nie znaleziono członka.");
-  }
-  return {
-    permissions,
-    teamRow,
-    memberRow,
-    memberIds: [values.memberId],
-    mutate: async (tx: Transaction) =>
-      insertTeamMember(tx, { teamId, ...values }),
-  };
 }
 
 export async function previewAddTeamMember(
@@ -317,12 +137,12 @@ export async function previewAddTeamMember(
   memberId: string,
   roleDefinitionId: string,
 ): Promise<AccessPreview> {
-  const { permissions, memberIds, mutate } = await prepareAddTeamMember(
-    teamId,
+  const actor = await requireCurrentActor();
+  const { change } = await prepareAddTeamMember(actor, teamId, {
     memberId,
     roleDefinitionId,
-  );
-  return previewAccessChanges(mutate, { memberIds, permissions });
+  });
+  return previewChange(change);
 }
 
 export async function addTeamMember(
@@ -331,105 +151,52 @@ export async function addTeamMember(
   roleDefinitionId: string,
   approved: AccessApprovals = {},
 ) {
-  const { permissions, teamRow, memberIds, mutate } =
-    await prepareAddTeamMember(teamId, memberId, roleDefinitionId);
-  const { executions } = await commitWithAccessChanges(mutate, {
-    memberIds,
-    permissions,
-    approved: accessApprovalsSchema.parse(approved),
-    origin: "team.member.add",
+  const actor = await requireCurrentActor();
+  const { project, change } = await prepareAddTeamMember(actor, teamId, {
+    memberId,
+    roleDefinitionId,
   });
-  revalidatePath(`/projects/${teamRow.projectId}`);
+  const { executions } = await commitChange(
+    change,
+    accessApprovalsSchema.parse(approved),
+  );
+  revalidatePath(`/projects/${project.id}`);
   return { executions };
-}
-
-async function prepareAssignProjectMemberToTeam(
-  input: z.input<typeof assignProjectMemberToTeamSchema>,
-) {
-  const values = assignProjectMemberToTeamSchema.parse(input);
-  const permissions = await assertCanManageProject(values.projectId);
-
-  const memberRow = await db.query.member.findFirst({
-    where: eq(member.id, values.memberId),
-  });
-  if (memberRow === undefined) {
-    throw new Error("Nie znaleziono członka.");
-  }
-  return {
-    permissions,
-    values,
-    memberRow,
-    memberIds: [memberRow.id],
-    mutate: async (tx: Transaction) => assignMemberToTeam(tx, values),
-  };
 }
 
 export async function previewAssignProjectMemberToTeam(
   input: z.input<typeof assignProjectMemberToTeamSchema>,
 ): Promise<AccessPreview> {
-  const { permissions, memberIds, mutate } =
-    await prepareAssignProjectMemberToTeam(input);
-  return previewAccessChanges(mutate, { memberIds, permissions });
+  const actor = await requireCurrentActor();
+  return previewChange(await prepareAssignProjectMemberToTeam(actor, input));
 }
 
 export async function assignProjectMemberToTeam(
   input: z.input<typeof assignProjectMemberToTeamSchema>,
   approved: AccessApprovals = {},
 ) {
-  const { permissions, values, memberIds, mutate } =
-    await prepareAssignProjectMemberToTeam(input);
-  const { executions } = await commitWithAccessChanges(mutate, {
-    memberIds,
-    permissions,
-    approved: accessApprovalsSchema.parse(approved),
-    origin: "team.member.add",
-  });
+  const actor = await requireCurrentActor();
+  const { result: teamRow, executions } = await commitChange(
+    await prepareAssignProjectMemberToTeam(actor, input),
+    accessApprovalsSchema.parse(approved),
+  );
 
-  revalidatePath(`/projects/${values.projectId}`);
-  revalidatePath(`/projects/${values.projectId}/activity`);
+  revalidatePath(`/projects/${teamRow.projectId}`);
+  revalidatePath(`/projects/${teamRow.projectId}/activity`);
   return { executions };
-}
-
-async function prepareUpdateTeamMemberDetails(
-  teamMemberId: string,
-  input: TeamMemberDetailsFormValues,
-) {
-  const values = teamMemberDetailsSchema.parse(input);
-  const membership = await db.query.teamMember.findFirst({
-    where: eq(teamMember.id, teamMemberId),
-    with: { team: true, member: true },
-  });
-  if (membership === undefined) {
-    throw new Error("Nie znaleziono członkostwa w zespole.");
-  }
-  const permissions = await assertCanManageProject(membership.team.projectId);
-
-  const joinedAt = parseFormDate(values.joinedAt);
-  if (joinedAt === null) {
-    throw new Error("Podaj datę dołączenia do zespołu.");
-  }
-  const leftAt = parseFormDate(values.leftAt);
-  return {
-    permissions,
-    membership,
-    leftAt,
-    memberIds: [membership.memberId],
-    mutate: async (tx: Transaction) =>
-      updateTeamMemberRow(tx, teamMemberId, {
-        roleDefinitionId: values.roleDefinitionId,
-        joinedAt,
-        leftAt,
-      }),
-  };
 }
 
 export async function previewUpdateTeamMemberDetails(
   teamMemberId: string,
   input: TeamMemberDetailsFormValues,
 ): Promise<AccessPreview> {
-  const { permissions, memberIds, mutate } =
-    await prepareUpdateTeamMemberDetails(teamMemberId, input);
-  return previewAccessChanges(mutate, { memberIds, permissions });
+  const values = teamMemberDetailsSchema.parse(input);
+  const actor = await requireCurrentActor();
+  const { change } = await prepareUpdateTeamMember(actor, teamMemberId, {
+    ...values,
+    leftAt: values.leftAt ?? "",
+  });
+  return previewChange(change);
 }
 
 export async function updateTeamMemberDetails(
@@ -437,57 +204,45 @@ export async function updateTeamMemberDetails(
   input: TeamMemberDetailsFormValues,
   approved: AccessApprovals = {},
 ) {
-  const { permissions, membership, memberIds, mutate } =
-    await prepareUpdateTeamMemberDetails(teamMemberId, input);
-  const { executions } = await commitWithAccessChanges(mutate, {
-    memberIds,
-    permissions,
-    approved: accessApprovalsSchema.parse(approved),
-    origin: "team.member.update",
-  });
+  const values = teamMemberDetailsSchema.parse(input);
+  const actor = await requireCurrentActor();
+  const { project, change } = await prepareUpdateTeamMember(
+    actor,
+    teamMemberId,
+    // The form sends every field, so a missing end date is a blank one.
+    { ...values, leftAt: values.leftAt ?? "" },
+  );
+  const { executions } = await commitChange(
+    change,
+    accessApprovalsSchema.parse(approved),
+  );
 
-  revalidatePath(`/projects/${membership.team.projectId}`);
+  revalidatePath(`/projects/${project.id}`);
   return { executions };
-}
-
-async function prepareRemoveTeamMember(teamMemberId: string) {
-  const membership = await db.query.teamMember.findFirst({
-    where: eq(teamMember.id, teamMemberId),
-    with: { team: true, member: true },
-  });
-  if (membership === undefined) {
-    throw new Error("Nie znaleziono członkostwa w zespole.");
-  }
-  const permissions = await assertCanManageProject(membership.team.projectId);
-  return {
-    permissions,
-    membership,
-    memberIds: [membership.memberId],
-    mutate: async (tx: Transaction) => leaveTeam(tx, teamMemberId),
-  };
 }
 
 export async function previewRemoveTeamMember(
   teamMemberId: string,
 ): Promise<AccessPreview> {
-  const { permissions, memberIds, mutate } =
-    await prepareRemoveTeamMember(teamMemberId);
-  return previewAccessChanges(mutate, { memberIds, permissions });
+  const actor = await requireCurrentActor();
+  const { change } = await prepareRemoveTeamMember(actor, teamMemberId);
+  return previewChange(change);
 }
 
 export async function removeTeamMember(
   teamMemberId: string,
   approved: AccessApprovals = {},
 ) {
-  const { permissions, membership, memberIds, mutate } =
-    await prepareRemoveTeamMember(teamMemberId);
-  const { executions } = await commitWithAccessChanges(mutate, {
-    memberIds,
-    permissions,
-    approved: accessApprovalsSchema.parse(approved),
-    origin: "team.member.remove",
-  });
-  revalidatePath(`/projects/${membership.team.projectId}`);
+  const actor = await requireCurrentActor();
+  const { project, change } = await prepareRemoveTeamMember(
+    actor,
+    teamMemberId,
+  );
+  const { executions } = await commitChange(
+    change,
+    accessApprovalsSchema.parse(approved),
+  );
+  revalidatePath(`/projects/${project.id}`);
   return { executions };
 }
 
@@ -499,7 +254,7 @@ async function prepareTeamRepositories(
   if (teamRow === undefined) {
     throw new Error("Nie znaleziono zespołu.");
   }
-  const permissions = await assertCanManageProject(teamRow.projectId);
+  const { permissions } = await requireProjectManager(teamRow.projectId);
   const mutate = async (tx: Transaction) => {
     // Keep the permission chosen for repositories that stay assigned.
     const previous = await tx.query.teamRepository.findMany({
@@ -573,7 +328,7 @@ async function prepareAssignRepoToTeam(
   if (repo === undefined) {
     throw new Error("Nie znaleziono repozytorium.");
   }
-  const permissions = await assertCanManageProject(repo.projectId);
+  const { permissions } = await requireProjectManager(repo.projectId);
   const teamRow = await db.query.team.findFirst({ where: eq(team.id, teamId) });
   if (teamRow === undefined) {
     throw new Error("Nie znaleziono zespołu.");
@@ -638,7 +393,7 @@ export async function assignRepoToTeam(
 export async function syncProjectActivity(
   projectId: string,
 ): Promise<SyncResult[]> {
-  await assertCanManageProject(projectId);
+  await requireProjectManager(projectId);
 
   const repos = await db.query.projectRepository.findMany({
     where: eq(projectRepository.projectId, projectId),
@@ -648,21 +403,12 @@ export async function syncProjectActivity(
   return results;
 }
 
-async function prepareProjectStatusChange(projectId: string) {
-  const permissions = await assertCanManageProject(projectId);
-  return { permissions, memberIds: await projectMemberIds(db, projectId) };
-}
-
 export async function previewAddProjectStatusEntry(
   projectId: string,
   status: ProjectStatusValue,
 ): Promise<AccessPreview> {
-  const { permissions, memberIds } =
-    await prepareProjectStatusChange(projectId);
-  return previewAccessChanges(
-    async (tx) => addProjectStatus(tx, projectId, status),
-    { memberIds, permissions },
-  );
+  const actor = await requireCurrentActor();
+  return previewChange(await prepareAddProjectStatus(actor, projectId, status));
 }
 
 export async function addProjectStatusEntry(
@@ -670,120 +416,58 @@ export async function addProjectStatusEntry(
   status: ProjectStatusValue,
   approved: AccessApprovals = {},
 ) {
-  const { permissions, memberIds } =
-    await prepareProjectStatusChange(projectId);
-  const { executions } = await commitWithAccessChanges(
-    async (tx) => addProjectStatus(tx, projectId, status),
-    {
-      memberIds,
-      permissions,
-      approved: accessApprovalsSchema.parse(approved),
-      origin: "project.status",
-    },
+  const actor = await requireCurrentActor();
+  const { executions } = await commitChange(
+    await prepareAddProjectStatus(actor, projectId, status),
+    accessApprovalsSchema.parse(approved),
   );
   revalidatePath(`/projects/${projectId}`);
   return { executions };
 }
 
-async function findStatusEntry(statusEntryId: string) {
-  const entry = await db.query.projectStatus.findFirst({
-    where: eq(projectStatus.id, statusEntryId),
-  });
-  if (entry === undefined) {
-    throw new Error("Nie znaleziono wpisu statusu.");
-  }
-  return entry;
-}
-
 export async function previewDeleteProjectStatusEntry(
   statusEntryId: string,
 ): Promise<AccessPreview> {
-  const entry = await findStatusEntry(statusEntryId);
-  const { permissions, memberIds } = await prepareProjectStatusChange(
-    entry.projectId,
-  );
-  return previewAccessChanges(
-    async (tx) => deleteProjectStatusRecord(tx, statusEntryId),
-    { memberIds, permissions },
-  );
+  const actor = await requireCurrentActor();
+  const { change } = await prepareDeleteProjectStatus(actor, statusEntryId);
+  return previewChange(change);
 }
 
 export async function deleteProjectStatusEntry(
   statusEntryId: string,
   approved: AccessApprovals = {},
 ) {
-  const entry = await findStatusEntry(statusEntryId);
-  const { permissions, memberIds } = await prepareProjectStatusChange(
-    entry.projectId,
+  const actor = await requireCurrentActor();
+  const { projectId, change } = await prepareDeleteProjectStatus(
+    actor,
+    statusEntryId,
   );
-  const { executions } = await commitWithAccessChanges(
-    async (tx) => deleteProjectStatusRecord(tx, statusEntryId),
-    {
-      memberIds,
-      permissions,
-      approved: accessApprovalsSchema.parse(approved),
-      origin: "project.status",
-    },
+  const { executions } = await commitChange(
+    change,
+    accessApprovalsSchema.parse(approved),
   );
-  revalidatePath(`/projects/${entry.projectId}`);
+  revalidatePath(`/projects/${projectId}`);
   return { executions };
-}
-
-async function prepareDeleteProject(projectId: string) {
-  const currentMember = await getCurrentMember();
-  if (currentMember === null) {
-    throw new Error("Unauthorized");
-  }
-  const permissions = await getMemberPermissions(currentMember.id);
-  if (!can(permissions, "projects", "write")) {
-    throw new Error("Tylko zarząd może usuwać projekty.");
-  }
-  return {
-    permissions,
-    memberIds: await projectMemberIds(db, projectId),
-    mutate: async (tx: Transaction) => deleteProjectRecord(tx, projectId),
-  };
 }
 
 /** Access the project's members lose when it's deleted. */
 export async function previewDeleteProject(
   projectId: string,
 ): Promise<AccessPreview> {
-  const { permissions, memberIds, mutate } =
-    await prepareDeleteProject(projectId);
-  return previewAccessChanges(mutate, { memberIds, permissions });
+  const actor = await requireCurrentActor();
+  return previewChange(await prepareDeleteProject(actor, projectId));
 }
 
 export async function deleteProject(
   projectId: string,
   approved: AccessApprovals = {},
 ): Promise<CommittedWithRedirect> {
-  const { permissions, memberIds, mutate } =
-    await prepareDeleteProject(projectId);
-
-  const { executions } = await commitWithAccessChanges(mutate, {
-    memberIds,
-    permissions,
-    approved: accessApprovalsSchema.parse(approved),
-    origin: "project.delete",
-  });
+  const actor = await requireCurrentActor();
+  const { executions } = await commitChange(
+    await prepareDeleteProject(actor, projectId),
+    accessApprovalsSchema.parse(approved),
+  );
 
   revalidatePath("/projects");
   return redirectUnlessResultsMatter("/projects", executions);
-}
-
-async function assertCanManageProject(projectId: string) {
-  const currentMember = await getCurrentMember();
-  if (currentMember === null) {
-    throw new Error("Unauthorized");
-  }
-  const permissions = await getMemberPermissions(currentMember.id);
-  if (!canManageProject(permissions, projectId)) {
-    throw new Error("Brak uprawnień do zarządzania tym projektem.");
-  }
-  return permissions;
-}
-
-function emptyToNull(value: string | undefined): string | null {
-  return value === undefined || value === "" ? null : value;
 }
