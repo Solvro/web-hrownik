@@ -54,6 +54,24 @@ const POSTGRES_ERRORS: Partial<
   "22021": { code: "invalid", error: "Dane zawierają niedozwolone znaki." },
 };
 
+function describeIssue(issue: z.core.$ZodIssue) {
+  const path = issue.path.map(String);
+  // The shared message is written for a form; a client needs the field's name.
+  return issue.code === "unrecognized_keys"
+    ? issue.keys.map((key) => ({
+        path: [...path, key].join("."),
+        message: "Nieznane pole.",
+      }))
+    : [{ path: path.join("."), message: issue.message }];
+}
+
+function refusalCode(message: string): ApiErrorCode {
+  if (/^(?:brak uprawnień|tylko zarząd)/iu.test(message)) {
+    return "forbidden";
+  }
+  return /^nie znaleziono/iu.test(message) ? "not_found" : "invalid";
+}
+
 /** What an API or MCP client sees. Technical details only go to the log. */
 export function describeApiError(error: unknown): ApiErrorBody {
   if (error instanceof OperationError) {
@@ -63,10 +81,7 @@ export function describeApiError(error: unknown): ApiErrorBody {
     return {
       code: "invalid",
       error: "Nieprawidłowe dane.",
-      issues: error.issues.map((issue) => ({
-        path: issue.path.map(String).join("."),
-        message: issue.message,
-      })),
+      issues: error.issues.flatMap((issue) => describeIssue(issue)),
     };
   }
   if (isRoleAuthorityError(error)) {
@@ -89,7 +104,7 @@ export function describeApiError(error: unknown): ApiErrorBody {
   const described = describeActionError(error);
   // An untyped Polish sentence thrown by our own code is still a refusal.
   if (error instanceof Error && described.description === error.message) {
-    return { code: "invalid", error: described.description };
+    return { code: refusalCode(error.message), error: error.message };
   }
   // The wrapper's message repeats the query parameters, so log the cause.
   console.error(

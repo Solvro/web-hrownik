@@ -153,6 +153,20 @@ describe("pOST /sections", () => {
     expect(await db.query.section.findMany()).toHaveLength(2);
   });
 
+  it("points at unknown fields and confirmation problems", async () => {
+    const unknown = await post({ name: "DevOps", nmae: 1 });
+    expect(await unknown.json()).toMatchObject({
+      issues: [{ path: "nmae", message: "Nieznane pole." }],
+    });
+    const confirmation = await post({
+      name: "DevOps",
+      confirmation: { platforms: { github: { apply: true } } },
+    });
+    expect(await confirmation.json()).toMatchObject({
+      issues: [{ path: "confirmation.platforms.github.fingerprint" }],
+    });
+  });
+
   it("names the invalid field", async () => {
     const response = await post({ name: "x" });
     expect(await response.json()).toMatchObject({

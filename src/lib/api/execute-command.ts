@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 import { db } from "@/db";
 import { loadActor } from "@/lib/actor";
 import { OperationError } from "@/lib/operation-error";
@@ -13,6 +15,11 @@ export const READ_ONLY_KEY_MESSAGE =
   "Ten klucz API pozwala tylko na odczyt. Do zmian potrzebny jest klucz z dostępem do zapisu.";
 export const OWNERLESS_KEY_MESSAGE =
   "Osoba, która utworzyła ten klucz, nie jest już w HRowniku. Wygeneruj nowy klucz.";
+
+// Wrapped, so issue paths start at the request's root.
+const confirmationFieldSchema = z.object({
+  confirmation: confirmationSchema.nullish(),
+});
 
 export type CommandExecution =
   { ok: true; result: CommandResult } | { ok: false; error: ApiErrorBody };
@@ -58,11 +65,17 @@ export async function executeCommand(
     if (!isRecord(input)) {
       throw new OperationError("invalid", "Dane muszą być obiektem JSON.");
     }
-    const confirmation = confirmationSchema.optional().parse(rawConfirmation);
+    const { confirmation } = confirmationFieldSchema.parse({
+      confirmation: rawConfirmation,
+    });
     const actor = await loadActor(key.createdByMemberId, source);
     return {
       ok: true,
-      result: await command.run(values, { actor, confirmation, audit }),
+      result: await command.run(values, {
+        actor,
+        confirmation: confirmation ?? undefined,
+        audit,
+      }),
     };
   } catch (error) {
     const described = describeApiError(error);

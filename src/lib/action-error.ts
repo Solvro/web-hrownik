@@ -209,7 +209,8 @@ export function describeActionError(error: unknown): ActionErrorMessage {
   }
 
   const isUserFacing =
-    polishLetters.test(message) &&
+    // Our "Nie znaleziono …" messages often have no Polish diacritics.
+    (polishLetters.test(message) || /^nie znaleziono\s/iu.test(message)) &&
     !technicalMarkers.test(message) &&
     message.length <= 300;
   if (!isUserFacing) {
