@@ -4,8 +4,8 @@ import { db } from "@/db";
 import { section } from "@/db/schema/sections";
 import type { PreparedChange } from "@/lib/access/prepared-change";
 import type { Actor } from "@/lib/actor";
+import { assertActorCan } from "@/lib/actor";
 import { OperationError } from "@/lib/operation-error";
-import { can } from "@/lib/permissions";
 import type { SectionFormValues } from "@/lib/schemas/sections";
 import { sectionFormSchema } from "@/lib/schemas/sections";
 import { emptyToNull } from "@/lib/utils";
@@ -13,9 +13,7 @@ import { emptyToNull } from "@/lib/utils";
 import { deleteSectionRecord, sectionMemberIds } from "./delete-section";
 
 function assertCanWriteSections(actor: Actor, deniedMessage: string) {
-  if (!can(actor.permissions, "sections", "write")) {
-    throw new OperationError("forbidden", deniedMessage);
-  }
+  assertActorCan(actor, "sections", "write", deniedMessage);
 }
 
 export function prepareCreateSection(
