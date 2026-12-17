@@ -13,7 +13,11 @@ export type RoleAssignmentField = z.infer<typeof roleAssignmentFieldSchema>;
 /** The inverse of `parseFormDate`. */
 export function toFormDate(date: Date): string {
   const part = (value: number) => String(value).padStart(2, "0");
-  return `${String(date.getFullYear())}-${part(date.getMonth() + 1)}-${part(date.getDate())}`;
+  return `${String(date.getFullYear()).padStart(4, "0")}-${part(date.getMonth() + 1)}-${part(date.getDate())}`;
+}
+
+export function toOptionalFormDate(date: Date | null): string | null {
+  return date === null ? null : toFormDate(date);
 }
 
 /** Form dates are local calendar days. */
@@ -73,10 +77,15 @@ export function resolveRoleTarget(
  * Validates role assignments entered on the member form (organizational
  * roles only — project roles live with the project) and turns them into
  * rows.
+ *
+ * The edit form sends back every role the member has. Section roles without a
+ * section used to be accepted, so one they already have must not block saving
+ * the rest of the profile; `withoutSection` lists their role definitions.
  */
 export async function resolveMemberRoleAssignments(
   executor: DatabaseExecutor,
   fields: readonly RoleAssignmentField[],
+  withoutSection: ReadonlySet<string> = new Set(),
 ): Promise<NewMemberRoleAssignment[]> {
   if (fields.length === 0) {
     return [];
@@ -99,9 +108,15 @@ export async function resolveMemberRoleAssignments(
         "Role projektowe są zarządzane przy projekcie.",
       );
     }
+    const isKnownWithoutSection =
+      definition.scope === "section" &&
+      (role.sectionId === undefined || role.sectionId === "") &&
+      withoutSection.has(definition.id);
     return {
       roleDefinitionId: role.roleDefinitionId,
-      ...resolveRoleTarget(definition.scope, role),
+      ...(isKnownWithoutSection
+        ? { boardTermId: null, sectionId: null, projectId: null }
+        : resolveRoleTarget(definition.scope, role)),
       startedAt: parseFormDate(role.startedAt) ?? new Date(),
       endedAt: parseFormDate(role.endedAt),
     };

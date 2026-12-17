@@ -14,10 +14,16 @@ import {
   studyYearOptions,
 } from "@/lib/schemas/members";
 
-import { dateInput } from "./dates";
+import { assertRoleStart, dateInput, today } from "./dates";
 import type { WriteCommand } from "./define";
 import { defineCommand } from "./define";
-import { assertAnyChange, clearableText, idInput, nullToEmpty } from "./input";
+import {
+  assertAnyChange,
+  clearableText,
+  idInput,
+  nullToEmpty,
+  optionalText,
+} from "./input";
 import { assertSingleTarget, roleTargetShape } from "./roles";
 
 const emailsInputSchema = z.array(
@@ -35,30 +41,33 @@ const statusInputSchema = z.enum(memberStatusOptions).meta({
     "Status w kole: new (nowy), active (aktywny), inactive (nieaktywny), honorary (honorowy).",
 });
 
-const profileShape = {
-  parentId: idInput("ID osoby wprowadzającej („rodzica”). Null czyści pole.")
-    .nullable()
-    .optional(),
-  githubUsername: clearableText("Login GitHub."),
-  discordHandleHint: clearableText(
-    "Nazwa na Discordzie. Służy tylko jako podpowiedź przy łączeniu konta.",
-  ),
-  facebookUrl: clearableText("Adres profilu na Facebooku."),
-  linkedinUrl: clearableText("Adres profilu na LinkedInie."),
-  instagramUrl: clearableText("Adres profilu na Instagramie."),
-  websiteUrl: clearableText("Adres strony internetowej."),
-  photoUrl: clearableText("Adres zdjęcia."),
-  studentIndex: clearableText("Numer indeksu."),
-  studyDepartment: clearableText("Wydział."),
-  studyField: clearableText("Kierunek studiów."),
-  studyYear: z
-    .enum(studyYearOptions)
-    .nullable()
-    .optional()
-    .meta({ description: "Rok studiów. Wartość null czyści pole." }),
-  bio: clearableText("Opis osoby."),
-  hrNotes: clearableText("Notatki HR, widoczne tylko dla zarządu."),
-};
+/** `text` decides what null means: clearing on edit, nothing on creation. */
+function profileShape(text: typeof clearableText) {
+  return {
+    parentId: idInput("ID osoby wprowadzającej („rodzica”).")
+      .nullable()
+      .optional(),
+    githubUsername: text("Login GitHub."),
+    discordHandleHint: text(
+      "Nazwa na Discordzie. Służy tylko jako podpowiedź przy łączeniu konta.",
+    ),
+    facebookUrl: text("Adres profilu na Facebooku."),
+    linkedinUrl: text("Adres profilu na LinkedInie."),
+    instagramUrl: text("Adres profilu na Instagramie."),
+    websiteUrl: text("Adres strony internetowej."),
+    photoUrl: text("Adres zdjęcia."),
+    studentIndex: text("Numer indeksu."),
+    studyDepartment: text("Wydział."),
+    studyField: text("Kierunek studiów."),
+    studyYear: z
+      .enum(studyYearOptions)
+      .nullable()
+      .optional()
+      .meta({ description: "Rok studiów." }),
+    bio: text("Opis osoby."),
+    hrNotes: text("Notatki HR, widoczne tylko dla zarządu."),
+  };
+}
 
 function memberOutcome({ id, fullName, status }: typeof member.$inferSelect) {
   return {
@@ -101,7 +110,7 @@ export const createMemberCommand = defineCommand({
     emails: emailsInputSchema.meta({
       description: "Adresy e-mail, co najmniej jeden.",
     }),
-    ...profileShape,
+    ...profileShape(optionalText),
     roleAssignments: z
       .array(
         z.strictObject({
@@ -115,25 +124,16 @@ export const createMemberCommand = defineCommand({
       .meta({ description: "Role w sekcjach lub zarządzie nadane od razu." }),
   }),
   prepare: async (actor, { roleAssignments = [], ...values }) => {
-    const held = new Set<string>();
     for (const role of roleAssignments) {
       assertSingleTarget(role);
-      const key = JSON.stringify([
-        role.roleDefinitionId,
-        role.boardTermId,
-        role.sectionId,
-      ]);
-      if (held.has(key)) {
-        throw new OperationError(
-          "invalid",
-          "Ta sama rola jest podana dwa razy.",
-        );
-      }
-      held.add(key);
+      await assertRoleStart(role.startedAt, role.boardTermId);
     }
     const { change, afterCommit } = await prepareCreateMember(actor, {
       ...nullToEmpty(values),
-      roleAssignments,
+      roleAssignments: roleAssignments.map((role) => ({
+        startedAt: today(),
+        ...role,
+      })),
     });
     return { change, afterCommit, outcome: memberOutcome };
   },
@@ -158,7 +158,7 @@ export const updateMemberCommand = defineCommand({
       description:
         "Pełna lista adresów e-mail. Zastępuje obecną, więc podaj też adresy, które mają zostać.",
     }),
-    ...profileShape,
+    ...profileShape(clearableText),
   }),
   prepare: async (actor, { memberId, ...values }) => {
     assertAnyChange(values);

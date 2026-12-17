@@ -1,30 +1,67 @@
+import { eq } from "drizzle-orm";
 import * as z from "zod";
 
+import { db } from "@/db";
+import { boardSettings } from "@/db/schema/boards";
 import { OperationError } from "@/lib/operation-error";
+
+const EARLIEST_DATE = "1900-01-01";
 
 export function dateInput(description: string) {
   return z.iso
     .date()
+    .refine((value) => value >= EARLIEST_DATE, {
+      error: "Podaj datę nie wcześniejszą niż 1900-01-01.",
+    })
     .optional()
     .meta({ description: `${description} Format RRRR-MM-DD.` });
 }
 
-/**
- * Any end date counts as "already ended", so a future one would take access
- * away at once instead of on that day.
- */
-export function assertNotInFuture(
-  date: string | null | undefined,
-  now = new Date(),
-): void {
+/** The club's current day, whatever timezone the server runs in. */
+export function today(now = new Date()): string {
   // sv-SE formats dates as YYYY-MM-DD.
-  const today = new Intl.DateTimeFormat("sv-SE", {
+  return new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Europe/Warsaw",
   }).format(now);
-  if (typeof date === "string" && date.trim() > today) {
+}
+
+/**
+ * Roles and memberships work from the moment they are saved until they have
+ * any end date. A future date would therefore act at once, not on that day.
+ */
+export function assertEndNotInFuture(date: string | null | undefined): void {
+  if (typeof date === "string" && date > today()) {
     throw new OperationError(
       "invalid",
       "Data końca nie może być w przyszłości, bo zmiana działa od razu.",
     );
   }
+}
+
+export function assertStartNotInFuture(date: string | undefined): void {
+  if (date !== undefined && date > today()) {
+    throw new OperationError(
+      "invalid",
+      "Data początku nie może być w przyszłości, bo rola działa od razu po zapisaniu.",
+    );
+  }
+}
+
+/** A role in an upcoming board term grants nothing until the term is active. */
+export async function assertRoleStart(
+  date: string | undefined,
+  boardTermId: string | null | undefined,
+): Promise<void> {
+  if (date === undefined || date <= today()) {
+    return;
+  }
+  if (boardTermId != null) {
+    const settings = await db.query.boardSettings.findFirst({
+      where: eq(boardSettings.id, "singleton"),
+    });
+    if (settings?.activeBoardTermId !== boardTermId) {
+      return;
+    }
+  }
+  assertStartNotInFuture(date);
 }
