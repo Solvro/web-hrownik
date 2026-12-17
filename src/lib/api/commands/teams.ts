@@ -1,6 +1,5 @@
 import * as z from "zod";
 
-import { OperationError } from "@/lib/operation-error";
 import { toProjectStartDate } from "@/lib/project-dates";
 import type { TeamMemberRow, TeamRow } from "@/lib/projects/mutations";
 import {
@@ -10,6 +9,7 @@ import {
   prepareUpdateTeamMember,
 } from "@/lib/projects/team-operations";
 
+import { assertNotInFuture } from "./dates";
 import { defineCommand } from "./define";
 import { assertAnyChange, idInput, nullToEmpty } from "./input";
 
@@ -42,22 +42,6 @@ function membershipOutcome(project: ProjectRef) {
       `/members/${row.memberId}`,
     ],
   });
-}
-
-/**
- * Any end date ends the membership at once, so a future one would not do what
- * it says. "Today" is the club's, whatever timezone the server runs in.
- */
-function assertNotInFuture(date: string | null | undefined): void {
-  const today = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Europe/Warsaw",
-  }).format(new Date());
-  if (date != null && date > today) {
-    throw new OperationError(
-      "invalid",
-      "Data zakończenia nie może być w przyszłości, bo członkostwo kończy się od razu.",
-    );
-  }
 }
 
 export const createTeamCommand = defineCommand({
