@@ -1,0 +1,141 @@
+import { and, eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  addProjectStatusEntry,
+  addTeamMember,
+  assignProjectMemberToTeam,
+  createTeam,
+} from "@/actions/projects";
+import { assignRole, endRoleAssignment } from "@/actions/roles";
+import { db } from "@/db";
+import { project, team } from "@/db/schema/projects";
+import { roleAssignment, roleDefinition } from "@/db/schema/roles";
+
+import { createTestMember } from "./access-helpers";
+import {
+  createProjectLeader,
+  getAdminMemberId,
+  resetMembersAndSections,
+} from "./helpers";
+
+const session = vi.hoisted(() => ({ memberId: "" }));
+vi.mock("@/lib/current-member", () => ({
+  getCurrentMember: vi.fn(() => ({ id: session.memberId })),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+let sections: Record<string, string>;
+let projectId: string;
+let teamId: string;
+let janId: string;
+
+async function roleId(scope: "section" | "project_team") {
+  const role = await db.query.roleDefinition.findFirst({
+    where: eq(roleDefinition.scope, scope),
+  });
+  return role?.id ?? "";
+}
+
+async function findProject() {
+  return db.query.project.findFirst({ where: eq(project.id, projectId) });
+}
+
+/** The rules the API enforces hold in the app's own forms as well. */
+describe("shared rules in server actions", () => {
+  beforeEach(async () => {
+    sections = await resetMembersAndSections(["Backend"]);
+    await db.delete(project);
+    const [created] = await db
+      .insert(project)
+      .values({ name: "ToPWR", slug: "topwr", startedAt: new Date(2024, 0, 1) })
+      .returning();
+    projectId = created.id;
+    const [teamRow] = await db
+      .insert(team)
+      .values({ projectId, name: "Frontend" })
+      .returning();
+    teamId = teamRow.id;
+    janId = await createTestMember("Jan Kowalski", "active");
+    session.memberId = await getAdminMemberId();
+  });
+
+  it("refuses the same active role twice and ending an ended role", async () => {
+    const draft = {
+      roleDefinitionId: await roleId("section"),
+      sectionId: sections.Backend,
+    };
+    await assignRole(janId, draft);
+    await expect(assignRole(janId, draft)).rejects.toThrow(
+      "Ta osoba ma już tę rolę.",
+    );
+    const assignment = await db.query.roleAssignment.findFirst({
+      where: eq(roleAssignment.memberId, janId),
+    });
+    await endRoleAssignment(assignment?.id ?? "");
+    await expect(endRoleAssignment(assignment?.id ?? "")).rejects.toThrow(
+      "Ta rola jest już zakończona.",
+    );
+  });
+
+  it("lets a project leader end a project role in their project", async () => {
+    // Without permissions, so below the leader's own role.
+    await db
+      .delete(roleDefinition)
+      .where(eq(roleDefinition.name, "Test: mentor"));
+    const [mentor] = await db
+      .insert(roleDefinition)
+      .values({ scope: "project", name: "Test: mentor" })
+      .returning();
+    const [assignment] = await db
+      .insert(roleAssignment)
+      .values({ memberId: janId, roleDefinitionId: mentor.id, projectId })
+      .returning();
+    session.memberId = await createProjectLeader(projectId);
+    await endRoleAssignment(assignment.id);
+    const ended = await db.query.roleAssignment.findFirst({
+      where: eq(roleAssignment.id, assignment.id),
+    });
+    expect(ended?.endedAt).not.toBeNull();
+  });
+
+  it("refuses repeated team memberships and team names on every path", async () => {
+    const teamRole = await roleId("project_team");
+    await addTeamMember(teamId, janId, teamRole);
+    await expect(addTeamMember(teamId, janId, teamRole)).rejects.toThrow(
+      "Ta osoba ma już tę rolę w tym zespole.",
+    );
+    await expect(createTeam(projectId, { name: "Frontend" })).rejects.toThrow(
+      "Zespół o tej nazwie już istnieje w tym projekcie.",
+    );
+    await expect(
+      assignProjectMemberToTeam({
+        projectId,
+        memberId: janId,
+        teamId: "new",
+        newTeamName: "Frontend",
+        roleDefinitionId: teamRole,
+      }),
+    ).rejects.toThrow("Zespół o tej nazwie już istnieje w tym projekcie.");
+    const teams = await db.query.team.findMany({
+      where: and(eq(team.projectId, projectId), eq(team.name, "Frontend")),
+    });
+    expect(teams).toHaveLength(1);
+  });
+
+  it("ends and reopens a project the same way as the API", async () => {
+    await addProjectStatusEntry(projectId, "completed");
+    const completed = await findProject();
+    expect(completed?.endedAt).not.toBeNull();
+    await db
+      .update(project)
+      .set({ reportDriveUrl: "https://example.com/raport" })
+      .where(eq(project.id, projectId));
+    await addProjectStatusEntry(projectId, "active");
+    expect(await findProject()).toMatchObject({
+      status: "active",
+      endedAt: null,
+      reportDriveUrl: null,
+    });
+  });
+});
