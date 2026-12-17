@@ -5,9 +5,9 @@ import { projectRepository } from "@/db/schema/github";
 import { project, projectStatus, team, teamMember } from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { deleteRulesForSubject } from "@/lib/access/state";
+import { toOptionalFormDate } from "@/lib/form-dates";
 import { parseFormDate } from "@/lib/members/role-assignments";
 import { OperationError } from "@/lib/operation-error";
-import { toProjectStartDate } from "@/lib/project-dates";
 import type {
   ProjectDetailsValues,
   ProjectFormValues,
@@ -92,6 +92,24 @@ export async function insertTeamMember(
   return created;
 }
 
+/** Teams have no unique name in the database, so a repeated call is caught here. */
+export async function assertTeamNameFree(
+  tx: Transaction,
+  projectId: string,
+  name: string,
+) {
+  const existing = await tx.query.team.findFirst({
+    where: and(eq(team.projectId, projectId), eq(team.name, name)),
+    columns: { id: true },
+  });
+  if (existing !== undefined) {
+    throw new OperationError(
+      "conflict",
+      "Zespół o tej nazwie już istnieje w tym projekcie.",
+    );
+  }
+}
+
 /**
  * Adds a project member to an existing team of the project, or to a new
  * team created on the way. Returns the team.
@@ -112,6 +130,7 @@ export async function assignMemberToTeam(
     if (name === "") {
       throw new OperationError("invalid", "Podaj nazwę nowego zespołu.");
     }
+    await assertTeamNameFree(tx, values.projectId, name);
     [teamRow] = await tx
       .insert(team)
       .values({ projectId: values.projectId, name })
@@ -160,8 +179,8 @@ export async function updateTeamMemberRow(
     leftAt: values.leftAt === undefined ? existing.leftAt : values.leftAt,
   };
   // Calendar days: someone may join and leave on the same day.
-  const leftOn = toProjectStartDate(next.leftAt);
-  const joinedOn = toProjectStartDate(next.joinedAt);
+  const leftOn = toOptionalFormDate(next.leftAt);
+  const joinedOn = toOptionalFormDate(next.joinedAt);
   if (leftOn !== null && joinedOn !== null && leftOn < joinedOn) {
     throw new OperationError(
       "invalid",
@@ -220,27 +239,40 @@ export async function deleteProjectRecord(
 }
 
 /** Appends a status history entry and makes it the project's status. */
+/**
+ * What a status change implies, the same on every path: completing sets the
+ * end date, leaving "completed" clears it and the final report, and becoming
+ * active dates a project that never started.
+ */
+export function statusChangeFields(
+  before: Pick<ProjectRow, "status" | "startedAt">,
+  status: ProjectStatusValue,
+  now = new Date(),
+): Partial<typeof project.$inferInsert> {
+  if (status === before.status) {
+    return {};
+  }
+  return {
+    ...(status === "completed"
+      ? { endedAt: now }
+      : { endedAt: null, reportDriveUrl: null }),
+    ...(status === "active" && before.startedAt === null && { startedAt: now }),
+  };
+}
+
 export async function addProjectStatus(
   tx: Transaction,
   projectId: string,
   status: ProjectStatusValue,
 ): Promise<void> {
   await tx.insert(projectStatus).values({ projectId, status });
-  const existing = await tx.query.project.findFirst({
-    where: eq(project.id, projectId),
-    columns: { startedAt: true },
-  });
-  const now = new Date();
+  const existing = await requireProject(tx, projectId);
   await tx
     .update(project)
     .set({
       status,
-      updatedAt: now,
-      ...(status === "completed" && { endedAt: now }),
-      ...(status === "active" &&
-        existing?.startedAt === null && {
-          startedAt: now,
-        }),
+      updatedAt: new Date(),
+      ...statusChangeFields(existing, status),
     })
     .where(eq(project.id, projectId));
 }
@@ -268,9 +300,14 @@ export async function deleteProjectStatusRecord(
 
   const latestStatus = statuses.find((row) => row.id !== statusEntryId)?.status;
   if (latestStatus !== undefined) {
+    const existing = await requireProject(tx, entry.projectId);
     await tx
       .update(project)
-      .set({ status: latestStatus, updatedAt: new Date() })
+      .set({
+        status: latestStatus,
+        updatedAt: new Date(),
+        ...statusChangeFields(existing, latestStatus),
+      })
       .where(eq(project.id, entry.projectId));
   }
 }
@@ -302,6 +339,7 @@ export async function insertProjectRecord(
           ? emptyToNull(values.reportDriveUrl)
           : null,
       startedAt: parseFormDate(values.startedAt) ?? new Date(),
+      endedAt: values.status === "completed" ? new Date() : null,
       leaderboardLimit: values.leaderboardLimit,
       leaderboardIncludeExternal: values.leaderboardIncludeExternal,
       leaderboardIncludeBots: values.leaderboardIncludeBots,
@@ -343,13 +381,14 @@ async function saveProjectFields(
   values: Partial<ProjectDetailsValues>,
   overrides: Partial<typeof project.$inferInsert>,
 ): Promise<ProjectRow> {
-  const startsWithStatusChange =
-    existing.startedAt === null &&
-    existing.status !== "active" &&
-    values.status === "active";
+  const implied =
+    values.status === undefined
+      ? {}
+      : statusChangeFields(existing, values.status);
   const [updated] = await tx
     .update(project)
     .set({
+      ...implied,
       name: values.name,
       slug: values.slug,
       status: values.status,
@@ -357,10 +396,11 @@ async function saveProjectFields(
       productionUrl: optionalColumn(values.productionUrl),
       driveFolderUrl: optionalColumn(values.driveFolderUrl),
       projectCardDriveUrl: optionalColumn(values.projectCardDriveUrl),
-      reportDriveUrl: optionalColumn(values.reportDriveUrl),
-      startedAt:
-        parseFormDate(values.startedAt) ??
-        (startsWithStatusChange ? new Date() : undefined),
+      reportDriveUrl:
+        values.reportDriveUrl === undefined
+          ? implied.reportDriveUrl
+          : optionalColumn(values.reportDriveUrl),
+      startedAt: parseFormDate(values.startedAt) ?? implied.startedAt,
       leaderboardLimit: values.leaderboardLimit,
       leaderboardIncludeExternal: values.leaderboardIncludeExternal,
       leaderboardIncludeBots: values.leaderboardIncludeBots,
@@ -416,11 +456,7 @@ export async function updateProjectDetails(
   const before = await requireProject(tx, projectId);
   const status = values.status ?? before.status;
   assertReportAllowed(status, values.reportDriveUrl);
-  const completes = status === "completed" && before.status !== "completed";
-  const after = await saveProjectFields(tx, before, values, {
-    ...(completes && { endedAt: new Date() }),
-    ...(status !== "completed" && { endedAt: null }),
-  });
+  const after = await saveProjectFields(tx, before, values, {});
   return { before, after };
 }
 

@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type * as z from "zod";
 
 import type { Transaction } from "@/db";
@@ -30,6 +30,7 @@ import {
 import { assertCanManageProject } from "./authorize";
 import type { TeamMemberRow, TeamRow } from "./mutations";
 import {
+  assertTeamNameFree,
   assignMemberToTeam,
   deleteTeamRecord,
   insertTeamMember,
@@ -113,24 +114,6 @@ async function assertTeamRole(
         "Wybrana rola nie jest rolą w zespole projektowym.",
       )
     : new OperationError("forbidden", ROLE_HIERARCHY_DENIED);
-}
-
-/** Teams have no unique name in the database, so a repeated call is caught here. */
-async function assertTeamNameFree(
-  tx: Transaction,
-  projectId: string,
-  name: string,
-) {
-  const existing = await tx.query.team.findFirst({
-    where: and(eq(team.projectId, projectId), eq(team.name, name)),
-    columns: { id: true },
-  });
-  if (existing !== undefined) {
-    throw new OperationError(
-      "conflict",
-      "Zespół o tej nazwie już istnieje w tym projekcie.",
-    );
-  }
 }
 
 export async function prepareCreateTeam(

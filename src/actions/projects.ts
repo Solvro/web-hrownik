@@ -42,7 +42,10 @@ import {
 import { accessApprovalsSchema } from "@/lib/schemas/access";
 import { teamRepositoryPermissionSchema } from "@/lib/schemas/github";
 import type { TeamRepositoryPermission } from "@/lib/schemas/github";
-import { teamMemberDetailsSchema } from "@/lib/schemas/projects";
+import {
+  projectFormSchema,
+  teamMemberDetailsSchema,
+} from "@/lib/schemas/projects";
 import type {
   ProjectFormValues,
   TeamFormInput,
@@ -55,6 +58,9 @@ async function requireProjectManager(projectId: string): Promise<Actor> {
   assertCanManageProject(actor, projectId);
   return actor;
 }
+
+/** Project pages are addressed by slug; this refreshes all of them. */
+const PROJECT_PAGE = "/projects/[id]";
 
 export async function createProject(input: ProjectFormValues) {
   const actor = await requireCurrentActor();
@@ -87,7 +93,7 @@ export async function updateProject(
     accessApprovalsSchema.parse(approved),
   );
 
-  const slug = input.slug.trim();
+  const { slug } = projectFormSchema.parse(input);
   revalidatePath(`/projects/${slug}`);
   revalidatePath("/settings/github", "layout");
   return redirectUnlessResultsMatter(
@@ -100,14 +106,14 @@ export async function createTeam(projectId: string, input: TeamFormInput) {
   const actor = await requireCurrentActor();
   const { change } = await prepareCreateTeam(actor, projectId, input);
   await commitChange(change, {});
-  revalidatePath(`/projects/${projectId}`);
+  revalidatePath(PROJECT_PAGE, "page");
 }
 
 export async function updateTeam(teamId: string, input: TeamFormInput) {
   const actor = await requireCurrentActor();
-  const { project, change } = await prepareUpdateTeam(actor, teamId, input);
+  const { change } = await prepareUpdateTeam(actor, teamId, input);
   await commitChange(change, {});
-  revalidatePath(`/projects/${project.id}`);
+  revalidatePath(PROJECT_PAGE, "page");
 }
 
 export async function previewDeleteTeam(
@@ -123,12 +129,12 @@ export async function deleteTeam(
   approved: AccessApprovals = {},
 ) {
   const actor = await requireCurrentActor();
-  const { project, change } = await prepareDeleteTeam(actor, teamId);
+  const { change } = await prepareDeleteTeam(actor, teamId);
   const { executions } = await commitChange(
     change,
     accessApprovalsSchema.parse(approved),
   );
-  revalidatePath(`/projects/${project.id}`);
+  revalidatePath(PROJECT_PAGE, "page");
   return { executions };
 }
 
@@ -152,7 +158,7 @@ export async function addTeamMember(
   approved: AccessApprovals = {},
 ) {
   const actor = await requireCurrentActor();
-  const { project, change } = await prepareAddTeamMember(actor, teamId, {
+  const { change } = await prepareAddTeamMember(actor, teamId, {
     memberId,
     roleDefinitionId,
   });
@@ -160,7 +166,7 @@ export async function addTeamMember(
     change,
     accessApprovalsSchema.parse(approved),
   );
-  revalidatePath(`/projects/${project.id}`);
+  revalidatePath(PROJECT_PAGE, "page");
   return { executions };
 }
 
@@ -176,13 +182,13 @@ export async function assignProjectMemberToTeam(
   approved: AccessApprovals = {},
 ) {
   const actor = await requireCurrentActor();
-  const { result: teamRow, executions } = await commitChange(
+  const { executions } = await commitChange(
     await prepareAssignProjectMemberToTeam(actor, input),
     accessApprovalsSchema.parse(approved),
   );
 
-  revalidatePath(`/projects/${teamRow.projectId}`);
-  revalidatePath(`/projects/${teamRow.projectId}/activity`);
+  revalidatePath(PROJECT_PAGE, "page");
+  revalidatePath("/projects/[id]/activity", "page");
   return { executions };
 }
 
@@ -206,7 +212,7 @@ export async function updateTeamMemberDetails(
 ) {
   const values = teamMemberDetailsSchema.parse(input);
   const actor = await requireCurrentActor();
-  const { project, change } = await prepareUpdateTeamMember(
+  const { change } = await prepareUpdateTeamMember(
     actor,
     teamMemberId,
     // The form sends every field, so a missing end date is a blank one.
@@ -217,7 +223,7 @@ export async function updateTeamMemberDetails(
     accessApprovalsSchema.parse(approved),
   );
 
-  revalidatePath(`/projects/${project.id}`);
+  revalidatePath(PROJECT_PAGE, "page");
   return { executions };
 }
 
@@ -234,15 +240,12 @@ export async function removeTeamMember(
   approved: AccessApprovals = {},
 ) {
   const actor = await requireCurrentActor();
-  const { project, change } = await prepareRemoveTeamMember(
-    actor,
-    teamMemberId,
-  );
+  const { change } = await prepareRemoveTeamMember(actor, teamMemberId);
   const { executions } = await commitChange(
     change,
     accessApprovalsSchema.parse(approved),
   );
-  revalidatePath(`/projects/${project.id}`);
+  revalidatePath(PROJECT_PAGE, "page");
   return { executions };
 }
 
@@ -302,7 +305,7 @@ export async function updateTeamRepositories(
   projectRepositoryIds: string[],
   approved: AccessApprovals = {},
 ) {
-  const { teamRow, permissions, mutate } = await prepareTeamRepositories(
+  const { permissions, mutate } = await prepareTeamRepositories(
     teamId,
     projectRepositoryIds,
   );
@@ -312,7 +315,7 @@ export async function updateTeamRepositories(
     approved: accessApprovalsSchema.parse(approved),
     origin: "team.repositories.update",
   });
-  revalidatePath(`/projects/${teamRow.projectId}`);
+  revalidatePath(PROJECT_PAGE, "page");
   return { executions };
 }
 
@@ -373,7 +376,7 @@ export async function assignRepoToTeam(
   permission: TeamRepositoryPermission = "push",
   approved: AccessApprovals = {},
 ) {
-  const { repo, permissions, mutate } = await prepareAssignRepoToTeam(
+  const { permissions, mutate } = await prepareAssignRepoToTeam(
     projectRepositoryId,
     teamId,
     permission,
@@ -384,7 +387,7 @@ export async function assignRepoToTeam(
     approved: accessApprovalsSchema.parse(approved),
     origin: "team.repositories.assign",
   });
-  revalidatePath(`/projects/${repo.projectId}`);
+  revalidatePath(PROJECT_PAGE, "page");
   return { executions };
 }
 
@@ -399,7 +402,7 @@ export async function syncProjectActivity(
     where: eq(projectRepository.projectId, projectId),
   });
   const results = await syncRepositories(repos);
-  revalidatePath(`/projects/${projectId}`);
+  revalidatePath(PROJECT_PAGE, "page");
   return results;
 }
 
@@ -421,7 +424,7 @@ export async function addProjectStatusEntry(
     await prepareAddProjectStatus(actor, projectId, status),
     accessApprovalsSchema.parse(approved),
   );
-  revalidatePath(`/projects/${projectId}`);
+  revalidatePath(PROJECT_PAGE, "page");
   return { executions };
 }
 
@@ -438,15 +441,12 @@ export async function deleteProjectStatusEntry(
   approved: AccessApprovals = {},
 ) {
   const actor = await requireCurrentActor();
-  const { projectId, change } = await prepareDeleteProjectStatus(
-    actor,
-    statusEntryId,
-  );
+  const { change } = await prepareDeleteProjectStatus(actor, statusEntryId);
   const { executions } = await commitChange(
     change,
     accessApprovalsSchema.parse(approved),
   );
-  revalidatePath(`/projects/${projectId}`);
+  revalidatePath(PROJECT_PAGE, "page");
   return { executions };
 }
 

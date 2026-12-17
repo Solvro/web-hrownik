@@ -291,11 +291,11 @@ describe("editing a project", () => {
     const second = await findProject();
     expect(second?.endedAt).toEqual(first?.endedAt);
 
-    // Like a status entry added in the UI, reopening keeps the stored report.
+    // A report belongs to a completed project, so reopening drops it.
     await call(patchProjectRoute, projectId, { status: "active" });
     expect(await findProject()).toMatchObject({
       status: "active",
-      reportDriveUrl: "https://example.com/raport",
+      reportDriveUrl: null,
       endedAt: null,
     });
   });
