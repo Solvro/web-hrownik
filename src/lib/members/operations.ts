@@ -9,11 +9,19 @@ import type { PreparedChange } from "@/lib/access/prepared-change";
 import { resolveGithubAccount } from "@/lib/access/providers/github-identity";
 import { recordGithubLoginCheck } from "@/lib/access/providers/github-missing-logins";
 import type { Actor } from "@/lib/actor";
+import { assertActorCan } from "@/lib/actor";
+import { toOptionalFormDate } from "@/lib/form-dates";
 import { isGithubConfigured } from "@/lib/integrations/github";
 import { runOnboardingAutomations } from "@/lib/onboarding";
 import { OperationError } from "@/lib/operation-error";
 import { can, canEditOwnProfile } from "@/lib/permissions";
-import { computeAuthority, snapshot } from "@/lib/roles/hierarchy";
+import {
+  computeAuthority,
+  isUpcomingTerm,
+  rankIncludingUpcoming,
+  snapshot,
+} from "@/lib/roles/hierarchy";
+import { UPCOMING_TERM_DENIED } from "@/lib/roles/messages";
 import type { MemberFormValues } from "@/lib/schemas/members";
 import { memberFormSchema, memberSelfEditSchema } from "@/lib/schemas/members";
 import { emptyToNull } from "@/lib/utils";
@@ -27,9 +35,7 @@ import { deleteMemberRecord, updateMemberRecord } from "./update-member";
 type MemberRow = typeof member.$inferSelect;
 
 function assertCanWriteMembers(actor: Actor, deniedMessage: string) {
-  if (!can(actor.permissions, "members", "write")) {
-    throw new OperationError("forbidden", deniedMessage);
-  }
+  assertActorCan(actor, "members", "write", deniedMessage);
 }
 
 async function requireMember(
@@ -110,11 +116,61 @@ async function assertCanChangeSignIn(
   }
   const state = await snapshot(tx);
   const own = computeAuthority(state, actorId);
-  if (!own.isTop && computeAuthority(state, current.id).rank >= own.rank) {
+  if (
+    !own.isTop &&
+    rankIncludingUpcoming(state, current.id, new Date()) >= own.rank
+  ) {
     throw new OperationError(
       "forbidden",
       "Adresy do logowania i numer indeksu tej osoby może zmienić tylko ktoś z wyższą rolą.",
     );
+  }
+}
+
+/**
+ * Only the top level decides the next board. The hierarchy guard sees who
+ * holds which role, not dates, so the form's dates in such rows are checked
+ * here.
+ */
+async function assertUpcomingTermDatesKept(
+  tx: Transaction,
+  actor: Actor,
+  memberId: string,
+  next: readonly NewMemberRoleAssignment[],
+) {
+  const state = await snapshot(tx);
+  if (computeAuthority(state, actor.permissions.memberId).isTop) {
+    return;
+  }
+  const now = new Date();
+  const datesInUpcomingTerms = (
+    rows: readonly Pick<
+      NewMemberRoleAssignment,
+      "roleDefinitionId" | "boardTermId" | "startedAt" | "endedAt"
+    >[],
+  ) =>
+    rows
+      .filter(
+        (row) =>
+          row.boardTermId != null &&
+          row.endedAt == null &&
+          isUpcomingTerm(state, row.boardTermId, now),
+      )
+      .map((row) =>
+        JSON.stringify([
+          row.roleDefinitionId,
+          row.boardTermId,
+          toOptionalFormDate(row.startedAt ?? null),
+        ]),
+      )
+      .toSorted();
+  const before = datesInUpcomingTerms(
+    await tx.query.roleAssignment.findMany({
+      where: eq(roleAssignment.memberId, memberId),
+    }),
+  );
+  if (JSON.stringify(before) !== JSON.stringify(datesInUpcomingTerms(next))) {
+    throw new OperationError("forbidden", UPCOMING_TERM_DENIED);
   }
 }
 
@@ -287,6 +343,9 @@ export async function prepareUpdateMember(
     mutate: async (tx) => {
       const current = await requireMember(tx, memberId);
       await assertCanChangeSignIn(tx, actor, current, values);
+      if (roleAssignments !== undefined) {
+        await assertUpcomingTermDatesKept(tx, actor, memberId, roleAssignments);
+      }
       await updateMemberRecord(tx, {
         memberId,
         values,

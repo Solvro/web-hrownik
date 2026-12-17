@@ -9,13 +9,13 @@ import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
 import type { PreparedChange } from "@/lib/access/prepared-change";
 import type { Actor } from "@/lib/actor";
+import { assertActorCan } from "@/lib/actor";
 import {
   parseFormDate,
   resolveRoleTarget,
   toFormDate,
 } from "@/lib/members/role-assignments";
 import { OperationError } from "@/lib/operation-error";
-import { can } from "@/lib/permissions";
 import { assertCanManageProject } from "@/lib/projects/authorize";
 import {
   ROLE_HIERARCHY_DENIED,
@@ -40,12 +40,12 @@ type RoleHolding = Pick<
 >;
 
 export function assertCanWriteRoles(actor: Actor): void {
-  if (!can(actor.permissions, "roles", "write")) {
-    throw new OperationError(
-      "forbidden",
-      "Tylko zarząd może zarządzać rolami.",
-    );
-  }
+  assertActorCan(
+    actor,
+    "roles",
+    "write",
+    "Tylko zarząd może zarządzać rolami.",
+  );
 }
 
 /** Project roles belong to the project's leads; all others to role managers. */
@@ -217,8 +217,8 @@ export async function prepareEndRoleAssignment(
   actor: Actor,
   roleAssignmentId: string,
 ): Promise<PreparedChange<RoleAssignmentRow>> {
-  assertCanWriteRoles(actor);
   const assignment = await requireAssignment(db, roleAssignmentId);
+  assertCanManageAssignment(actor, assignment.projectId);
   return {
     actor,
     origin: "role.end",
@@ -268,8 +268,18 @@ export async function prepareUpdateRoleAssignment(
         values.endedAt === undefined
           ? current.endedAt
           : changedDate(values.endedAt, current.endedAt);
-      // Days, not times: a role can end on the day it started.
-      if (endedAt !== null && toFormDate(endedAt) < toFormDate(startedAt)) {
+      // Days, not times: a role can end on the day it started. A role that
+      // hasn't started yet (e.g. in the next board term) may be withdrawn
+      // before its start; it then never applied.
+      const withdrawn =
+        endedAt !== null &&
+        startedAt > new Date() &&
+        values.startedAt === undefined;
+      if (
+        endedAt !== null &&
+        !withdrawn &&
+        toFormDate(endedAt) < toFormDate(startedAt)
+      ) {
         throw new OperationError(
           "invalid",
           "Data końca nie może być wcześniejsza niż data początku.",

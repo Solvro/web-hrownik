@@ -48,6 +48,7 @@ import type {
 } from "@/lib/schemas/members";
 import {
   memberFormSchema,
+  memberFormSchemaFor,
   memberSelfEditSchema,
   memberStatusOptions,
   studyYearOptions,
@@ -132,7 +133,18 @@ export function MemberForm({
     MemberFormInput,
     unknown,
     MemberFormValues | MemberSelfEditValues
-  > = fullAccess ? zodResolver(memberFormSchema) : memberSelfEditResolver;
+  > = fullAccess
+    ? zodResolver(
+        memberFormSchemaFor(
+          new Map(roleDefinitions.map((role) => [role.id, role.scope])),
+          new Set(
+            defaultValues.roleAssignments
+              .filter((role) => (role.sectionId ?? "") === "")
+              .map((role) => role.roleDefinitionId),
+          ),
+        ),
+      )
+    : memberSelfEditResolver;
   const form = useForm<
     MemberFormInput,
     unknown,

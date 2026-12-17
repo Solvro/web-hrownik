@@ -43,6 +43,7 @@ let adminId: string;
 let adminSecret: string;
 let managerSecret: string;
 let janId: string;
+let managerId: string;
 let upcomingTermId: string;
 let activeTermId: string;
 let helperRoleId: string;
@@ -61,7 +62,7 @@ async function reset() {
   adminId = await getAdminMemberId();
   session.memberId = adminId;
   janId = await createTestMember("Jan Kowalski", "active");
-  const managerId = await createTestMember("Opiekun", "active");
+  managerId = await createTestMember("Opiekun", "active");
 
   const [group] = await db
     .insert(permissionGroup)
@@ -163,6 +164,74 @@ describe("upcoming board terms", () => {
     expect(moved.status).toBe(403);
   });
 
+  it("lets the top level withdraw an appointment that hasn't started", async () => {
+    const created = await assign(adminSecret, {
+      boardTermId: upcomingTermId,
+      startedAt: NEXT_YEAR,
+    });
+    const { data } = (await created.json()) as { data: { id: string } };
+    const withdrawn = await patchAssignment(
+      apiRequest(`/role-assignments/${data.id}`, {
+        method: "PATCH",
+        secret: adminSecret,
+        body: { endedAt: today() },
+      }),
+      routeContext(data.id),
+    );
+    expect(withdrawn.status).toBe(200);
+    expect(await withdrawn.json()).toMatchObject({
+      data: { startedAt: NEXT_YEAR, endedAt: today() },
+    });
+  });
+
+  it("moves upcoming-term dates in the member form only for the top level", async () => {
+    await db.insert(roleAssignment).values({
+      memberId: janId,
+      roleDefinitionId: helperRoleId,
+      boardTermId: upcomingTermId,
+      startedAt: new Date(2090, 0, 1),
+    });
+    const form = (startedAt: string) => ({
+      roleAssignments: [
+        {
+          roleDefinitionId: helperRoleId,
+          boardTermId: upcomingTermId,
+          sectionId: "",
+          startedAt,
+          endedAt: "",
+        },
+      ],
+    });
+    session.memberId = managerId;
+    await expect(
+      updateMember(janId, form("2090-01-01")),
+    ).resolves.toBeDefined();
+    await expect(updateMember(janId, form("2089-06-01"))).rejects.toThrow(
+      UPCOMING_TERM_DENIED,
+    );
+    session.memberId = adminId;
+    await expect(
+      updateMember(janId, form("2089-06-01")),
+    ).resolves.toBeDefined();
+  });
+
+  it("refuses a future start in a past term", async () => {
+    const [past] = await db
+      .insert(boardTerm)
+      .values({
+        name: "Test: dawna kadencja",
+        startsAt: new Date(1999, 0, 1),
+        endsAt: new Date(2000, 0, 1),
+      })
+      .returning();
+    const response = await assign(adminSecret, {
+      boardTermId: past.id,
+      startedAt: NEXT_YEAR,
+    });
+    await db.delete(boardTerm).where(eq(boardTerm.id, past.id));
+    expect(response.status).toBe(400);
+  });
+
   it("refuses a future start of a role that would work at once", async () => {
     const response = await assign(adminSecret, {
       boardTermId: activeTermId,
@@ -206,6 +275,25 @@ describe("sign-in data of a higher account", () => {
         where: eq(memberEmail.email, "intruz@example.com"),
       }),
     ).toBeUndefined();
+  });
+
+  it("counts roles in the upcoming board term too", async () => {
+    const president = await db.query.roleDefinition.findFirst({
+      where: and(
+        eq(roleDefinition.scope, "board"),
+        eq(roleDefinition.name, "prezes"),
+      ),
+    });
+    await db.insert(roleAssignment).values({
+      memberId: janId,
+      roleDefinitionId: president?.id ?? "",
+      boardTermId: upcomingTermId,
+      startedAt: new Date(2090, 0, 1),
+    });
+    const response = await editMember(managerSecret, janId, {
+      emails: [{ email: "intruz@example.com", kind: "login" }],
+    });
+    expect(response.status).toBe(403);
   });
 
   it("leaves other edits and lower accounts alone", async () => {

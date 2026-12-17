@@ -107,7 +107,7 @@ export const updateRoleAssignmentCommand = defineCommand({
   name: "update_role_assignment",
   title: "Zmień lub zakończ rolę",
   description:
-    "Zmienia daty jednej roli w zarządzie, sekcji albo projekcie. Data końca kończy rolę i zostawia ją w historii. Wartość null w dacie końca przywraca zakończoną rolę.",
+    "Zmienia daty jednej roli w zarządzie, sekcji albo projekcie. Data końca kończy rolę i zostawia ją w historii. Wartość null w dacie końca przywraca zakończoną rolę. Aby wycofać rolę, która jeszcze się nie zaczęła (np. w nadchodzącej kadencji), podaj samą dzisiejszą datę końca.",
   entityType: "role_assignment",
   idField: "roleAssignmentId",
   input: z.strictObject({

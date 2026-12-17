@@ -116,3 +116,37 @@ export const memberImportCommitSchema = z.array(memberImportRowSchema);
 
 export type MemberImportRowInput = z.infer<typeof memberImportRowSchema>;
 export type MemberImportCommitInput = z.infer<typeof memberImportCommitSchema>;
+
+/**
+ * The member form knows each role's scope, so it can point at a missing
+ * section or board term next to the field. Rows the member already had
+ * without a section stay as they are.
+ */
+export function memberFormSchemaFor(
+  scopeByRoleId: ReadonlyMap<string, string>,
+  rolesWithoutSection: ReadonlySet<string> = new Set(),
+) {
+  return memberFormSchema.superRefine((values, context) => {
+    for (const [index, role] of values.roleAssignments.entries()) {
+      const scope = scopeByRoleId.get(role.roleDefinitionId);
+      if (
+        scope === "section" &&
+        (role.sectionId ?? "") === "" &&
+        !rolesWithoutSection.has(role.roleDefinitionId)
+      ) {
+        context.addIssue({
+          code: "custom",
+          path: ["roleAssignments", index, "sectionId"],
+          message: "Wybierz sekcję",
+        });
+      }
+      if (scope === "board" && (role.boardTermId ?? "") === "") {
+        context.addIssue({
+          code: "custom",
+          path: ["roleAssignments", index, "boardTermId"],
+          message: "Wybierz kadencję",
+        });
+      }
+    }
+  });
+}
