@@ -9,7 +9,7 @@ import { apiAuditEvent, apiKey } from "@/db/schema/api-keys";
 import { boardTerm } from "@/db/schema/boards";
 import { project } from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
-import { toFormDate } from "@/lib/members/role-assignments";
+import { today } from "@/lib/api/commands/dates";
 import { ROLE_HIERARCHY_DENIED } from "@/lib/roles/messages";
 
 import { createTestMember, resetAccessTables } from "./access-helpers";
@@ -131,14 +131,20 @@ describe("pOST /role-assignments", () => {
       data: {
         memberId: janId,
         projectId,
-        startedAt: toFormDate(new Date()),
+        startedAt: today(),
         endedAt: null,
       },
     });
     const rows = await assignmentsOf(janId);
     expect(
-      rows.map((row) => row.sectionId ?? row.boardTermId ?? row.projectId),
-    ).toEqual([sections.Backend, boardTermId, projectId]);
+      rows
+        .map((row) => row.sectionId ?? row.boardTermId ?? row.projectId)
+        .toSorted((a, b) => (a ?? "").localeCompare(b ?? "")),
+    ).toEqual(
+      [sections.Backend, boardTermId, projectId].toSorted((a, b) =>
+        a.localeCompare(b),
+      ),
+    );
   });
 
   it("refuses targets that don't match the role or don't exist", async () => {
@@ -244,7 +250,7 @@ describe("pATCH /role-assignments/:id", () => {
       sectionId: sections.Backend,
     });
     const { data } = (await response.json()) as { data: { id: string } };
-    const ended = await patch(data.id, { endedAt: toFormDate(new Date()) });
+    const ended = await patch(data.id, { endedAt: today() });
     expect(ended.status).toBe(200);
   });
 
@@ -290,11 +296,9 @@ describe("authority of the key's owner", () => {
     const response = await patch(own?.id ?? "", { endedAt: "2026-12-01" });
     // The seeded role started "now", so compare only when the date is valid.
     expect([400, 403]).toContain(response.status);
-    const today = await patch(own?.id ?? "", {
-      endedAt: toFormDate(new Date()),
-    });
-    expect(today.status).toBe(403);
-    expect(await today.json()).toEqual({
+    const endedToday = await patch(own?.id ?? "", { endedAt: today() });
+    expect(endedToday.status).toBe(403);
+    expect(await endedToday.json()).toEqual({
       code: "forbidden",
       error: ROLE_HIERARCHY_DENIED,
     });
@@ -321,7 +325,7 @@ describe("authority of the key's owner", () => {
     const before = await post({ ...body, sectionId: sections.Backend }, key);
     expect(before.status).toBe(201);
 
-    await patch(data.id, { endedAt: toFormDate(new Date()) });
+    await patch(data.id, { endedAt: today() });
     const after = await post({ ...body, sectionId: sections.Frontend }, key);
     expect(after.status).toBe(403);
   });
@@ -364,11 +368,7 @@ describe("authority of the key's owner", () => {
     expect(section.status).toBe(403);
 
     const { data } = (await own.json()) as { data: { id: string } };
-    const ended = await patch(
-      data.id,
-      { endedAt: toFormDate(new Date()) },
-      key,
-    );
+    const ended = await patch(data.id, { endedAt: today() }, key);
     expect(ended.status).toBe(200);
 
     await db.delete(project);
