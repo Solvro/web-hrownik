@@ -3,11 +3,18 @@ import type * as z from "zod";
 
 import type { DatabaseExecutor } from "@/db";
 import { roleDefinition } from "@/db/schema/roles";
+import { OperationError } from "@/lib/operation-error";
 import type { roleAssignmentFieldSchema } from "@/lib/schemas/members";
 
 import type { NewMemberRoleAssignment } from "./create-member";
 
 export type RoleAssignmentField = z.infer<typeof roleAssignmentFieldSchema>;
+
+/** The inverse of `parseFormDate`. */
+export function toFormDate(date: Date): string {
+  const part = (value: number) => String(value).padStart(2, "0");
+  return `${String(date.getFullYear())}-${part(date.getMonth() + 1)}-${part(date.getDate())}`;
+}
 
 /** Form dates are local calendar days. */
 export function parseFormDate(value: string | undefined): Date | null {
@@ -15,6 +22,51 @@ export function parseFormDate(value: string | undefined): Date | null {
     return null;
   }
   return new Date(`${value}T00:00:00`);
+}
+
+function requireTarget(value: string | undefined, message: string): string {
+  if (value === undefined || value === "") {
+    throw new OperationError("invalid", message);
+  }
+  return value;
+}
+
+/**
+ * Where a role of the given scope is held. Exactly the column matching the
+ * scope is set; anything else the form still carries is dropped.
+ */
+export function resolveRoleTarget(
+  scope: (typeof roleDefinition.$inferSelect)["scope"],
+  target: Pick<RoleAssignmentField, "boardTermId" | "sectionId" | "projectId">,
+): {
+  boardTermId: string | null;
+  sectionId: string | null;
+  projectId: string | null;
+} {
+  const none = { boardTermId: null, sectionId: null, projectId: null };
+  switch (scope) {
+    case "board": {
+      const message = "Rola zarządowa wymaga wskazania kadencji.";
+      return {
+        ...none,
+        boardTermId: requireTarget(target.boardTermId, message),
+      };
+    }
+    case "section": {
+      const message = "Rola w sekcji wymaga wskazania sekcji.";
+      return { ...none, sectionId: requireTarget(target.sectionId, message) };
+    }
+    case "project": {
+      const message = "Rola projektowa wymaga wskazania projektu.";
+      return { ...none, projectId: requireTarget(target.projectId, message) };
+    }
+    case "project_team": {
+      throw new OperationError(
+        "invalid",
+        "Role w zespołach są zarządzane przy zespole.",
+      );
+    }
+  }
 }
 
 /**
@@ -39,23 +91,17 @@ export async function resolveMemberRoleAssignments(
   return fields.map((role) => {
     const definition = definitionById.get(role.roleDefinitionId);
     if (definition === undefined) {
-      throw new Error("Nie znaleziono wybranej roli.");
+      throw new OperationError("not_found", "Nie znaleziono wybranej roli.");
     }
     if (definition.scope === "project_team" || definition.scope === "project") {
-      throw new Error("Role projektowe są zarządzane przy projekcie.");
-    }
-    if (
-      definition.scope === "board" &&
-      (role.boardTermId === undefined || role.boardTermId === "")
-    ) {
-      throw new Error("Rola zarządowa wymaga wskazania kadencji.");
+      throw new OperationError(
+        "invalid",
+        "Role projektowe są zarządzane przy projekcie.",
+      );
     }
     return {
       roleDefinitionId: role.roleDefinitionId,
-      boardTermId: definition.scope === "board" ? role.boardTermId : null,
-      sectionId:
-        definition.scope === "section" ? (role.sectionId ?? null) : null,
-      projectId: null,
+      ...resolveRoleTarget(definition.scope, role),
       startedAt: parseFormDate(role.startedAt) ?? new Date(),
       endedAt: parseFormDate(role.endedAt),
     };

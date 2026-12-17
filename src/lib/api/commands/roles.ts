@@ -1,0 +1,124 @@
+import * as z from "zod";
+
+import type { roleAssignment } from "@/db/schema/roles";
+import { toFormDate } from "@/lib/members/role-assignments";
+import { OperationError } from "@/lib/operation-error";
+import {
+  prepareAssignRole,
+  prepareUpdateRoleAssignment,
+} from "@/lib/roles/operations";
+
+import { assertNotInFuture, dateInput } from "./dates";
+import type { WriteCommand } from "./define";
+import { defineCommand } from "./define";
+import { assertAnyChange, idInput, nullToEmpty } from "./input";
+
+export const roleTargetShape = {
+  boardTermId: idInput("ID kadencji, tylko dla roli w zarządzie.").optional(),
+  sectionId: idInput("ID sekcji, tylko dla roli w sekcji.").optional(),
+  projectId: idInput("ID projektu, tylko dla roli w projekcie.").optional(),
+};
+
+/** A second target would be ignored, so it must be a mistake. */
+export function assertSingleTarget(target: {
+  boardTermId?: string;
+  sectionId?: string;
+  projectId?: string;
+}): void {
+  const given = [target.boardTermId, target.sectionId, target.projectId].filter(
+    (id) => id !== undefined,
+  );
+  if (given.length > 1) {
+    throw new OperationError(
+      "invalid",
+      "Podaj tylko jedno z pól: boardTermId, sectionId, projectId.",
+    );
+  }
+}
+
+function assignmentOutcome(row: typeof roleAssignment.$inferSelect) {
+  return {
+    data: {
+      id: row.id,
+      memberId: row.memberId,
+      roleDefinitionId: row.roleDefinitionId,
+      boardTermId: row.boardTermId,
+      sectionId: row.sectionId,
+      projectId: row.projectId,
+      startedAt: toFormDate(row.startedAt),
+      endedAt: row.endedAt === null ? null : toFormDate(row.endedAt),
+    },
+    revalidate: [
+      "/members",
+      `/members/${row.memberId}`,
+      ...(row.boardTermId === null ? [] : ["/boards"]),
+      ...(row.sectionId === null ? [] : [`/sections/${row.sectionId}`]),
+      ...(row.projectId === null ? [] : [`/projects/${row.projectId}`]),
+    ],
+  };
+}
+
+export const assignRoleCommand = defineCommand({
+  name: "assign_role",
+  title: "Nadaj rolę",
+  description:
+    "Nadaje osobie rolę w zarządzie, sekcji albo całym projekcie. Przynależność do sekcji to rola „członek” w tej sekcji. Podaj ID kadencji, sekcji albo projektu, zgodnie z zakresem roli. Role w zespołach projektowych nadaje się przez skład zespołu.",
+  entityType: "role_assignment",
+  idField: null,
+  input: z.strictObject({
+    memberId: idInput("ID osoby."),
+    roleDefinitionId: idInput("ID definicji roli."),
+    ...roleTargetShape,
+    startedAt: dateInput("Data początku, domyślnie dzisiaj."),
+    endedAt: dateInput(
+      "Data końca, tylko przy dopisywaniu zakończonej roli do historii. Wymaga daty początku.",
+    ),
+  }),
+  prepare: async (actor, { memberId, ...values }) => {
+    assertSingleTarget(values);
+    assertNotInFuture(values.endedAt);
+    if (values.endedAt !== undefined && values.startedAt === undefined) {
+      throw new OperationError(
+        "invalid",
+        "Podaj datę początku zakończonej roli.",
+      );
+    }
+    return {
+      change: await prepareAssignRole(actor, memberId, values),
+      outcome: assignmentOutcome,
+    };
+  },
+});
+
+export const updateRoleAssignmentCommand = defineCommand({
+  name: "update_role_assignment",
+  title: "Zmień lub zakończ rolę",
+  description:
+    "Zmienia daty jednej roli w zarządzie, sekcji albo projekcie. Data końca kończy rolę i zostawia ją w historii. Wartość null w dacie końca przywraca zakończoną rolę.",
+  entityType: "role_assignment",
+  idField: "roleAssignmentId",
+  input: z.strictObject({
+    roleAssignmentId: idInput("ID przypisania roli, nie ID definicji roli."),
+    startedAt: dateInput("Nowa data początku."),
+    endedAt: dateInput(
+      "Data końca, najpóźniej dzisiejsza. Wartość null przywraca rolę.",
+    ).nullable(),
+  }),
+  prepare: async (actor, { roleAssignmentId, ...values }) => {
+    assertAnyChange(values);
+    assertNotInFuture(values.endedAt);
+    return {
+      change: await prepareUpdateRoleAssignment(
+        actor,
+        roleAssignmentId,
+        nullToEmpty(values),
+      ),
+      outcome: assignmentOutcome,
+    };
+  },
+});
+
+export const roleCommands: WriteCommand[] = [
+  assignRoleCommand,
+  updateRoleAssignmentCommand,
+];

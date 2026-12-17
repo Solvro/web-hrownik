@@ -3,8 +3,6 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
-import type { Transaction } from "@/db";
-import { db } from "@/db";
 import { teamMember } from "@/db/schema/projects";
 import {
   roleAssignment,
@@ -12,89 +10,34 @@ import {
   roleDefinitionPermissionGroup,
 } from "@/db/schema/roles";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
-import {
-  commitWithAccessChanges,
-  previewAccessChanges,
-} from "@/lib/access/operations";
+import { commitChange, previewChange } from "@/lib/access/prepared-change";
 import { deleteRulesForSubject } from "@/lib/access/state";
-import { getCurrentMember } from "@/lib/current-member";
-import { parseFormDate } from "@/lib/members/role-assignments";
-import { can, getMemberPermissions } from "@/lib/permissions";
-import {
-  endRoleAssignmentRow,
-  insertRoleAssignment,
-} from "@/lib/roles/assignments";
+import { requireCurrentActor } from "@/lib/current-actor";
 import { withRoleHierarchy } from "@/lib/roles/hierarchy";
+import {
+  assertCanWriteRoles,
+  prepareAssignRole,
+  prepareEndRoleAssignment,
+} from "@/lib/roles/operations";
 import { accessApprovalsSchema } from "@/lib/schemas/access";
 import type {
   RoleAssignmentDraft,
   RoleDefinitionFormValues,
 } from "@/lib/schemas/roles";
-import {
-  roleAssignmentDraftSchema,
-  roleDefinitionFormSchema,
-} from "@/lib/schemas/roles";
+import { roleDefinitionFormSchema } from "@/lib/schemas/roles";
 
 async function assertCanManageRoles() {
-  const currentMember = await getCurrentMember();
-  if (currentMember === null) {
-    throw new Error("Unauthorized");
-  }
-  const permissions = await getMemberPermissions(currentMember.id);
-  if (!can(permissions, "roles", "write")) {
-    throw new Error("Tylko zarząd może zarządzać rolami.");
-  }
-  return permissions;
-}
-
-async function prepareAssignRole(memberId: string, input: RoleAssignmentDraft) {
-  const permissions = await assertCanManageRoles();
-  const values = roleAssignmentDraftSchema.parse(input);
-
-  const role = await db.query.roleDefinition.findFirst({
-    where: eq(roleDefinition.id, values.roleDefinitionId),
-  });
-  if (role === undefined) {
-    throw new Error("Nie znaleziono roli.");
-  }
-  if (
-    role.scope === "section" &&
-    (values.sectionId === undefined || values.sectionId === "")
-  ) {
-    throw new Error("Ta rola wymaga wskazania sekcji.");
-  }
-  if (
-    role.scope === "board" &&
-    (values.boardTermId === undefined || values.boardTermId === "")
-  ) {
-    throw new Error("Ta rola wymaga wskazania kadencji zarządu.");
-  }
-  if (role.scope === "project_team" || role.scope === "project") {
-    throw new Error("Role projektowe są zarządzane przy projekcie.");
-  }
-
-  const mutate = async (tx: Transaction) =>
-    insertRoleAssignment(tx, {
-      memberId,
-      roleDefinitionId: values.roleDefinitionId,
-      boardTermId: role.scope === "board" ? values.boardTermId : null,
-      sectionId: role.scope === "section" ? values.sectionId : null,
-      projectId: null,
-      startedAt: parseFormDate(values.startedAt) ?? new Date(),
-      endedAt: parseFormDate(values.endedAt),
-    });
-  return { permissions, mutate, memberIds: [memberId] };
+  const actor = await requireCurrentActor();
+  assertCanWriteRoles(actor);
+  return actor.permissions;
 }
 
 export async function previewAssignRole(
   memberId: string,
   input: RoleAssignmentDraft,
 ): Promise<AccessPreview> {
-  const { permissions, mutate, memberIds } = await prepareAssignRole(
-    memberId,
-    input,
-  );
-  return previewAccessChanges(mutate, { memberIds, permissions });
+  const actor = await requireCurrentActor();
+  return previewChange(await prepareAssignRole(actor, memberId, input));
 }
 
 export async function assignRole(
@@ -102,59 +45,33 @@ export async function assignRole(
   input: RoleAssignmentDraft,
   approved: AccessApprovals = {},
 ) {
-  const { permissions, mutate, memberIds } = await prepareAssignRole(
-    memberId,
-    input,
+  const actor = await requireCurrentActor();
+  const { executions } = await commitChange(
+    await prepareAssignRole(actor, memberId, input),
+    accessApprovalsSchema.parse(approved),
   );
-  const { executions } = await commitWithAccessChanges(mutate, {
-    memberIds,
-    permissions,
-    approved: accessApprovalsSchema.parse(approved),
-    origin: "role.assign",
-  });
 
   revalidatePath(`/members/${memberId}`);
   revalidatePath("/boards");
   return { executions };
 }
 
-async function prepareEndRoleAssignment(roleAssignmentId: string) {
-  const permissions = await assertCanManageRoles();
-  const assignment = await db.query.roleAssignment.findFirst({
-    where: eq(roleAssignment.id, roleAssignmentId),
-  });
-  if (assignment === undefined) {
-    throw new Error("Nie znaleziono przypisania roli.");
-  }
-  return {
-    permissions,
-    assignment,
-    mutate: async (tx: Transaction) =>
-      endRoleAssignmentRow(tx, roleAssignmentId),
-    memberIds: [assignment.memberId],
-  };
-}
-
 export async function previewEndRoleAssignment(
   roleAssignmentId: string,
 ): Promise<AccessPreview> {
-  const { permissions, mutate, memberIds } =
-    await prepareEndRoleAssignment(roleAssignmentId);
-  return previewAccessChanges(mutate, { memberIds, permissions });
+  const actor = await requireCurrentActor();
+  return previewChange(await prepareEndRoleAssignment(actor, roleAssignmentId));
 }
 
 export async function endRoleAssignment(
   roleAssignmentId: string,
   approved: AccessApprovals = {},
 ) {
-  const { permissions, assignment, mutate, memberIds } =
-    await prepareEndRoleAssignment(roleAssignmentId);
-  const { executions } = await commitWithAccessChanges(mutate, {
-    memberIds,
-    permissions,
-    approved: accessApprovalsSchema.parse(approved),
-    origin: "role.end",
-  });
+  const actor = await requireCurrentActor();
+  const { result: assignment, executions } = await commitChange(
+    await prepareEndRoleAssignment(actor, roleAssignmentId),
+    accessApprovalsSchema.parse(approved),
+  );
 
   revalidatePath(`/members/${assignment.memberId}`);
   return { executions };

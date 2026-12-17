@@ -1,0 +1,231 @@
+import { and, eq } from "drizzle-orm";
+
+import type { Transaction } from "@/db";
+import { db } from "@/db";
+import { externalAccount } from "@/db/schema/access";
+import { member } from "@/db/schema/members";
+import type { PreparedChange } from "@/lib/access/prepared-change";
+import { resolveGithubAccount } from "@/lib/access/providers/github-identity";
+import { recordGithubLoginCheck } from "@/lib/access/providers/github-missing-logins";
+import type { Actor } from "@/lib/actor";
+import { isGithubConfigured } from "@/lib/integrations/github";
+import { runOnboardingAutomations } from "@/lib/onboarding";
+import { OperationError } from "@/lib/operation-error";
+import { can, canEditOwnProfile } from "@/lib/permissions";
+import type { MemberFormValues } from "@/lib/schemas/members";
+import { memberFormSchema, memberSelfEditSchema } from "@/lib/schemas/members";
+import { emptyToNull } from "@/lib/utils";
+
+import { createMemberRecord } from "./create-member";
+import { assertDiscordHintEditable } from "./discord-hint";
+import { resolveMemberRoleAssignments } from "./role-assignments";
+import { deleteMemberRecord, updateMemberRecord } from "./update-member";
+
+type MemberRow = typeof member.$inferSelect;
+
+function assertCanWriteMembers(actor: Actor, deniedMessage: string) {
+  if (!can(actor.permissions, "members", "write")) {
+    throw new OperationError("forbidden", deniedMessage);
+  }
+}
+
+async function requireMember(
+  executor: typeof db | Transaction,
+  memberId: string,
+): Promise<MemberRow> {
+  const row = await executor.query.member.findFirst({
+    where: eq(member.id, memberId),
+  });
+  if (row === undefined) {
+    throw new OperationError("not_found", "Nie znaleziono członka.");
+  }
+  return row;
+}
+
+export interface PreparedCreateMember {
+  change: PreparedChange<MemberRow>;
+  /** Side effects outside the mutation, once the member is saved. */
+  afterCommit: () => Promise<void>;
+}
+
+export async function prepareCreateMember(
+  actor: Actor,
+  input: MemberFormValues,
+): Promise<PreparedCreateMember> {
+  assertCanWriteMembers(actor, "Tylko zarząd może dodawać nowych członków.");
+  const values = memberFormSchema.parse(input);
+  const roleAssignments = await resolveMemberRoleAssignments(
+    db,
+    values.roleAssignments,
+  );
+  // Resolved up front: the mutation runs in a transaction (twice, for the preview).
+  const { account: githubAccount, unavailable: githubUnavailable } =
+    await resolveGithubAccount(values.githubUsername ?? null);
+  const mutate = async (tx: Transaction) =>
+    createMemberRecord(tx, {
+      githubAccount,
+      values: {
+        fullName: values.fullName,
+        parentId: emptyToNull(values.parentId),
+        githubUsername: emptyToNull(values.githubUsername),
+        discordHandleHint: emptyToNull(values.discordHandleHint),
+        facebookUrl: emptyToNull(values.facebookUrl),
+        linkedinUrl: emptyToNull(values.linkedinUrl),
+        instagramUrl: emptyToNull(values.instagramUrl),
+        websiteUrl: emptyToNull(values.websiteUrl),
+        photoUrl: emptyToNull(values.photoUrl),
+        studentIndex: emptyToNull(values.studentIndex),
+        studyDepartment: emptyToNull(values.studyDepartment),
+        studyField: emptyToNull(values.studyField),
+        studyYear: emptyToNull(values.studyYear),
+        bio: emptyToNull(values.bio),
+        status: values.status,
+      },
+      hrNotes: emptyToNull(values.hrNotes),
+      emails: values.emails,
+      roleAssignments,
+    });
+  return {
+    change: {
+      actor,
+      origin: "member.create",
+      mutate,
+      createdMemberIds: (created) => [created.id],
+      notes: githubUnavailable
+        ? [
+            "Nie udało się sprawdzić konta GitHub, więc nie wyślemy jeszcze zaproszenia.",
+          ]
+        : [],
+    },
+    afterCommit: async () => {
+      const githubLogin = emptyToNull(values.githubUsername);
+      // Without GitHub configured nothing was asked, so "no account" means nothing.
+      if (githubLogin !== null && !githubUnavailable && isGithubConfigured()) {
+        // Keeps the "login doesn't exist" mark fresh until the next full scan.
+        try {
+          await recordGithubLoginCheck(db, githubLogin, githubAccount !== null);
+        } catch (error) {
+          console.warn("Could not record the GitHub login check", error);
+        }
+      }
+      await runOnboardingAutomations();
+    },
+  };
+}
+
+/** Changes only the given fields; `roleAssignments` and `emails` replace the whole list. */
+export async function prepareUpdateMember(
+  actor: Actor,
+  memberId: string,
+  input: Partial<MemberFormValues>,
+): Promise<PreparedChange<MemberRow>> {
+  const fullAccess = can(actor.permissions, "members", "write");
+  const isSelf = canEditOwnProfile(actor.permissions, memberId);
+  if (!fullAccess && !isSelf) {
+    throw new OperationError(
+      "forbidden",
+      "Brak uprawnień do edycji tego profilu.",
+    );
+  }
+
+  // Self edits validate only the fields a member can touch, so stale hidden
+  // board values cannot block saving. The Discord and GitHub fields stay in so
+  // that the explicit refusals below still explain why a change is rejected;
+  // the mutation itself ignores every board-only field.
+  const values: Partial<MemberFormValues> = fullAccess
+    ? memberFormSchema.partial().parse(input)
+    : memberSelfEditSchema
+        .extend({
+          discordHandleHint: memberFormSchema.shape.discordHandleHint,
+          githubUsername: memberFormSchema.shape.githubUsername,
+        })
+        .partial()
+        .parse(input);
+  if (values.parentId !== undefined && values.parentId === memberId) {
+    throw new OperationError(
+      "invalid",
+      "Członek nie może być swoim własnym rodzicem.",
+    );
+  }
+  if (values.discordHandleHint !== undefined) {
+    const current = await db.query.member.findFirst({
+      columns: { discordHandleHint: true },
+      where: eq(member.id, memberId),
+    });
+    assertDiscordHintEditable({
+      actorMemberId: actor.permissions.memberId,
+      memberId,
+      current: current?.discordHandleHint ?? null,
+      next: emptyToNull(values.discordHandleHint),
+    });
+  }
+  if (!fullAccess && values.githubUsername !== undefined) {
+    // The login follows the linked account; only the board may change it.
+    const current = await db.query.member.findFirst({
+      columns: { githubUsername: true },
+      where: eq(member.id, memberId),
+    });
+    if (
+      emptyToNull(values.githubUsername) !== (current?.githubUsername ?? null)
+    ) {
+      throw new OperationError(
+        "forbidden",
+        "Loginu GitHub nie zmienisz ręcznie. Połącz konto GitHub na swoim profilu, a login uzupełni się sam.",
+      );
+    }
+  }
+  if (fullAccess && values.githubUsername !== undefined) {
+    const next = emptyToNull(values.githubUsername);
+    const linked = await db.query.externalAccount.findFirst({
+      columns: { handle: true },
+      where: and(
+        eq(externalAccount.provider, "github"),
+        eq(externalAccount.memberId, memberId),
+      ),
+    });
+    if (
+      linked !== undefined &&
+      (linked.handle ?? "").toLowerCase() !== (next ?? "").trim().toLowerCase()
+    ) {
+      throw new OperationError(
+        "conflict",
+        "To zmiana konta GitHub. Powiąż konto po loginie na stronie GitHub w ustawieniach HRownika, żeby zobaczyć zmiany dostępów.",
+      );
+    }
+  }
+  // fullName, status, bio, HR notes, emails and roles are board-only;
+  // everything else (socials + study data) is self-editable per FEATURES.md.
+  const roleAssignments =
+    fullAccess && values.roleAssignments !== undefined
+      ? await resolveMemberRoleAssignments(db, values.roleAssignments)
+      : undefined;
+  return {
+    actor,
+    origin: "member.update",
+    memberIds: [memberId],
+    mutate: async (tx) => {
+      await requireMember(tx, memberId);
+      await updateMemberRecord(tx, {
+        memberId,
+        values,
+        fullAccess,
+        roleAssignments,
+      });
+      return requireMember(tx, memberId);
+    },
+  };
+}
+
+export async function prepareDeleteMember(
+  actor: Actor,
+  memberId: string,
+): Promise<PreparedChange<void>> {
+  assertCanWriteMembers(actor, "Tylko zarząd może usuwać członków.");
+  await requireMember(db, memberId);
+  return {
+    actor,
+    origin: "member.delete",
+    memberIds: [memberId],
+    mutate: async (tx) => deleteMemberRecord(tx, memberId),
+  };
+}
