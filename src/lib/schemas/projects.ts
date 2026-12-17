@@ -39,6 +39,14 @@ export const projectFormSchema = z.object({
   projectRoles: z.array(projectRoleFormSchema),
 });
 
+/** The project's own fields, without roles and repositories. */
+export const projectDetailsSchema = projectFormSchema.omit({
+  repositoryIds: true,
+  projectRoles: true,
+});
+
+export type ProjectDetailsValues = z.infer<typeof projectDetailsSchema>;
+
 export type ProjectFormValues = z.infer<typeof projectFormSchema>;
 
 export const teamFormSchema = z.object({
@@ -51,20 +59,25 @@ export type TeamFormValues = z.infer<typeof teamFormSchema>;
 export const addTeamMemberSchema = z.object({
   memberId: z.string().trim().min(1, "Wybierz członka"),
   roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
+  /** Today when omitted. */
+  joinedAt: optionalFormDateSchema,
 });
 
 export type AddTeamMemberFormValues = z.infer<typeof addTeamMemberSchema>;
 
-export const teamMemberDetailsSchema = z
-  .object({
-    roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
-    joinedAt: z.string().trim().pipe(z.iso.date()),
-    leftAt: optionalFormDateSchema,
-  })
-  .refine((value) => isFormDateRangeOrdered(value.joinedAt, value.leftAt), {
+export const teamMemberFieldsSchema = z.object({
+  roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
+  joinedAt: z.string().trim().pipe(z.iso.date()),
+  leftAt: optionalFormDateSchema,
+});
+
+export const teamMemberDetailsSchema = teamMemberFieldsSchema.refine(
+  (value) => isFormDateRangeOrdered(value.joinedAt, value.leftAt),
+  {
     error: "Data zakończenia nie może być wcześniejsza niż data dołączenia.",
     path: ["leftAt"],
-  });
+  },
+);
 
 export type TeamMemberDetailsFormValues = z.input<
   typeof teamMemberDetailsSchema
