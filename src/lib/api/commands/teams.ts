@@ -1,6 +1,6 @@
 import * as z from "zod";
 
-import { toProjectStartDate } from "@/lib/project-dates";
+import { toFormDate, toOptionalFormDate } from "@/lib/members/role-assignments";
 import type { TeamMemberRow, TeamRow } from "@/lib/projects/mutations";
 import {
   prepareAddTeamMember,
@@ -9,7 +9,12 @@ import {
   prepareUpdateTeamMember,
 } from "@/lib/projects/team-operations";
 
-import { assertNotInFuture } from "./dates";
+import {
+  assertEndNotInFuture,
+  assertStartNotInFuture,
+  dateInput,
+  today,
+} from "./dates";
 import { defineCommand } from "./define";
 import { assertAnyChange, idInput, nullToEmpty } from "./input";
 
@@ -31,8 +36,8 @@ function membershipOutcome(project: ProjectRef) {
       teamId: row.teamId,
       memberId: row.memberId,
       roleDefinitionId: row.roleDefinitionId,
-      joinedAt: toProjectStartDate(row.joinedAt),
-      leftAt: toProjectStartDate(row.leftAt),
+      joinedAt: toFormDate(row.joinedAt),
+      leftAt: toOptionalFormDate(row.leftAt),
     },
     revalidate: [
       "/projects",
@@ -92,16 +97,16 @@ export const addTeamMemberCommand = defineCommand({
     teamId: idInput("ID zespołu."),
     memberId: idInput("ID członka."),
     roleDefinitionId: idInput("ID roli o zakresie project_team."),
-    joinedAt: z.iso.date().optional().meta({
-      description: "Data dołączenia, RRRR-MM-DD. Domyślnie dzisiaj.",
-    }),
+    joinedAt: dateInput(
+      "Data dołączenia, najpóźniej dzisiejsza. Domyślnie dzisiaj.",
+    ),
   }),
   prepare: async (actor, { teamId, ...values }) => {
-    const { project, change } = await prepareAddTeamMember(
-      actor,
-      teamId,
-      values,
-    );
+    assertStartNotInFuture(values.joinedAt);
+    const { project, change } = await prepareAddTeamMember(actor, teamId, {
+      joinedAt: today(),
+      ...values,
+    });
     return { change, outcome: membershipOutcome(project) };
   },
 });
@@ -118,18 +123,15 @@ export const updateTeamMemberCommand = defineCommand({
     roleDefinitionId: idInput(
       "ID nowej roli o zakresie project_team.",
     ).optional(),
-    joinedAt: z.iso
-      .date()
-      .optional()
-      .meta({ description: "Data dołączenia, RRRR-MM-DD." }),
-    leftAt: z.iso.date().nullable().optional().meta({
-      description:
-        "Data odejścia, RRRR-MM-DD, najpóźniej dzisiaj. Wartość null wznawia członkostwo.",
-    }),
+    joinedAt: dateInput("Data dołączenia, najpóźniej dzisiejsza."),
+    leftAt: dateInput(
+      "Data odejścia, najpóźniej dzisiejsza. Wartość null wznawia członkostwo.",
+    ).nullable(),
   }),
   prepare: async (actor, { teamMembershipId, ...values }) => {
     assertAnyChange(values);
-    assertNotInFuture(values.leftAt);
+    assertStartNotInFuture(values.joinedAt);
+    assertEndNotInFuture(values.leftAt);
     const { project, change } = await prepareUpdateTeamMember(
       actor,
       teamMembershipId,

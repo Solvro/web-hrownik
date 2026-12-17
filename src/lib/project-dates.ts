@@ -1,9 +1,6 @@
-export function toProjectStartDate(date: Date | null): string | null {
-  if (date === null) {
-    return null;
-  }
+import { toOptionalFormDate } from "@/lib/members/role-assignments";
 
-  // Interpret stored project start dates in the server's local timezone.
-  const localTime = date.getTime() - date.getTimezoneOffset() * 60_000;
-  return new Date(localTime).toISOString().slice(0, 10);
+/** Stored project start dates are days in the server's timezone. */
+export function toProjectStartDate(date: Date | null): string | null {
+  return toOptionalFormDate(date);
 }

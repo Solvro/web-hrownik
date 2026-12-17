@@ -1,6 +1,6 @@
 import * as z from "zod";
 
-import { toProjectStartDate } from "@/lib/project-dates";
+import { toOptionalFormDate } from "@/lib/members/role-assignments";
 import type { ProjectRow } from "@/lib/projects/mutations";
 import { assertReportAllowed } from "@/lib/projects/mutations";
 import {
@@ -9,19 +9,29 @@ import {
 } from "@/lib/projects/operations";
 import { projectFormSchema } from "@/lib/schemas/projects";
 
+import { dateInput, today } from "./dates";
 import { defineCommand } from "./define";
-import { assertAnyChange, clearableText, idInput, nullToEmpty } from "./input";
+import {
+  assertAnyChange,
+  clearableText,
+  idInput,
+  nullToEmpty,
+  optionalText,
+} from "./input";
 
 const { shape } = projectFormSchema;
 
-const links = {
-  productionUrl: clearableText("Adres działającej aplikacji."),
-  driveFolderUrl: clearableText("Link do folderu projektu na Dysku Google."),
-  projectCardDriveUrl: clearableText("Link do karty projektu."),
-  reportDriveUrl: clearableText(
-    "Link do raportu końcowego, tylko dla zakończonego projektu.",
-  ),
-};
+/** `text` decides what null means: clearing on edit, nothing on creation. */
+function links(text: typeof clearableText) {
+  return {
+    productionUrl: text("Adres działającej aplikacji."),
+    driveFolderUrl: text("Link do folderu projektu na Dysku Google."),
+    projectCardDriveUrl: text("Link do karty projektu."),
+    reportDriveUrl: text(
+      "Link do raportu końcowego, tylko dla zakończonego projektu.",
+    ),
+  };
+}
 
 const descriptions = {
   name: "Nazwa projektu.",
@@ -29,7 +39,7 @@ const descriptions = {
   status:
     "Status projektu: active (aktywny), completed (zakończony), suspended (wstrzymany).",
   visibility: "Widoczność: internal (wewnętrzny) albo public (publiczny).",
-  startedAt: "Data rozpoczęcia, RRRR-MM-DD.",
+  startedAt: "Data rozpoczęcia.",
   leaderboardLimit: "Liczba osób w rankingu aktywności, od 1 do 50.",
   leaderboardIncludeExternal:
     "Czy ranking uwzględnia osoby spoza listy członków.",
@@ -47,8 +57,8 @@ function projectData(row: ProjectRow) {
     driveFolderUrl: row.driveFolderUrl,
     projectCardDriveUrl: row.projectCardDriveUrl,
     reportDriveUrl: row.reportDriveUrl,
-    startedAt: toProjectStartDate(row.startedAt),
-    endedAt: toProjectStartDate(row.endedAt),
+    startedAt: toOptionalFormDate(row.startedAt),
+    endedAt: toOptionalFormDate(row.endedAt),
     leaderboardLimit: row.leaderboardLimit,
     leaderboardIncludeExternal: row.leaderboardIncludeExternal,
     leaderboardIncludeBots: row.leaderboardIncludeBots,
@@ -95,11 +105,8 @@ export const createProjectCommand = defineCommand({
     visibility: shape.visibility
       .default("internal")
       .meta({ description: descriptions.visibility }),
-    startedAt: z.iso
-      .date()
-      .optional()
-      .meta({ description: descriptions.startedAt }),
-    ...links,
+    startedAt: dateInput(descriptions.startedAt),
+    ...links(optionalText),
     leaderboardLimit: shape.leaderboardLimit
       .default(5)
       .meta({ description: descriptions.leaderboardLimit }),
@@ -117,6 +124,7 @@ export const createProjectCommand = defineCommand({
     assertReportAllowed(values.status, values.reportDriveUrl);
     return {
       change: await prepareCreateProject(actor, {
+        startedAt: today(),
         ...values,
         repositoryIds: [],
         projectRoles: [],
@@ -130,7 +138,7 @@ export const updateProjectCommand = defineCommand({
   name: "update_project",
   title: "Zmień projekt",
   description:
-    "Zmienia podane dane projektu. Pominięte pola, role, zespoły i repozytoria pozostają bez zmian. Zmiana statusu trafia do historii, a zakończenie projektu ustawia datę końca i może odebrać członkom dostępy na platformach.",
+    "Zmienia podane dane projektu. Pominięte pola, role, zespoły i repozytoria pozostają bez zmian. Zmiana statusu trafia do historii, zakończenie projektu ustawia datę końca, a ponowne otwarcie ją usuwa. Zakończenie może odebrać członkom dostępy na platformach.",
   entityType: "project",
   idField: "projectId",
   input: z.strictObject({
@@ -141,11 +149,8 @@ export const updateProjectCommand = defineCommand({
     visibility: shape.visibility
       .optional()
       .meta({ description: descriptions.visibility }),
-    startedAt: z.iso
-      .date()
-      .optional()
-      .meta({ description: descriptions.startedAt }),
-    ...links,
+    startedAt: dateInput(descriptions.startedAt),
+    ...links(clearableText),
     leaderboardLimit: shape.leaderboardLimit
       .optional()
       .meta({ description: descriptions.leaderboardLimit }),

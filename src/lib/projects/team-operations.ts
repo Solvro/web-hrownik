@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type * as z from "zod";
 
 import type { Transaction } from "@/db";
@@ -115,6 +115,24 @@ async function assertTeamRole(
     : new OperationError("forbidden", ROLE_HIERARCHY_DENIED);
 }
 
+/** Teams have no unique name in the database, so a repeated call is caught here. */
+async function assertTeamNameFree(
+  tx: Transaction,
+  projectId: string,
+  name: string,
+) {
+  const existing = await tx.query.team.findFirst({
+    where: and(eq(team.projectId, projectId), eq(team.name, name)),
+    columns: { id: true },
+  });
+  if (existing !== undefined) {
+    throw new OperationError(
+      "conflict",
+      "Zespół o tej nazwie już istnieje w tym projekcie.",
+    );
+  }
+}
+
 export async function prepareCreateTeam(
   actor: Actor,
   projectId: string,
@@ -135,6 +153,7 @@ export async function prepareCreateTeam(
       actor,
       origin: "team.create",
       mutate: async (tx) => {
+        await assertTeamNameFree(tx, projectId, values.name);
         const [created] = await tx
           .insert(team)
           .values({ projectId, ...values })
@@ -159,6 +178,10 @@ export async function prepareUpdateTeam(
       actor,
       origin: "team.update",
       mutate: async (tx) => {
+        // Saving an unchanged name must work even if an older team shares it.
+        if (values.name !== teamRow.name) {
+          await assertTeamNameFree(tx, teamRow.projectId, values.name);
+        }
         const updated = await tx
           .update(team)
           .set(values)
