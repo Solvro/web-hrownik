@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { roleAssignment } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
 import { idInput } from "@/lib/api/commands/input";
-import { toFormDate, toOptionalFormDate } from "@/lib/members/role-assignments";
+import { toFormDate, toOptionalFormDate } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
 
 import type { Reader } from "./shared";

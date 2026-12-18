@@ -1,6 +1,10 @@
 import * as z from "zod";
 
 import {
+  getBoardTerm,
+  getBoardTermInputSchema,
+} from "@/lib/api/queries/boards";
+import {
   getMember,
   getMemberInputSchema,
   searchMembers,
@@ -45,7 +49,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
     name: "get_reference_data",
     title: "Dane pomocnicze",
     description:
-      "Zwraca właściciela klucza i jego uprawnienia, sekcje, definicje ról z zakresem (board: zarząd, section: sekcja, project: cały projekt, project_team: zespół projektowy), kadencje zarządu z oznaczoną aktywną oraz dozwolone statusy. Zacznij od tego, gdy potrzebujesz ID sekcji, roli albo kadencji.",
+      "Zwraca właściciela klucza i jego uprawnienia, sekcje, definicje ról z zakresem (board: zarząd, section: sekcja, project: cały projekt, project_team: zespół projektowy), kadencje zarządu ze stanem (active: aktywna, upcoming: nadchodząca, past: zakończona) oraz dozwolone statusy. Zacznij od tego, gdy potrzebujesz ID sekcji, roli albo kadencji.",
     input: z.strictObject({}),
     read: async (reader) => getReferenceData(reader),
   }),
@@ -80,6 +84,14 @@ export const READ_TOOLS: readonly ReadTool[] = [
       "Zwraca dane projektu, role w całym projekcie, zespoły ze składem (także byłe osoby), repozytoria i historię statusów, z ID potrzebnymi do zmian.",
     input: getProjectInputSchema,
     read: getProject,
+  }),
+  defineReadTool({
+    name: "get_board_term",
+    title: "Pokaż zarząd",
+    description:
+      "Zwraca skład zarządu w kadencji, domyślnie aktywnej: osoby, ich role i ID przypisań potrzebne do zakończenia roli. Przydaje się przy obsadzaniu następnej kadencji.",
+    input: getBoardTermInputSchema,
+    read: getBoardTerm,
   }),
   defineReadTool({
     name: "get_section",
