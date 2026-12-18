@@ -1,6 +1,9 @@
 import * as z from "zod";
 
-import { roleAssignmentDraftSchema } from "@/lib/schemas/roles";
+import {
+  missingRoleTarget,
+  roleAssignmentDraftSchema,
+} from "@/lib/schemas/roles";
 
 export const emailSchema = z.object({
   email: z.email(),
@@ -116,3 +119,36 @@ export const memberImportCommitSchema = z.array(memberImportRowSchema);
 
 export type MemberImportRowInput = z.infer<typeof memberImportRowSchema>;
 export type MemberImportCommitInput = z.infer<typeof memberImportCommitSchema>;
+
+/**
+ * The member form knows each role's scope, so it can point at a missing
+ * section or board term next to the field. Rows the member already had
+ * without a section stay as they are.
+ */
+export function memberFormSchemaFor(
+  scopeByRoleId: ReadonlyMap<string, string>,
+  rolesWithoutSection: ReadonlySet<string> = new Set(),
+) {
+  return memberFormSchema.superRefine((values, context) => {
+    for (const [index, role] of values.roleAssignments.entries()) {
+      const missing = missingRoleTarget(
+        scopeByRoleId.get(role.roleDefinitionId),
+        role,
+      );
+      // Rows the member already had without a section stay as they are.
+      if (
+        missing !== null &&
+        !(
+          missing.field === "sectionId" &&
+          rolesWithoutSection.has(role.roleDefinitionId)
+        )
+      ) {
+        context.addIssue({
+          code: "custom",
+          path: ["roleAssignments", index, missing.field],
+          message: missing.message,
+        });
+      }
+    }
+  });
+}

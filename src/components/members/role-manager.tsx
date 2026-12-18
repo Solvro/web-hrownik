@@ -19,7 +19,10 @@ import { handleFormSubmit } from "@/lib/form-submit";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import type { RoleAssignmentDraft } from "@/lib/schemas/roles";
-import { roleAssignmentDraftSchema } from "@/lib/schemas/roles";
+import {
+  missingRoleTarget,
+  roleAssignmentDraftSchema,
+} from "@/lib/schemas/roles";
 import { showActionError } from "@/lib/show-action-error";
 
 import type { RoleDefinitionOption } from "./role-picker-fields";
@@ -33,9 +36,29 @@ interface ActiveRole {
   targetLabel: string | null;
 }
 
-const roleManagerFormSchema = z.object({ draft: roleAssignmentDraftSchema });
-type RoleManagerFormInput = z.input<typeof roleManagerFormSchema>;
-type RoleManagerFormValues = z.infer<typeof roleManagerFormSchema>;
+/** Points at a missing section or board term next to the field. */
+function roleManagerFormSchema(roleDefinitions: RoleDefinitionOption[]) {
+  const scopeById = new Map(
+    roleDefinitions.map((role) => [role.id, role.scope]),
+  );
+  return z
+    .object({ draft: roleAssignmentDraftSchema })
+    .superRefine(({ draft }, context) => {
+      const missing = missingRoleTarget(
+        scopeById.get(draft.roleDefinitionId),
+        draft,
+      );
+      if (missing !== null) {
+        context.addIssue({
+          code: "custom",
+          path: ["draft", missing.field],
+          message: missing.message,
+        });
+      }
+    });
+}
+type RoleManagerFormInput = z.input<ReturnType<typeof roleManagerFormSchema>>;
+type RoleManagerFormValues = z.infer<ReturnType<typeof roleManagerFormSchema>>;
 const emptyValues = {
   roleDefinitionId: "",
   startedAt: "",
@@ -59,7 +82,7 @@ export function RoleManager({
 }) {
   const router = useRouter();
   const form = useForm<RoleManagerFormInput, unknown, RoleManagerFormValues>({
-    resolver: zodResolver(roleManagerFormSchema),
+    resolver: zodResolver(roleManagerFormSchema(roleDefinitions)),
     defaultValues: { draft: emptyValues },
   });
   const [pending, setPending] = useState(false);

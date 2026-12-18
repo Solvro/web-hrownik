@@ -4,11 +4,15 @@ export const ROLE_HIERARCHY_DENIED =
 export const BOARD_TERM_SWITCH_DENIED =
   "Aktywną kadencję zarządu może zmienić tylko osoba z najwyższym poziomem uprawnień.";
 
+export const UPCOMING_TERM_DENIED =
+  "Przypisania w nadchodzącej kadencji może zmieniać tylko osoba z najwyższym poziomem uprawnień.";
+
 export function isRoleAuthorityError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : error;
   return (
     message === ROLE_HIERARCHY_DENIED ||
     message === BOARD_TERM_SWITCH_DENIED ||
+    message === UPCOMING_TERM_DENIED ||
     message === "ROLE_HIERARCHY_DENIED" ||
     message === "BOARD_TERM_SWITCH_DENIED"
   );

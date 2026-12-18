@@ -1,3 +1,5 @@
+import { OperationError } from "@/lib/operation-error";
+
 export const SELF_DISCORD_EDIT_MESSAGE =
   "Konta na Discordzie nie możesz zmienić samodzielnie. Poproś zarząd o powiązanie.";
 
@@ -21,6 +23,6 @@ export function assertDiscordHintEditable(input: {
     input.actorMemberId === input.memberId &&
     normalize(input.current) !== normalize(input.next)
   ) {
-    throw new Error(SELF_DISCORD_EDIT_MESSAGE);
+    throw new OperationError("forbidden", SELF_DISCORD_EDIT_MESSAGE);
   }
 }

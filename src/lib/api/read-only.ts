@@ -4,6 +4,7 @@ import type { PgTable } from "drizzle-orm/pg-core";
 import { NextResponse } from "next/server";
 
 import { db } from "@/db";
+import type { AuthenticatedApiKey } from "@/lib/api/authenticate";
 import { authenticateApiKey } from "@/lib/api/authenticate";
 
 interface RelationSpec {
@@ -300,6 +301,8 @@ export async function getReadOnly(
   request: Request,
   id: string,
   config: EndpointConfig,
+  /** Extra fields only some keys may see. */
+  loadExtra?: (key: AuthenticatedApiKey) => Promise<object>,
 ) {
   const auth = await authenticateApiKey(request, config.resource);
   if (!auth.ok) {
@@ -325,5 +328,10 @@ export async function getReadOnly(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  return NextResponse.json({ data: item });
+  return NextResponse.json({
+    data:
+      loadExtra === undefined
+        ? item
+        : { ...item, ...(await loadExtra(auth.key)) },
+  });
 }

@@ -11,6 +11,8 @@ export default defineConfig({
     // Same Zod messages as the app (configured via instrumentation there).
     setupFiles: ["tests/setup/zod-polish.ts"],
     env: {
+      // Days are stored as local midnight; production runs in this zone.
+      TZ: "Europe/Warsaw",
       DATABASE_URL: "postgresql://unused@localhost:5432/unused",
       ADMIN_EMAIL: "admin@example.com",
       ADMIN_PASSWORD: "test-password",

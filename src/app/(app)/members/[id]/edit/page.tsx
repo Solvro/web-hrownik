@@ -9,6 +9,7 @@ import { member, memberHrNote } from "@/db/schema/members";
 import { roleDefinition } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
 import { getCurrentMember } from "@/lib/current-member";
+import { toFormDate } from "@/lib/form-dates";
 import { getUniversityInfoOptions } from "@/lib/integrations/topwr";
 import {
   can,
@@ -136,20 +137,16 @@ export default async function EditMemberPage({
               boardTermId: assignment.boardTermId ?? undefined,
               sectionId: assignment.sectionId ?? undefined,
               projectId: assignment.projectId ?? undefined,
-              startedAt: toDateInput(assignment.startedAt),
+              startedAt: toFormDate(assignment.startedAt),
               endedAt:
                 assignment.endedAt === null
                   ? ""
-                  : toDateInput(assignment.endedAt),
+                  : toFormDate(assignment.endedAt),
             })),
         }}
       />
     </div>
   );
-}
-
-function toDateInput(date: Date): string {
-  return date.toISOString().slice(0, 10);
 }
 
 function toStudyYearInput(value: string | null) {
