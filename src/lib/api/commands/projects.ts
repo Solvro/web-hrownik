@@ -1,6 +1,6 @@
 import * as z from "zod";
 
-import { toOptionalFormDate } from "@/lib/members/role-assignments";
+import { toOptionalFormDate } from "@/lib/form-dates";
 import type { ProjectRow } from "@/lib/projects/mutations";
 import { assertReportAllowed } from "@/lib/projects/mutations";
 import {
@@ -138,7 +138,7 @@ export const updateProjectCommand = defineCommand({
   name: "update_project",
   title: "Zmień projekt",
   description:
-    "Zmienia podane dane projektu. Pominięte pola, role, zespoły i repozytoria pozostają bez zmian. Zmiana statusu trafia do historii, zakończenie projektu ustawia datę końca, a ponowne otwarcie ją usuwa. Zakończenie może odebrać członkom dostępy na platformach.",
+    "Zmienia podane dane projektu. Pominięte pola, role, zespoły i repozytoria pozostają bez zmian. Zmiana statusu trafia do historii, zakończenie projektu ustawia datę końca, a ponowne otwarcie ją usuwa. Link do raportu zostaje zapisany. Zakończenie może odebrać członkom dostępy na platformach.",
   entityType: "project",
   idField: "projectId",
   input: z.strictObject({

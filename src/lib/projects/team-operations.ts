@@ -8,7 +8,7 @@ import { project, team, teamMember } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
 import type { PreparedChange } from "@/lib/access/prepared-change";
 import type { Actor } from "@/lib/actor";
-import { parseFormDate } from "@/lib/members/role-assignments";
+import { parseFormDate } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
 import {
   ROLE_HIERARCHY_DENIED,

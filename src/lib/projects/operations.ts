@@ -5,13 +5,13 @@ import { projectRepository } from "@/db/schema/github";
 import { projectStatus } from "@/db/schema/projects";
 import type { PreparedChange } from "@/lib/access/prepared-change";
 import type { Actor } from "@/lib/actor";
+import { assertActorCan } from "@/lib/actor";
 import { repositorySelectionId } from "@/lib/github-repository-id";
 import {
   assertRepositoriesUnlinked,
   requireOrgRepos,
 } from "@/lib/integrations/github-repositories";
 import { OperationError } from "@/lib/operation-error";
-import { can } from "@/lib/permissions";
 import type {
   ProjectDetailsValues,
   ProjectFormValues,
@@ -39,9 +39,7 @@ import {
 } from "./mutations";
 
 function assertCanWriteProjects(actor: Actor, deniedMessage: string) {
-  if (!can(actor.permissions, "projects", "write")) {
-    throw new OperationError("forbidden", deniedMessage);
-  }
+  assertActorCan(actor, "projects", "write", deniedMessage);
 }
 
 export async function prepareCreateProject(

@@ -60,7 +60,7 @@ async function requireProjectManager(projectId: string): Promise<Actor> {
 }
 
 /** Project pages are addressed by slug; this refreshes all of them. */
-const PROJECT_PAGE = "/projects/[id]";
+const PROJECT_PAGE = "/(app)/projects/[id]";
 
 export async function createProject(input: ProjectFormValues) {
   const actor = await requireCurrentActor();
@@ -188,7 +188,7 @@ export async function assignProjectMemberToTeam(
   );
 
   revalidatePath(PROJECT_PAGE, "page");
-  revalidatePath("/projects/[id]/activity", "page");
+  revalidatePath(`${PROJECT_PAGE}/activity`, "page");
   return { executions };
 }
 

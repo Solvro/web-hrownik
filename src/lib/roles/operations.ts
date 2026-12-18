@@ -10,11 +10,8 @@ import { section } from "@/db/schema/sections";
 import type { PreparedChange } from "@/lib/access/prepared-change";
 import type { Actor } from "@/lib/actor";
 import { assertActorCan } from "@/lib/actor";
-import {
-  parseFormDate,
-  resolveRoleTarget,
-  toFormDate,
-} from "@/lib/members/role-assignments";
+import { parseFormDate, toFormDate } from "@/lib/form-dates";
+import { resolveRoleTarget } from "@/lib/members/role-assignments";
 import { OperationError } from "@/lib/operation-error";
 import { assertCanManageProject } from "@/lib/projects/authorize";
 import {

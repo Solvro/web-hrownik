@@ -20,6 +20,7 @@ import {
   listIntegrationProviders,
 } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
+import { toFormDate } from "@/lib/form-dates";
 import {
   isRepositoryRegistered,
   repositorySelectionId,
@@ -216,11 +217,11 @@ export default async function EditProjectPage({
             .map((assignment) => ({
               memberId: assignment.memberId,
               roleDefinitionId: assignment.roleDefinitionId,
-              startedAt: toDateInput(assignment.startedAt),
+              startedAt: toFormDate(assignment.startedAt),
               endedAt:
                 assignment.endedAt === null
                   ? ""
-                  : toDateInput(assignment.endedAt),
+                  : toFormDate(assignment.endedAt),
             })),
         }}
       />
@@ -298,12 +299,12 @@ export default async function EditProjectPage({
                   projectEndedAt={
                     projectRow.endedAt === null
                       ? undefined
-                      : toDateInput2(projectRow.endedAt)
+                      : toFormDate(projectRow.endedAt)
                   }
                   firstCommitDate={
                     firstEvent === undefined
                       ? undefined
-                      : firstEvent.occurredAt.toISOString().slice(0, 10)
+                      : toFormDate(firstEvent.occurredAt)
                   }
                 />
               </div>
@@ -318,12 +319,4 @@ export default async function EditProjectPage({
       />
     </div>
   );
-}
-
-function toDateInput(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-function toDateInput2(date: Date): string {
-  return date.toISOString().slice(0, 10);
 }

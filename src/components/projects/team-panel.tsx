@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/select";
 import type { TeamGithubChip } from "@/lib/access/github-teams-view";
 import type { AccessTargetRow } from "@/lib/access/views";
+import { toFormDate, toOptionalFormDate } from "@/lib/form-dates";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import {
@@ -309,10 +310,8 @@ export function TeamPanel({
                             memberRow.memberId,
                           ).includes(role.id),
                       )}
-                      joinedAt={memberRow.joinedAt.toISOString().slice(0, 10)}
-                      leftAt={
-                        memberRow.leftAt?.toISOString().slice(0, 10) ?? ""
-                      }
+                      joinedAt={toFormDate(memberRow.joinedAt)}
+                      leftAt={toOptionalFormDate(memberRow.leftAt) ?? ""}
                       projectStartedAt={projectStartedAt}
                       projectEndedAt={projectEndedAt}
                       firstCommitDate={firstCommitDate}
