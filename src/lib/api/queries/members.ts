@@ -23,7 +23,7 @@ import { roleAssignment } from "@/db/schema/roles";
 import { section as sectionTable } from "@/db/schema/sections";
 import { idInput } from "@/lib/api/commands/input";
 import { loadPrivateMemberData } from "@/lib/api/private-data";
-import { toFormDate, toOptionalFormDate } from "@/lib/members/role-assignments";
+import { toFormDate, toOptionalFormDate } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
 import { memberStatusOptions } from "@/lib/schemas/members";
 

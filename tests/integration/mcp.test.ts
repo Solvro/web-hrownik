@@ -1,6 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { GET as getCommands } from "@/app/api/v1/commands/route";
 import { DELETE, GET, POST } from "@/app/api/v1/mcp/route";
 import { db } from "@/db";
 import type { apiKeyEndpointStat } from "@/db/schema/api-keys";
@@ -22,6 +23,7 @@ import {
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 const READ_TOOL_NAMES = [
+  "get_board_term",
   "get_member",
   "get_project",
   "get_reference_data",
@@ -546,5 +548,47 @@ describe("mCP search filters", () => {
       expect(result.isError).toBe(true);
       expect(result.structuredContent).toMatchObject({ code: "not_found" });
     }
+  });
+});
+
+describe("gET /commands", () => {
+  beforeEach(reset);
+
+  it("describes every write endpoint for REST clients", async () => {
+    const response = await getCommands(
+      new Request("http://localhost/api/v1/commands", {
+        headers: { authorization: `Bearer ${readSecret}` },
+      }),
+    );
+    const { data } = (await response.json()) as {
+      data: { name: string; method: string; path: string; body: unknown }[];
+    };
+    expect(data.map(({ name }) => name)).toEqual(
+      WRITE_COMMANDS.map(({ name }) => name),
+    );
+    for (const entry of data) {
+      expect(entry.path).toMatch(/^\/api\/v1\//u);
+      expect(entry.body).toMatchObject({ type: "object" });
+    }
+  });
+});
+
+describe("mCP board terms", () => {
+  beforeEach(reset);
+
+  it("lists the active board with the IDs needed to end a role", async () => {
+    const board = await read(readSecret, "get_board_term");
+    expect(board).toMatchObject({ state: "active" });
+    const assignments = board.roleAssignments as {
+      roleAssignmentId: string;
+      member: { id: string };
+    }[];
+    expect(
+      assignments.some(({ member: holder }) => holder.id === adminId),
+    ).toBe(true);
+    const missing = await callTool(readSecret, "get_board_term", {
+      boardTermId: "brak",
+    });
+    expect(missing.isError).toBe(true);
   });
 });

@@ -57,9 +57,9 @@ MCP używa `@modelcontextprotocol/server` v2. Jego `createMcpHandler` pasuje do 
 
 Edycja jest częściowa: pominięte pole się nie zmienia, `null` je czyści. Daty mają format `YYYY-MM-DD`.
 
-Treść żądania to dane wejściowe narzędzia MCP o tej samej nazwie, bez ID podanego w adresie. Pełne schematy pól zwraca `tools/list` serwera MCP.
+Treść żądania to dane wejściowe narzędzia MCP o tej samej nazwie, bez ID podanego w adresie. Schematy wszystkich endpointów zwraca `GET /api/v1/commands`. ID istniejących przypisań dają odczyty z `include`, np. `GET /members/:id?include=roleAssignments,teamMemberships`.
 
-Daty to dni w strefie Europe/Warsaw. Rola, członkostwo i data odejścia działają od razu po zapisaniu, więc API odrzuca daty z przyszłości, z wyjątkiem ról w nadchodzącej kadencji zarządu. Odczyt REST zwraca znaczniki czasu, zapis przyjmuje dni.
+Daty to dni w strefie Europe/Warsaw. Rola, członkostwo i data odejścia działają od razu po zapisaniu, więc API odrzuca daty z przyszłości, z wyjątkiem ról w nadchodzącej kadencji zarządu. Taką rolę można wycofać przed jej początkiem, podając samą dzisiejszą datę końca. Serwer powinien działać z `TZ=Europe/Warsaw`. Odczyt REST zwraca znaczniki czasu, zapis przyjmuje dni.
 
 Zapis zwraca `201` albo `200`. `428` oznacza, że nic nie zapisano i trzeba potwierdzić zmiany na platformach. Błędy mają `code`, polskie `error`, a przy walidacji także `issues` ze ścieżką pola.
 
@@ -74,6 +74,7 @@ Każda komenda z tabeli powyżej jest narzędziem o tej samej nazwie. Klucz tylk
 | `get_member`         | Profil, role, sekcje, projekty i zespoły, z ID przypisań potrzebnymi do edycji           |
 | `list_projects`      | Lista z filtrami: tekst, status; stronicowana                                            |
 | `get_project`        | Dane, role projektowe, zespoły ze składem, repozytoria, historia statusów                |
+| `get_board_term`     | Skład zarządu w kadencji (domyślnie aktywnej) z ID przypisań                             |
 | `get_section`        | Dane i skład sekcji                                                                      |
 
 E-maile, numer indeksu, podany login Discord i notatki HR dostaje tylko klucz `write`, którego właściciel ma `members:write`. Przez REST e-maile i notatki HR widzi ten sam klucz w `GET /members/:id`, bo edycja zastępuje całą listę adresów. Numer indeksu i login Discord REST nadal pokazuje każdemu kluczowi; ogranicza to osobny PR #207.

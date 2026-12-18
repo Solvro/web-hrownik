@@ -127,7 +127,7 @@ Both use keys from **Ustawienia → Klucze API**, sent as `Authorization: Bearer
 | `POST /projects/:id/teams`, `PATCH /teams/:id`           | `create_team`, `update_team`            |
 | `POST /teams/:id/members`, `PATCH /team-memberships/:id` | `add_team_member`, `update_team_member` |
 
-The body is that tool's input without the ID from the path; the MCP server's `tools/list` describes every field. For example, putting someone in a section:
+The body is that tool's input without the ID from the path. `GET /api/v1/commands` returns every endpoint with the JSON schema of its body. For example, putting someone in a section:
 
 ```bash
 curl -X POST "$NEXT_PUBLIC_APP_URL/api/v1/role-assignments" \
@@ -135,7 +135,9 @@ curl -X POST "$NEXT_PUBLIC_APP_URL/api/v1/role-assignments" \
   -d '{"memberId":"…","roleDefinitionId":"<„członek” from /roles?scope=section>","sectionId":"…"}'
 ```
 
-An edit changes only the fields you send; `null` clears a field. `emails` replaces the whole list; `GET /members/:id` shows it to keys that may edit it. Dates are days (`YYYY-MM-DD`, Europe/Warsaw). A role works as soon as it is saved, so start and end dates can't be in the future, except for roles in an upcoming board term.
+Edits need the IDs of existing assignments. Read them with `include`, e.g. `GET /members/:id?include=roleAssignments,teamMemberships`, `GET /projects/:id?include=teams.members` or `GET /boards/active?include=roleAssignments`.
+
+An edit changes only the fields you send; `null` clears a field. `emails` replaces the whole list; `GET /members/:id` shows it to keys that may edit it. Writes take days (`YYYY-MM-DD`, Europe/Warsaw); REST reads return timestamps, so convert them to Europe/Warsaw before taking the day. Run the server with `TZ=Europe/Warsaw` so stored days match. A role works as soon as it is saved, so start and end dates can't be in the future, except for roles in an upcoming board term. Such a role can be withdrawn before it starts by sending only an end date of today.
 
 A change that affects Discord or GitHub answers `428` and saves nothing. The response lists the platform changes. Repeat the same request with a decision for each platform:
 
