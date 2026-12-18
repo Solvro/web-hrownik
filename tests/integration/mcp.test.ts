@@ -561,7 +561,13 @@ describe("gET /commands", () => {
       }),
     );
     const { data } = (await response.json()) as {
-      data: { name: string; method: string; path: string; body: unknown }[];
+      data: {
+        name: string;
+        method: string;
+        path: string;
+        pathField: string | null;
+        body: { properties: Record<string, unknown>; required?: string[] };
+      }[];
     };
     expect(data.map(({ name }) => name)).toEqual(
       WRITE_COMMANDS.map(({ name }) => name),
@@ -569,6 +575,14 @@ describe("gET /commands", () => {
     for (const entry of data) {
       expect(entry.path).toMatch(/^\/api\/v1\//u);
       expect(entry.body).toMatchObject({ type: "object" });
+      expect(entry.body.properties).toHaveProperty("confirmation");
+    }
+    const withPathId = data.filter(({ pathField }) => pathField !== null);
+    expect(withPathId.length).toBeGreaterThan(0);
+    for (const { path, pathField, body } of withPathId) {
+      expect(path).toContain(":id");
+      expect(Object.keys(body.properties)).not.toContain(pathField);
+      expect(body.required ?? []).not.toContain(pathField);
     }
   });
 });
