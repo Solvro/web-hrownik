@@ -44,6 +44,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
+import { toFormDate } from "@/lib/form-dates";
 import { handleFormSubmit } from "@/lib/form-submit";
 import { declineNumeric } from "@/lib/polish";
 import { isRedirectError } from "@/lib/redirect-error";
@@ -789,7 +790,7 @@ export function ProjectForm({
                     projectRoles.append({
                       memberId: "",
                       roleDefinitionId: "",
-                      startedAt: new Date().toISOString().slice(0, 10),
+                      startedAt: toFormDate(new Date()),
                       endedAt: "",
                     });
                   }}
