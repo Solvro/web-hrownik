@@ -39,3 +39,20 @@ export const roleDefinitionFormSchema = z.object({
 });
 
 export type RoleDefinitionFormValues = z.infer<typeof roleDefinitionFormSchema>;
+
+/**
+ * The field a role's scope still needs, for showing the error next to it:
+ * a section role needs a section, a board role a board term.
+ */
+export function missingRoleTarget(
+  scope: string | undefined,
+  target: { sectionId?: string; boardTermId?: string },
+): { field: "sectionId" | "boardTermId"; message: string } | null {
+  if (scope === "section" && (target.sectionId ?? "") === "") {
+    return { field: "sectionId", message: "Wybierz sekcję" };
+  }
+  if (scope === "board" && (target.boardTermId ?? "") === "") {
+    return { field: "boardTermId", message: "Wybierz kadencję" };
+  }
+  return null;
+}

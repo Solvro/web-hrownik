@@ -64,15 +64,51 @@ async function roleDefinitionsWithoutSection(
   return new Set(rows.map(({ roleDefinitionId }) => roleDefinitionId));
 }
 
-function assertNoRepeatedRole(rows: readonly NewMemberRoleAssignment[]) {
-  const active = rows
+function activeRoleKeys(
+  rows: readonly Pick<
+    NewMemberRoleAssignment,
+    "roleDefinitionId" | "boardTermId" | "sectionId" | "endedAt"
+  >[],
+): string[] {
+  return rows
     .filter(({ endedAt }) => endedAt == null)
     .map((row) =>
-      JSON.stringify([row.roleDefinitionId, row.boardTermId, row.sectionId]),
+      JSON.stringify([
+        row.roleDefinitionId,
+        row.boardTermId ?? null,
+        row.sectionId ?? null,
+      ]),
     );
-  if (new Set(active).size < active.length) {
-    throw new OperationError("invalid", "Ta sama rola jest podana dwa razy.");
+}
+
+/**
+ * The same active role twice is a mistake. Duplicates a member already has
+ * (older data) don't block saving the rest of the form.
+ */
+function assertNoNewRepeatedRole(
+  rows: readonly NewMemberRoleAssignment[],
+  alreadyRepeated: ReadonlySet<string> = new Set(),
+) {
+  const seen = new Set<string>();
+  for (const key of activeRoleKeys(rows)) {
+    if (seen.has(key) && !alreadyRepeated.has(key)) {
+      throw new OperationError(
+        "invalid",
+        "Ta sama rola jest podana dwa razy.",
+        "roleAssignments",
+      );
+    }
+    seen.add(key);
   }
+}
+
+async function repeatedRolesOf(memberId: string): Promise<Set<string>> {
+  const keys = activeRoleKeys(
+    await db.query.roleAssignment.findMany({
+      where: eq(roleAssignment.memberId, memberId),
+    }),
+  );
+  return new Set(keys.filter((key, index) => keys.indexOf(key) !== index));
 }
 
 /** The set of login addresses, in a comparable form. */
@@ -88,7 +124,8 @@ function loginsOf(emails: readonly { email: string; kind: string }[]): string {
 /**
  * Whoever signs in with a member's login e-mail or student index becomes that
  * member (see `getCurrentMember`). Through the API, changing them is limited
- * like handing out roles: a key must not be a way into a higher account.
+ * like handing out roles, and not allowed for the key's own owner: a key must
+ * not be a way into a higher account or into its owner's session.
  */
 async function assertCanChangeSignIn(
   tx: Transaction,
@@ -97,7 +134,7 @@ async function assertCanChangeSignIn(
   values: Partial<MemberFormValues>,
 ) {
   const { memberId: actorId } = actor.permissions;
-  if (actor.source === "ui" || actorId === current.id) {
+  if (actor.source === "ui") {
     return;
   }
   const changesIndex =
@@ -113,6 +150,14 @@ async function assertCanChangeSignIn(
       );
   if (!changesIndex && !changesLogin) {
     return;
+  }
+  // A leaked key must not become a session of its owner either.
+  if (actorId === current.id) {
+    throw new OperationError(
+      "forbidden",
+      "Własnych adresów do logowania i numeru indeksu nie zmienisz kluczem API. Zrób to w aplikacji.",
+      changesLogin ? "emails" : "studentIndex",
+    );
   }
   const state = await snapshot(tx);
   const own = computeAuthority(state, actorId);
@@ -190,7 +235,7 @@ export async function prepareCreateMember(
     db,
     values.roleAssignments,
   );
-  assertNoRepeatedRole(roleAssignments);
+  assertNoNewRepeatedRole(roleAssignments);
   // Resolved up front: the mutation runs in a transaction (twice, for the preview).
   const { account: githubAccount, unavailable: githubUnavailable } =
     await resolveGithubAccount(values.githubUsername ?? null);
@@ -336,6 +381,9 @@ export async function prepareUpdateMember(
           await roleDefinitionsWithoutSection(memberId),
         )
       : undefined;
+  if (roleAssignments !== undefined) {
+    assertNoNewRepeatedRole(roleAssignments, await repeatedRolesOf(memberId));
+  }
   return {
     actor,
     origin: "member.update",

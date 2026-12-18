@@ -28,20 +28,28 @@ export function today(now = new Date()): string {
  * Roles and memberships work from the moment they are saved until they have
  * any end date. A future date would therefore act at once, not on that day.
  */
-export function assertEndNotInFuture(date: string | null | undefined): void {
+export function assertEndNotInFuture(
+  date: string | null | undefined,
+  field = "endedAt",
+): void {
   if (typeof date === "string" && date > today()) {
     throw new OperationError(
       "invalid",
       "Data końca nie może być w przyszłości, bo zmiana działa od razu.",
+      field,
     );
   }
 }
 
-export function assertStartNotInFuture(date: string | undefined): void {
+export function assertStartNotInFuture(
+  date: string | undefined,
+  field = "startedAt",
+): void {
   if (date !== undefined && date > today()) {
     throw new OperationError(
       "invalid",
       "Data początku nie może być w przyszłości, bo rola działa od razu po zapisaniu.",
+      field,
     );
   }
 }

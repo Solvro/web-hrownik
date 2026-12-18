@@ -11,6 +11,7 @@ import { boardTerm } from "@/db/schema/boards";
 import { roleAssignment } from "@/db/schema/roles";
 import { sortBoardAssignments } from "@/lib/boards/sort-board-members";
 import { getCurrentMember } from "@/lib/current-member";
+import { toOptionalFormDate } from "@/lib/form-dates";
 import { can, getMemberPermissions } from "@/lib/permissions";
 import { getBoardTermAccess } from "@/lib/roles/authority";
 
@@ -99,8 +100,8 @@ export default async function BoardsPage() {
                         boardTermId={term.id}
                         defaultValues={{
                           name: term.name,
-                          startsAt: toDateInput(term.startsAt),
-                          endsAt: toDateInput(term.endsAt),
+                          startsAt: toOptionalFormDate(term.startsAt) ?? "",
+                          endsAt: toOptionalFormDate(term.endsAt) ?? "",
                           description: term.description ?? "",
                         }}
                       />
@@ -175,8 +176,4 @@ function formatRange(startsAt: Date | null, endsAt: Date | null) {
   return `${startsAt?.toLocaleDateString("pl-PL") ?? "?"} - ${
     endsAt?.toLocaleDateString("pl-PL") ?? "?"
   }`;
-}
-
-function toDateInput(date: Date | null): string {
-  return date === null ? "" : date.toISOString().slice(0, 10);
 }
