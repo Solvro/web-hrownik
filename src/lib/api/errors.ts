@@ -119,7 +119,13 @@ function refusalCode(message: string): ApiErrorCode {
 /** What an API or MCP client sees. Technical details only go to the log. */
 export function describeApiError(error: unknown): ApiErrorBody {
   if (error instanceof OperationError) {
-    return { code: error.code, error: error.message };
+    return error.field === undefined
+      ? { code: error.code, error: error.message }
+      : {
+          code: error.code,
+          error: error.message,
+          issues: [{ path: error.field, message: error.message }],
+        };
   }
   if (error instanceof z.ZodError) {
     return {
