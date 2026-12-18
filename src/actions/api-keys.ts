@@ -36,6 +36,7 @@ export async function createApiKey(input: ApiKeyFormValues) {
     .insert(apiKey)
     .values({
       name: values.name,
+      access: values.access,
       keyHash: hashApiKeySecret(secret),
       keyPrefix: getApiKeyDisplayPrefix(secret),
       createdByMemberId: currentMember.id,

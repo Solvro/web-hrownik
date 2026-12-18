@@ -17,11 +17,19 @@ import {
 } from "@/components/ui/dialog";
 import {
   Field,
+  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { handleFormSubmit } from "@/lib/form-submit";
 import type { ApiKeyFormValues } from "@/lib/schemas/api-keys";
 import { apiKeyFormSchema } from "@/lib/schemas/api-keys";
@@ -54,7 +62,7 @@ function ApiKeyNameForm({
 }) {
   const form = useForm<ApiKeyFormValues>({
     resolver: zodResolver(apiKeyFormSchema),
-    defaultValues: { name: "" },
+    defaultValues: { name: "", access: "read" },
   });
 
   async function onSubmit(values: ApiKeyFormValues) {
@@ -72,8 +80,8 @@ function ApiKeyNameForm({
       <DialogHeader>
         <DialogTitle>Nowy klucz API</DialogTitle>
         <DialogDescription>
-          Klucz uprawnia do odczytu danych przez /api/v1. Zostanie pokazany
-          tylko raz, zaraz po wygenerowaniu.
+          Klucz daje dostęp do danych przez /api/v1. Zostanie pokazany tylko
+          raz, zaraz po wygenerowaniu.
         </DialogDescription>
       </DialogHeader>
       <form onSubmit={handleFormSubmit(form, onSubmit)} noValidate>
@@ -90,6 +98,35 @@ function ApiKeyNameForm({
                   placeholder="np. Integracja Discord"
                   aria-invalid={fieldState.invalid}
                 />
+                {fieldState.invalid ? (
+                  <FieldError errors={[fieldState.error]} />
+                ) : null}
+              </Field>
+            )}
+          />
+          <Controller
+            name="access"
+            control={form.control}
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor={field.name}>Dostęp</FieldLabel>
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger
+                    id={field.name}
+                    aria-invalid={fieldState.invalid}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="read">Tylko odczyt</SelectItem>
+                    <SelectItem value="write">Odczyt i zapis</SelectItem>
+                  </SelectContent>
+                </Select>
+                <FieldDescription>
+                  {field.value === "write"
+                    ? "Klucz będzie wprowadzać zmiany w Twoim imieniu, z Twoimi aktualnymi uprawnieniami. Może też wysyłać zaproszenia na Discordzie i GitHubie."
+                    : "Klucz pozwoli tylko odczytywać dane."}
+                </FieldDescription>
                 {fieldState.invalid ? (
                   <FieldError errors={[fieldState.error]} />
                 ) : null}

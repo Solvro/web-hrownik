@@ -1,4 +1,5 @@
-const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS = 8;
+const MAX_DELAY_STEP_MS = 40;
 const SERIALIZATION_FAILURE = "40001";
 
 function sqlState(error: unknown): unknown {
@@ -30,6 +31,11 @@ export async function retryOnSerializationFailure<T>(
       if (attempt >= MAX_ATTEMPTS || !isSerializationFailure(error)) {
         throw error;
       }
+      // Parallel requests that clashed once would clash again in step.
+      const delay = Math.random() * MAX_DELAY_STEP_MS * attempt;
+      await new Promise((resolve) => {
+        setTimeout(resolve, delay);
+      });
     }
   }
 }

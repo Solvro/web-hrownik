@@ -20,6 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import type { ApiKeyAccess } from "@/lib/schemas/api-keys";
 
 function getInitials(fullName: string): string {
   return fullName
@@ -40,6 +41,7 @@ export interface ApiKeyData {
   id: string;
   name: string;
   keyPrefix: string;
+  access: ApiKeyAccess;
   requestCount: number;
   endpointStats: ApiKeyEndpointStat[];
   lastUsedAt: Date | null;
@@ -73,7 +75,7 @@ export function ApiKeyTable({ apiKeys }: { apiKeys: ApiKeyData[] }) {
       {apiKeys.length === 0 ? (
         <p className="text-muted-foreground rounded-md border border-dashed p-6 text-center text-sm">
           Brak kluczy API. Wygeneruj pierwszy, aby zezwolić zewnętrznym usługom
-          na odczyt danych przez /api/v1.
+          na dostęp do danych przez /api/v1.
         </p>
       ) : (
         <div className="rounded-md border">
@@ -82,6 +84,7 @@ export function ApiKeyTable({ apiKeys }: { apiKeys: ApiKeyData[] }) {
               <TableRow>
                 <TableHead>Nazwa</TableHead>
                 <TableHead>Klucz</TableHead>
+                <TableHead>Dostęp</TableHead>
                 <TableHead>Zapytania</TableHead>
                 <TableHead>Wg endpointu</TableHead>
                 <TableHead>Ostatnio użyty</TableHead>
@@ -98,6 +101,15 @@ export function ApiKeyTable({ apiKeys }: { apiKeys: ApiKeyData[] }) {
                     <code className="text-muted-foreground text-xs">
                       {key.keyPrefix}…
                     </code>
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      variant={key.access === "write" ? "default" : "outline"}
+                    >
+                      {key.access === "write"
+                        ? "Odczyt i zapis"
+                        : "Tylko odczyt"}
+                    </Badge>
                   </TableCell>
                   <TableCell>
                     <Badge variant="secondary">{key.requestCount}</Badge>
