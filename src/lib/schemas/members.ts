@@ -1,6 +1,9 @@
 import * as z from "zod";
 
-import { roleAssignmentDraftSchema } from "@/lib/schemas/roles";
+import {
+  missingRoleTarget,
+  roleAssignmentDraftSchema,
+} from "@/lib/schemas/roles";
 
 export const emailSchema = z.object({
   email: z.email(),
@@ -128,23 +131,22 @@ export function memberFormSchemaFor(
 ) {
   return memberFormSchema.superRefine((values, context) => {
     for (const [index, role] of values.roleAssignments.entries()) {
-      const scope = scopeByRoleId.get(role.roleDefinitionId);
+      const missing = missingRoleTarget(
+        scopeByRoleId.get(role.roleDefinitionId),
+        role,
+      );
+      // Rows the member already had without a section stay as they are.
       if (
-        scope === "section" &&
-        (role.sectionId ?? "") === "" &&
-        !rolesWithoutSection.has(role.roleDefinitionId)
+        missing !== null &&
+        !(
+          missing.field === "sectionId" &&
+          rolesWithoutSection.has(role.roleDefinitionId)
+        )
       ) {
         context.addIssue({
           code: "custom",
-          path: ["roleAssignments", index, "sectionId"],
-          message: "Wybierz sekcję",
-        });
-      }
-      if (scope === "board" && (role.boardTermId ?? "") === "") {
-        context.addIssue({
-          code: "custom",
-          path: ["roleAssignments", index, "boardTermId"],
-          message: "Wybierz kadencję",
+          path: ["roleAssignments", index, missing.field],
+          message: missing.message,
         });
       }
     }

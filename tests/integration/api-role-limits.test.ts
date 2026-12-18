@@ -296,6 +296,16 @@ describe("sign-in data of a higher account", () => {
     expect(response.status).toBe(403);
   });
 
+  it("can't be changed with the owner's own key either", async () => {
+    const response = await editMember(managerSecret, managerId, {
+      emails: [{ email: "intruz@example.com", kind: "login" }],
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      issues: [{ path: "emails" }],
+    });
+  });
+
   it("leaves other edits and lower accounts alone", async () => {
     const other = await editMember(managerSecret, adminId, {
       emails: [
@@ -309,6 +319,56 @@ describe("sign-in data of a higher account", () => {
       studentIndex: "123456",
     });
     expect(lower.status).toBe(200);
+  });
+});
+
+describe("member form and role IDs", () => {
+  beforeEach(reset);
+
+  it("keeps the IDs of unchanged and re-dated roles", async () => {
+    const created = await assign(adminSecret, { boardTermId: activeTermId });
+    const { data } = (await created.json()) as {
+      data: { id: string; startedAt: string };
+    };
+    const row = {
+      roleDefinitionId: helperRoleId,
+      boardTermId: activeTermId,
+      sectionId: "",
+      startedAt: data.startedAt,
+      endedAt: "",
+    };
+    await updateMember(janId, { bio: "Nowy opis", roleAssignments: [row] });
+    await updateMember(janId, {
+      roleAssignments: [{ ...row, startedAt: "2026-01-02" }],
+    });
+    const rows = await db.query.roleAssignment.findMany({
+      where: eq(roleAssignment.memberId, janId),
+    });
+    expect(rows.map(({ id }) => id)).toEqual([data.id]);
+  });
+
+  it("saves a member with a next-term role unchanged", async () => {
+    await db.insert(roleAssignment).values({
+      memberId: janId,
+      roleDefinitionId: helperRoleId,
+      boardTermId: upcomingTermId,
+      startedAt: new Date(2090, 0, 1),
+    });
+    session.memberId = managerId;
+    await expect(
+      updateMember(janId, {
+        bio: "Opis",
+        roleAssignments: [
+          {
+            roleDefinitionId: helperRoleId,
+            boardTermId: upcomingTermId,
+            sectionId: "",
+            startedAt: "2090-01-01",
+            endedAt: "",
+          },
+        ],
+      }),
+    ).resolves.toBeDefined();
   });
 });
 

@@ -125,7 +125,13 @@ export const updateRoleAssignmentCommand = defineCommand({
         columns: { boardTermId: true },
         where: eq(roleAssignment.id, roleAssignmentId),
       });
-      await assertRoleStart(values.startedAt, current?.boardTermId);
+      if (current === undefined) {
+        throw new OperationError(
+          "not_found",
+          "Nie znaleziono przypisania roli.",
+        );
+      }
+      await assertRoleStart(values.startedAt, current.boardTermId);
     }
     return {
       change: await prepareUpdateRoleAssignment(
