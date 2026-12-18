@@ -5,8 +5,7 @@ import { projectRepository } from "@/db/schema/github";
 import { project, projectStatus, team, teamMember } from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { deleteRulesForSubject } from "@/lib/access/state";
-import { toOptionalFormDate } from "@/lib/form-dates";
-import { parseFormDate } from "@/lib/members/role-assignments";
+import { parseFormDate, toOptionalFormDate } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
 import type {
   ProjectDetailsValues,
@@ -238,11 +237,11 @@ export async function deleteProjectRecord(
   await tx.delete(project).where(eq(project.id, projectId));
 }
 
-/** Appends a status history entry and makes it the project's status. */
 /**
  * What a status change implies, the same on every path: completing sets the
- * end date, leaving "completed" clears it and the final report, and becoming
- * active dates a project that never started.
+ * end date, leaving "completed" clears it, and becoming active dates a project
+ * that never started. The final report link is kept, so undoing a mistaken
+ * change loses nothing.
  */
 export function statusChangeFields(
   before: Pick<ProjectRow, "status" | "startedAt">,
@@ -253,13 +252,12 @@ export function statusChangeFields(
     return {};
   }
   return {
-    ...(status === "completed"
-      ? { endedAt: now }
-      : { endedAt: null, reportDriveUrl: null }),
+    endedAt: status === "completed" ? now : null,
     ...(status === "active" && before.startedAt === null && { startedAt: now }),
   };
 }
 
+/** Appends a status history entry and makes it the project's status. */
 export async function addProjectStatus(
   tx: Transaction,
   projectId: string,
@@ -298,15 +296,15 @@ export async function deleteProjectStatusRecord(
 
   await tx.delete(projectStatus).where(eq(projectStatus.id, statusEntryId));
 
-  const latestStatus = statuses.find((row) => row.id !== statusEntryId)?.status;
-  if (latestStatus !== undefined) {
-    const existing = await requireProject(tx, entry.projectId);
+  // Back to the previous entry: a completed project ends when it was completed.
+  const latest = statuses.find((row) => row.id !== statusEntryId);
+  if (latest !== undefined) {
     await tx
       .update(project)
       .set({
-        status: latestStatus,
+        status: latest.status,
         updatedAt: new Date(),
-        ...statusChangeFields(existing, latestStatus),
+        endedAt: latest.status === "completed" ? latest.createdAt : null,
       })
       .where(eq(project.id, entry.projectId));
   }
@@ -339,7 +337,6 @@ export async function insertProjectRecord(
           ? emptyToNull(values.reportDriveUrl)
           : null,
       startedAt: parseFormDate(values.startedAt) ?? new Date(),
-      endedAt: values.status === "completed" ? new Date() : null,
       leaderboardLimit: values.leaderboardLimit,
       leaderboardIncludeExternal: values.leaderboardIncludeExternal,
       leaderboardIncludeBots: values.leaderboardIncludeBots,

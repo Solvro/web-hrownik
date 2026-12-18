@@ -6,10 +6,11 @@ import {
   addTeamMember,
   assignProjectMemberToTeam,
   createTeam,
+  deleteProjectStatusEntry,
 } from "@/actions/projects";
 import { assignRole, endRoleAssignment } from "@/actions/roles";
 import { db } from "@/db";
-import { project, team } from "@/db/schema/projects";
+import { project, projectStatus, team } from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 
 import { createTestMember } from "./access-helpers";
@@ -127,15 +128,38 @@ describe("shared rules in server actions", () => {
     await addProjectStatusEntry(projectId, "completed");
     const completed = await findProject();
     expect(completed?.endedAt).not.toBeNull();
-    await db
-      .update(project)
-      .set({ reportDriveUrl: "https://example.com/raport" })
-      .where(eq(project.id, projectId));
     await addProjectStatusEntry(projectId, "active");
     expect(await findProject()).toMatchObject({
       status: "active",
       endedAt: null,
-      reportDriveUrl: null,
+    });
+  });
+
+  it("undoes a mistaken status entry without losing the end or the report", async () => {
+    const endedAt = new Date(2024, 5, 1);
+    await db
+      .update(project)
+      .set({
+        status: "completed",
+        endedAt,
+        reportDriveUrl: "https://example.com/raport",
+      })
+      .where(eq(project.id, projectId));
+    await db
+      .insert(projectStatus)
+      .values({ projectId, status: "completed", createdAt: endedAt });
+    await addProjectStatusEntry(projectId, "suspended");
+    const mistake = await db.query.projectStatus.findFirst({
+      where: and(
+        eq(projectStatus.projectId, projectId),
+        eq(projectStatus.status, "suspended"),
+      ),
+    });
+    await deleteProjectStatusEntry(mistake?.id ?? "");
+    expect(await findProject()).toMatchObject({
+      status: "completed",
+      endedAt,
+      reportDriveUrl: "https://example.com/raport",
     });
   });
 });

@@ -291,11 +291,11 @@ describe("editing a project", () => {
     const second = await findProject();
     expect(second?.endedAt).toEqual(first?.endedAt);
 
-    // A report belongs to a completed project, so reopening drops it.
+    // Reopening keeps the report, so undoing a mistake loses nothing.
     await call(patchProjectRoute, projectId, { status: "active" });
     expect(await findProject()).toMatchObject({
       status: "active",
-      reportDriveUrl: null,
+      reportDriveUrl: "https://example.com/raport",
       endedAt: null,
     });
   });

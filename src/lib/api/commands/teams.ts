@@ -1,6 +1,6 @@
 import * as z from "zod";
 
-import { toFormDate, toOptionalFormDate } from "@/lib/members/role-assignments";
+import { toFormDate, toOptionalFormDate } from "@/lib/form-dates";
 import type { TeamMemberRow, TeamRow } from "@/lib/projects/mutations";
 import {
   prepareAddTeamMember,
