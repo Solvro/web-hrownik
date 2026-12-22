@@ -1,5 +1,5 @@
 {
-  "id": "87455267-419a-454a-9811-4526f2cc82fd",
+  "id": "ff3080be-d6c0-4679-9e8b-d4def673b55a",
   "prevId": "3ed5fa6f-8317-47c3-976a-9f4ffe5291c9",
   "version": "7",
   "dialect": "postgresql",
@@ -1845,6 +1845,21 @@
           "columns": [
             {
               "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "api_audit_event_api_key_id_idx": {
+          "name": "api_audit_event_api_key_id_idx",
+          "columns": [
+            {
+              "expression": "api_key_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

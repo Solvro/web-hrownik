@@ -10,7 +10,11 @@ const platformDecisionSchema = z.discriminatedUnion("apply", [
       .max(200)
       .meta({ description: "Wartość `fingerprint` tej platformy z podglądu." }),
   }),
-  z.strictObject({ apply: z.literal(false) }),
+  // A fingerprint echoed from the preview is harmless here and ignored.
+  z.strictObject({
+    apply: z.literal(false),
+    fingerprint: z.string().trim().max(200).optional(),
+  }),
 ]);
 
 /** The caller's decision about platform changes shown in the preview. */

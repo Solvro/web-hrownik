@@ -81,6 +81,7 @@ export const apiAuditEvent = pgTable(
   },
   (table) => [
     index("api_audit_event_created_at_idx").on(table.createdAt),
+    index("api_audit_event_api_key_id_idx").on(table.apiKeyId),
     index("api_audit_event_entity_idx").on(table.entityType, table.entityId),
   ],
 );
