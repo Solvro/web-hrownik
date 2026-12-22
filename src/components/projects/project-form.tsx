@@ -495,7 +495,8 @@ export function ProjectForm({
               <FieldLabel>Historia statusów</FieldLabel>
               <FieldDescription>
                 Kolejne zmiany statusu projektu. Dodaj nowy wpis, aby zmienić
-                aktualny status.
+                aktualny status. Wpis usuniesz, gdy formularz nie ma
+                niezapisanych zmian.
               </FieldDescription>
               <div className="space-y-2">
                 {statusHistory.map((entry) => (
@@ -527,7 +528,9 @@ export function ProjectForm({
                       variant="ghost"
                       size="icon"
                       className="ml-auto size-6"
-                      disabled={statusHistory.length <= 1}
+                      // Deleting refreshes the project, which would make
+                      // unsaved edits outdated.
+                      disabled={statusHistory.length <= 1 || hasUnsavedChanges}
                       onClick={() => {
                         confirmAccess
                           .run({
