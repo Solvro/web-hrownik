@@ -65,7 +65,6 @@ export function AssignRepoToTeam({
       onSubmit={handleFormSubmit(form, handleAssign)}
       className="flex items-start gap-2"
     >
-      {confirmAccess.dialog}
       <Controller
         name="teamId"
         control={form.control}

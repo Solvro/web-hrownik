@@ -54,7 +54,6 @@ export function GithubLegacySlugs({ items }: { items: LegacyTeamSlug[] }) {
 
   return (
     <section className="space-y-2">
-      {confirmAccess.dialog}
       <h2 className="text-lg font-medium">Proponowane mapowania</h2>
       <p className="text-muted-foreground text-sm">
         Te zespoły przypisano do GitHuba jeszcze starym sposobem. Utwórz dla

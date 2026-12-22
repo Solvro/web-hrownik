@@ -70,7 +70,6 @@ function DelegationToggle({ row }: { row: TargetDelegationRow }) {
   }
   return (
     <div className="flex items-center gap-2">
-      {confirmAccess.dialog}
       <Checkbox
         id={id}
         checked={row.delegationDisabled}

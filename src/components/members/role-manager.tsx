@@ -138,7 +138,6 @@ export function RoleManager({
 
   return (
     <div className="space-y-2">
-      {confirmAccess.dialog}
       <ul className="divide-y rounded-md border">
         {activeRoles.map((role) => {
           const end = memberAccess.allowed

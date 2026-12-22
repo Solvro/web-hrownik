@@ -265,7 +265,6 @@ export function MemberForm({
       className="max-w-2xl"
     >
       <UnsavedChangesGuard when={hasUnsavedChanges} />
-      {confirmAccess.dialog}
       <FieldSet disabled={form.formState.isSubmitting || submitSuccess}>
         <FieldGroup>
           {fullAccess ? (

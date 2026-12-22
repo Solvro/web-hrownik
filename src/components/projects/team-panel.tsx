@@ -246,7 +246,6 @@ export function TeamPanel({
 
   return (
     <div className="space-y-2">
-      {confirmAccess.dialog}
       {githubChip === undefined ? null : (
         <TeamGithubChipControl
           teamId={teamId}
