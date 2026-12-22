@@ -92,6 +92,63 @@ describe("access dialog store", () => {
     await expect(second).resolves.toBeNull();
   });
 
+  it("keeps the newer diff when an older preview finishes late", async () => {
+    const { store } = setup();
+    const slow = Promise.withResolvers<AccessPreview>();
+    const older = submit();
+    const newer = submit();
+    const first = store.run({ ...older, preview: async () => slow.promise });
+    void store.run(newer);
+    await settle();
+    slow.resolve(preview(true, "slow"));
+    await expect(first).resolves.toBeNull();
+
+    await store.confirm({});
+    expect(newer.commit).toHaveBeenCalledOnce();
+    expect(older.commit).not.toHaveBeenCalled();
+  });
+
+  it("opens waiting dialogs one by one", async () => {
+    const { store, phase } = setup();
+    const content = { executions: [], labels: {} as never, description: "" };
+    void store.showResults(content);
+    void store.run(submit());
+    await settle();
+    void store.showResults(content);
+
+    store.dismiss();
+    expect(phase()).toBe("review");
+    store.dismiss();
+    expect(phase()).toBe("results");
+    store.dismiss();
+    expect(phase()).toBeNull();
+  });
+
+  it("goes back to the diff after a failed commit despite a waiting dialog", async () => {
+    const { store, phase } = setup();
+    const options = submit();
+    const commit = Promise.withResolvers<typeof quiet>();
+    options.commit.mockReturnValueOnce(commit.promise);
+    void store.run(options);
+    await settle();
+    const confirmed = store.confirm({});
+    void store.confirm({});
+    store.dismiss();
+    expect(phase()).toBe("committing");
+    expect(options.commit).toHaveBeenCalledOnce();
+    void store.showResults({
+      executions: [],
+      labels: {} as never,
+      description: "",
+    });
+    commit.reject(new Error("offline"));
+    await confirmed;
+    expect(phase()).toBe("review");
+
+    store.dismiss();
+    expect(phase()).toBe("results");
+  });
+
   it("drops a diff under review when the person leaves the page", async () => {
     const { store, phase } = setup();
     const saved = store.run(submit());
@@ -116,6 +173,24 @@ describe("access dialog store", () => {
     await store.confirm({});
     store.navigated();
     expect(phase()).toBe("results");
+  });
+
+  it("shows results without moving a person who already left", async () => {
+    const { store, phase } = setup();
+    const onResults = vi.fn();
+    const commit = Promise.withResolvers<typeof invite>();
+    void store.run({
+      ...submit(),
+      commit: async () => commit.promise,
+      onResults,
+    });
+    await settle();
+    const confirmed = store.confirm({});
+    store.navigated();
+    commit.resolve(invite);
+    await confirmed;
+    expect(phase()).toBe("results");
+    expect(onResults).not.toHaveBeenCalled();
   });
 
   it("shows the fresh diff after a stale one", async () => {

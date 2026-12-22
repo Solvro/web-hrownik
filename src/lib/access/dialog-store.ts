@@ -21,7 +21,8 @@ export interface ConfirmedSubmit<R extends ConfirmedResult> {
   commit: (approved: AccessApprovals) => Promise<R>;
   /**
    * Called when the results are put on screen, for a caller whose page does
-   * not survive the save and has to move on behind the dialog.
+   * not survive the save and has to move on behind the dialog. Skipped when
+   * the person already moved on.
    */
   onResults?: (result: R) => void;
   title?: string;
@@ -87,7 +88,8 @@ function resultsContent(
  * outlive it.
  *
  * Only one dialog is shown. A new one supersedes a diff still under review,
- * but waits for a running commit and for results not yet dismissed.
+ * but waits for a running commit and for results not yet dismissed. Waiting
+ * dialogs open one by one, each after the previous one was closed.
  */
 export function createAccessDialogStore({
   defaultApply,
@@ -101,6 +103,8 @@ export function createAccessDialogStore({
   let state: AccessDialogState | null = null;
   let entry: Entry | null = null;
   let navigations = 0;
+  /** Numbers the runs, so that only the newest one opens a review. */
+  let latestRun = 0;
   const listeners = new Set<() => void>();
   const waiting: (() => void)[] = [];
 
@@ -121,10 +125,12 @@ export function createAccessDialogStore({
     return current;
   }
 
-  /** Lets the next queued dialog try to open, one at a time. */
+  /** Opens the next queued dialog that is still wanted. */
   function wakeNext() {
-    while (!isBusy() && waiting.length > 0) {
-      waiting.shift()?.();
+    const show = state === null ? waiting.shift() : undefined;
+    if (show !== undefined) {
+      show();
+      wakeNext();
     }
   }
 
@@ -142,7 +148,7 @@ export function createAccessDialogStore({
 
   /**
    * Resolves when `next` was shown and then closed, or with `null` when
-   * `isWanted` says the page it belongs to is gone before it could open.
+   * `isWanted` says it is outdated before it could open.
    */
   async function open(
     next: AccessDialogState,
@@ -180,6 +186,8 @@ export function createAccessDialogStore({
       close(null);
     }
     const startedAt = navigations;
+    latestRun += 1;
+    const thisRun = latestRun;
     const preview = await options.preview();
     if (!previewHasChanges(preview)) {
       const result = await options.commit({});
@@ -191,7 +199,11 @@ export function createAccessDialogStore({
       }
       // Already committed, so shown wherever the person is by now.
       return (await open(resultsContent(preview, result), result, {
-        onShow: () => options.onResults?.(result),
+        onShow: () => {
+          if (navigations === startedAt) {
+            options.onResults?.(result);
+          }
+        },
       })) as R | null;
     }
     return (await open(
@@ -202,7 +214,10 @@ export function createAccessDialogStore({
         options: options as unknown as ConfirmedSubmit<ConfirmedResult>,
       },
       null,
-      { isWanted: () => navigations === startedAt },
+      {
+        // A slow preview must not replace the diff of a newer change.
+        isWanted: () => navigations === startedAt && latestRun === thisRun,
+      },
     )) as R | null;
   }
 
@@ -219,15 +234,9 @@ export function createAccessDialogStore({
     }
     const { options, preview } = reviewed;
     emit({ ...reviewed, phase: "committing" });
+    let result: ConfirmedResult;
     try {
-      const result = await options.commit(approved);
-      if (executionsNeedAttention(result.executions ?? [])) {
-        current.result = result;
-        emit(resultsContent(preview, result));
-        options.onResults?.(result);
-        return;
-      }
-      close(result);
+      result = await options.commit(approved);
     } catch (error) {
       // The caller of `run` handles these; throwing here would be unhandled.
       // Without its page there is no dialog to go back to either.
@@ -259,7 +268,16 @@ export function createAccessDialogStore({
         preview: next,
         apply: next === preview ? reviewed.apply : defaultApply(next),
       });
-      wakeNext();
+      return;
+    }
+    if (!executionsNeedAttention(result.executions ?? [])) {
+      close(result);
+      return;
+    }
+    current.result = result;
+    emit(resultsContent(preview, result));
+    if (!hasLeft(current)) {
+      options.onResults?.(result);
     }
   }
 

@@ -207,7 +207,7 @@ export function MemberForm({
           preview: async () => previewCreateMember(values),
           commit: async (approved) => createMember(values, approved),
         });
-        if (result === null) {
+        if (result === null || !confirmAccess.isOnScreen()) {
           return;
         }
         form.reset(form.getValues());
@@ -223,7 +223,7 @@ export function MemberForm({
           commit: async (approved) =>
             updateMember(memberId, updateValues, approved),
         });
-        if (result === null) {
+        if (result === null || !confirmAccess.isOnScreen()) {
           return;
         }
         setSubmitSuccess(true);

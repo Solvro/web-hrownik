@@ -163,7 +163,7 @@ export function ProjectForm({
               }
             : undefined,
         });
-        if (result !== null) {
+        if (result !== null && confirmAccess.isOnScreen()) {
           setNavigating(true);
           form.reset(values);
           if (!slugChanged) {
