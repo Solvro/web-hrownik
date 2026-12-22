@@ -10,7 +10,7 @@ import type { FieldValues, UseFormReturn } from "react-hook-form";
  */
 export function useSyncedDefaults<Input extends FieldValues, Output>(
   form: UseFormReturn<Input, unknown, Output>,
-  defaultValues: Input,
+  defaultValues: Input | undefined,
   version: string | undefined,
 ): void {
   const applied = useRef(version);
@@ -19,7 +19,12 @@ export function useSyncedDefaults<Input extends FieldValues, Output>(
   // Server data arrives as props, not from an event a parent could handle.
   /* eslint-disable react-you-might-not-need-an-effect/no-event-handler */
   useEffect(() => {
-    if (applied.current === version || isDirty || isSubmitting) {
+    if (
+      defaultValues === undefined ||
+      applied.current === version ||
+      isDirty ||
+      isSubmitting
+    ) {
       return;
     }
     applied.current = version;

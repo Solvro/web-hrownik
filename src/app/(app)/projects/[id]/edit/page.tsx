@@ -178,8 +178,6 @@ export default async function EditProjectPage({
         Edytuj: {projectRow.name}
       </h1>
       <ProjectForm
-        // A refresh after a conflict brings fresh data, so start over from it.
-        key={projectRow.updatedAt.toISOString()}
         assignmentAccess={assignmentAccess}
         mode="edit"
         projectId={projectRow.id}

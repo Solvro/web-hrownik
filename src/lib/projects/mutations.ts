@@ -205,6 +205,7 @@ export async function updateTeamMemberRow(
     throw new OperationError(
       "invalid",
       "Data zakończenia nie może być wcześniejsza niż data dołączenia.",
+      "leftAt",
     );
   }
   const roleChanged = next.roleDefinitionId !== existing.roleDefinitionId;

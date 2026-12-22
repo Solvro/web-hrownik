@@ -14,6 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
 import { handleFormSubmit } from "@/lib/form-submit";
+import { refusalMessage } from "@/lib/operation-error";
 import { TEAM_NAME_TAKEN_MESSAGE } from "@/lib/projects/messages";
 import { teamFormSchema } from "@/lib/schemas/projects";
 import type { TeamFormInput, TeamFormValues } from "@/lib/schemas/projects";
@@ -49,7 +50,7 @@ export function TeamForm({
       form.reset(resetOnSuccess ? emptyValues : { name: values.name });
     } catch (error) {
       // A name clash belongs next to the field.
-      if (error instanceof Error && error.message === TEAM_NAME_TAKEN_MESSAGE) {
+      if (refusalMessage(error) === TEAM_NAME_TAKEN_MESSAGE) {
         form.setError("name", { message: TEAM_NAME_TAKEN_MESSAGE });
         return;
       }

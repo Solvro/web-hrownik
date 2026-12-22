@@ -44,6 +44,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
+import { useSyncedDefaults } from "@/components/use-synced-defaults";
 import { toClubFormDate } from "@/lib/form-dates";
 import { handleFormSubmit } from "@/lib/form-submit";
 import { declineNumeric } from "@/lib/polish";
@@ -104,6 +105,11 @@ export function ProjectForm({
       projectRoles: [],
     },
   });
+  useSyncedDefaults(
+    form,
+    defaultValues,
+    `${defaultValues?.loadedUpdatedAt ?? ""}|${defaultValues?.projectRolesVersion ?? ""}`,
+  );
   // Keeps the form locked between a successful save and the route change, so a
   // second click cannot submit the same change again.
   const [navigating, setNavigating] = useState(false);

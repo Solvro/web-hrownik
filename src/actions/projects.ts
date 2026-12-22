@@ -21,6 +21,7 @@ import type { Actor } from "@/lib/actor";
 import { requireCurrentActor } from "@/lib/current-actor";
 import { syncRepositories } from "@/lib/integrations/github-activity";
 import type { SyncResult } from "@/lib/integrations/github-activity";
+import { OperationError } from "@/lib/operation-error";
 import { assertCanManageProject } from "@/lib/projects/authorize";
 import type { ProjectStatusValue } from "@/lib/projects/mutations";
 import {
@@ -259,7 +260,7 @@ async function prepareTeamRepositories(
 ) {
   const teamRow = await db.query.team.findFirst({ where: eq(team.id, teamId) });
   if (teamRow === undefined) {
-    throw new Error("Nie znaleziono zespołu.");
+    throw new OperationError("not_found", "Nie znaleziono zespołu.");
   }
   const { permissions } = await requireProjectManager(teamRow.projectId);
   const mutate = async (tx: Transaction) => {
@@ -333,15 +334,16 @@ async function prepareAssignRepoToTeam(
     where: eq(projectRepository.id, projectRepositoryId),
   });
   if (repo === undefined) {
-    throw new Error("Nie znaleziono repozytorium.");
+    throw new OperationError("not_found", "Nie znaleziono repozytorium.");
   }
   const { permissions } = await requireProjectManager(repo.projectId);
   const teamRow = await db.query.team.findFirst({ where: eq(team.id, teamId) });
   if (teamRow === undefined) {
-    throw new Error("Nie znaleziono zespołu.");
+    throw new OperationError("not_found", "Nie znaleziono zespołu.");
   }
   if (teamRow.projectId !== repo.projectId) {
-    throw new Error(
+    throw new OperationError(
+      "invalid",
       "Zespół i repozytorium muszą należeć do tego samego projektu.",
     );
   }
