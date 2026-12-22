@@ -99,6 +99,8 @@ export default async function EditMemberPage({
         Edytuj: {profile.fullName}
       </h1>
       <MemberForm
+        // A refresh after a conflict brings fresh data, so start over from it.
+        key={profile.updatedAt.toISOString()}
         assignmentAccess={assignmentAccess}
         mode="edit"
         memberId={id}

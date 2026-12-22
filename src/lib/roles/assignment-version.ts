@@ -32,9 +32,3 @@ export function isMemberFormRole(row: {
     row.roleDefinition.scope !== "project_team"
   );
 }
-
-export const STALE_ROLES_MESSAGE =
-  "Role zmieniły się od otwarcia formularza. Odśwież stronę, żeby nie cofnąć tych zmian.";
-
-export const STALE_FORM_MESSAGE =
-  "Dane zmieniły się od otwarcia formularza. Odśwież stronę, żeby nie cofnąć tych zmian.";

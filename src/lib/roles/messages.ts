@@ -25,3 +25,12 @@ export function isRoleAuthorityError(error: unknown): boolean {
 
 /** Safe to import in client code. */
 export const ROLE_ALREADY_HELD_MESSAGE = "Ta osoba ma już tę rolę.";
+
+export const UPCOMING_TERM_DATES_DENIED =
+  "Daty nadchodzącej kadencji może zmieniać tylko osoba z najwyższym poziomem uprawnień.";
+
+export const STALE_ROLES_MESSAGE =
+  "Role zmieniły się od otwarcia formularza. Odśwież stronę, żeby nie cofnąć tych zmian.";
+
+export const STALE_FORM_MESSAGE =
+  "Dane zmieniły się od otwarcia formularza. Odśwież stronę, żeby nie cofnąć tych zmian.";

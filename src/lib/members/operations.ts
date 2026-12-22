@@ -15,14 +15,13 @@ import { isGithubConfigured } from "@/lib/integrations/github";
 import { runOnboardingAutomations } from "@/lib/onboarding";
 import { OperationError } from "@/lib/operation-error";
 import { can, canEditOwnProfile } from "@/lib/permissions";
-import { STALE_FORM_MESSAGE } from "@/lib/roles/assignment-version";
 import {
   computeAuthority,
   isUpcomingTerm,
   roleIdsIncludingUpcoming,
   snapshot,
 } from "@/lib/roles/hierarchy";
-import { UPCOMING_TERM_DENIED } from "@/lib/roles/messages";
+import { STALE_FORM_MESSAGE, UPCOMING_TERM_DENIED } from "@/lib/roles/messages";
 import type { MemberFormValues } from "@/lib/schemas/members";
 import {
   activeRoleKey,

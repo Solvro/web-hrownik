@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { boardSettings, boardTerm } from "@/db/schema/boards";
 import { getCurrentMember } from "@/lib/current-member";
 import { parseFormDate } from "@/lib/form-dates";
+import { OperationError } from "@/lib/operation-error";
 import { can, getMemberPermissions } from "@/lib/permissions";
 import {
   computeAuthority,
@@ -13,7 +14,7 @@ import {
   snapshot,
   withRoleHierarchy,
 } from "@/lib/roles/hierarchy";
-import { UPCOMING_TERM_DENIED } from "@/lib/roles/messages";
+import { UPCOMING_TERM_DATES_DENIED } from "@/lib/roles/messages";
 import type { BoardTermFormValues } from "@/lib/schemas/boards";
 import { boardTermFormSchema } from "@/lib/schemas/boards";
 
@@ -97,16 +98,23 @@ export async function updateBoardTerm(
       })
       .where(eq(boardTerm.id, boardTermId));
     // Dates decide whether a term is upcoming, i.e. whose seats only the top
-    // level fills; moving them must not open those seats to others.
+    // level fills; moving them must not open those seats to others. The
+    // name and description stay editable.
     const now = new Date();
-    const touchesUpcoming =
-      isUpcomingTerm(before, boardTermId, now) ||
-      isUpcomingTerm(await snapshot(tx), boardTermId, now);
+    const after = await snapshot(tx);
+    const dates = (state: typeof before) => {
+      const term = state.terms.find(({ id }) => id === boardTermId);
+      return JSON.stringify([term?.startsAt, term?.endsAt]);
+    };
+    const movesUpcoming =
+      dates(before) !== dates(after) &&
+      (isUpcomingTerm(before, boardTermId, now) ||
+        isUpcomingTerm(after, boardTermId, now));
     if (
-      touchesUpcoming &&
+      movesUpcoming &&
       !computeAuthority(before, permissions.memberId).isTop
     ) {
-      throw new Error(UPCOMING_TERM_DENIED);
+      throw new OperationError("forbidden", UPCOMING_TERM_DATES_DENIED);
     }
   });
 

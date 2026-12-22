@@ -23,12 +23,15 @@ import {
 import { today } from "@/lib/api/commands/dates";
 import { toFormDate } from "@/lib/form-dates";
 import {
-  STALE_FORM_MESSAGE,
-  STALE_ROLES_MESSAGE,
   isMemberFormRole,
   roleRowsVersion,
 } from "@/lib/roles/assignment-version";
-import { UPCOMING_TERM_DENIED } from "@/lib/roles/messages";
+import {
+  STALE_FORM_MESSAGE,
+  STALE_ROLES_MESSAGE,
+  UPCOMING_TERM_DATES_DENIED,
+  UPCOMING_TERM_DENIED,
+} from "@/lib/roles/messages";
 
 import { createTestMember, resetAccessTables } from "./access-helpers";
 import { apiRequest, createTestApiKey, routeContext } from "./api-helpers";
@@ -232,11 +235,25 @@ describe("upcoming board terms", () => {
         endsAt: "2020-12-31",
         description: "",
       }),
-    ).rejects.toThrow(UPCOMING_TERM_DENIED);
+    ).rejects.toThrow(UPCOMING_TERM_DATES_DENIED);
     const term = await db.query.boardTerm.findFirst({
       where: eq(boardTerm.id, upcomingTermId),
     });
     expect(term?.startsAt).toEqual(new Date(2090, 0, 1));
+  });
+
+  it("lets lower levels fix the name of an upcoming term", async () => {
+    session.memberId = managerId;
+    await updateBoardTerm(upcomingTermId, {
+      name: UPCOMING_TERM,
+      startsAt: "2090-01-01",
+      endsAt: "",
+      description: "Poprawiony opis",
+    });
+    const term = await db.query.boardTerm.findFirst({
+      where: eq(boardTerm.id, upcomingTermId),
+    });
+    expect(term?.description).toBe("Poprawiony opis");
   });
 
   it("refuses a future start in a past term", async () => {
