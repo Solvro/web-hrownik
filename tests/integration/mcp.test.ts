@@ -349,9 +349,13 @@ describe("reading through MCP", () => {
   beforeEach(reset);
 
   it("returns the IDs and options other tools need", async () => {
-    const reference = await read(readSecret, "get_reference_data");
-    expect(reference).toMatchObject({
+    expect(await read(readSecret, "get_reference_data")).toMatchObject({
       key: { access: "read" },
+      owner: null,
+    });
+    const reference = await read(writeSecret, "get_reference_data");
+    expect(reference).toMatchObject({
+      key: { access: "write" },
       owner: { id: adminId },
       sections: [
         { id: sections.Backend, name: "Backend" },

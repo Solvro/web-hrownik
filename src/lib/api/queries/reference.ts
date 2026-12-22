@@ -35,12 +35,17 @@ export async function getReferenceData({ key, actor }: Reader) {
   ]);
   return {
     key: { name: key.name, access: key.access },
-    owner: {
-      id: actor.permissions.memberId,
-      fullName: owner?.fullName ?? null,
-      permissions: [...actor.permissions.grants].toSorted(),
-      leadsProjectIds: actor.permissions.leadProjectIds,
-    },
+    // Only a key that can write needs to know whose permissions it uses; a
+    // leaked read key shouldn't tell who made it and what they may do.
+    owner:
+      key.access === "write"
+        ? {
+            id: actor.permissions.memberId,
+            fullName: owner?.fullName ?? null,
+            permissions: [...actor.permissions.grants].toSorted(),
+            leadsProjectIds: actor.permissions.leadProjectIds,
+          }
+        : null,
     sections,
     roles,
     boardTerms: boardTerms.map((term) => ({

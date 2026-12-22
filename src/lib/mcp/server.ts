@@ -31,7 +31,16 @@ const WRITE_INSTRUCTIONS = `
 - Przy edycji podaj tylko zmieniane pola. Pominięte pozostają bez zmian, a null czyści pole.
 - Zmiana może wpływać na Discorda i GitHuba, np. wysłać zaproszenie. Narzędzie zwraca wtedy status "confirmation_required" i niczego nie zapisuje. Pokaż użytkownikowi listę zmian i zapytaj o decyzję dla każdej platformy. Potem powtórz wywołanie z tymi samymi danymi i polem confirmation. Nie potwierdzaj samodzielnie.
 - Link zaproszenia (inviteUrl) pojawia się tylko raz, więc od razu przekaż go użytkownikowi.
-- Trwałe usuwanie jest możliwe tylko w aplikacji. Gdy ktoś odchodzi, zmień status albo zakończ rolę.`;
+- Trwałe usuwanie jest możliwe tylko w aplikacji. Gdy ktoś odchodzi, zmień status albo zakończ rolę.
+- Kadencje zarządu tworzy i aktywuje się tylko w aplikacji. Przez narzędzia obsadzasz istniejące kadencje.`;
+
+/** Commands that only change HRownik, never a platform. */
+const LOCAL_COMMANDS = new Set([
+  "create_section",
+  "update_section",
+  "create_team",
+  "update_team",
+]);
 
 const CONFIRMATION_DESCRIPTION =
   "Decyzja użytkownika o zmianach na platformach. Pomiń przy pierwszym wywołaniu. Po odpowiedzi confirmation_required podaj tu decyzję dla każdej pokazanej platformy.";
@@ -87,8 +96,8 @@ function registerCommand(
         // An edit can overwrite data or take someone's access away.
         destructiveHint: isEdit,
         idempotentHint: isEdit,
-        // May reach Discord and GitHub.
-        openWorldHint: true,
+        // Sections and teams never reach Discord or GitHub.
+        openWorldHint: !LOCAL_COMMANDS.has(command.name),
       },
     },
     async (input: unknown) => {
