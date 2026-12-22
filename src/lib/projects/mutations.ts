@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import type { DatabaseExecutor, Transaction } from "@/db";
 import { projectRepository } from "@/db/schema/github";
@@ -125,7 +125,10 @@ export async function assertTeamNameFree(
   name: string,
 ) {
   const existing = await tx.query.team.findFirst({
-    where: and(eq(team.projectId, projectId), eq(team.name, name)),
+    where: and(
+      eq(team.projectId, projectId),
+      sql`lower(${team.name}) = lower(${name})`,
+    ),
     columns: { id: true },
   });
   if (existing !== undefined) {

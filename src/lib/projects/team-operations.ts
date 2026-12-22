@@ -164,7 +164,8 @@ export async function prepareUpdateTeam(
       origin: "team.update",
       mutate: async (tx) => {
         // Saving an unchanged name must work even if an older team shares it.
-        if (values.name !== teamRow.name) {
+        // Fixing only its letter case is fine too.
+        if (values.name.toLowerCase() !== teamRow.name.toLowerCase()) {
           await assertTeamNameFree(tx, teamRow.projectId, values.name);
         }
         const updated = await tx

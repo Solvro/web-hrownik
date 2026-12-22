@@ -418,7 +418,7 @@ describe("teams", () => {
     expect(renamed.body.data?.name).toBe("API");
     expect(revalidated.paths).toContain("/projects/topwr");
 
-    const repeated = await call(postTeamRoute, projectId, { name: "API" });
+    const repeated = await call(postTeamRoute, projectId, { name: "api" });
     expect(repeated.status).toBe(409);
     const second = await call(postTeamRoute, projectId, { name: "Mobile" });
     const clash = await call(patchTeamRoute, second.body.data?.id ?? "", {
