@@ -119,6 +119,10 @@ function describeExecutions(
   executions: readonly BatchExecutionResult[],
   labels: AccessPreviewLabels,
 ): PlatformResult[] {
+  // A member created by the change got another ID in the preview, which was
+  // rolled back. With only one person involved, the name is still theirs.
+  const names = Object.values(labels.members);
+  const onlyName = names.length === 1 ? names[0] : null;
   return executions.map((execution) => ({
     platform: execution.provider,
     queued: execution.queued,
@@ -127,7 +131,7 @@ function describeExecutions(
       member:
         operation.memberId === null
           ? null
-          : (labels.members[operation.memberId] ?? null),
+          : (labels.members[operation.memberId] ?? onlyName),
       status: operation.status,
       // May hold a raw exception message, kept for the operation history.
       error:
