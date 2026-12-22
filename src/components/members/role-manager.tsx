@@ -18,6 +18,7 @@ import { DisabledReason } from "@/components/ui/disabled-reason";
 import { handleFormSubmit } from "@/lib/form-submit";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
+import { ROLE_ALREADY_HELD_MESSAGE } from "@/lib/roles/messages";
 import type { RoleAssignmentDraft } from "@/lib/schemas/roles";
 import {
   missingRoleTarget,
@@ -99,6 +100,16 @@ export function RoleManager({
         form.reset({ draft: emptyValues });
       }
     } catch (error_) {
+      // A role the person already holds belongs next to the role field.
+      if (
+        error_ instanceof Error &&
+        error_.message === ROLE_ALREADY_HELD_MESSAGE
+      ) {
+        form.setError("draft.roleDefinitionId", {
+          message: ROLE_ALREADY_HELD_MESSAGE,
+        });
+        return;
+      }
       showActionError(error_);
       router.refresh();
     } finally {

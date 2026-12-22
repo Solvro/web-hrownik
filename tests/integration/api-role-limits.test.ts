@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { updateBoardTerm } from "@/actions/boards";
 import { updateMember } from "@/actions/members";
 import {
   GET as getMember,
@@ -22,6 +23,7 @@ import {
 import { today } from "@/lib/api/commands/dates";
 import { toFormDate } from "@/lib/form-dates";
 import {
+  STALE_FORM_MESSAGE,
   STALE_ROLES_MESSAGE,
   isMemberFormRole,
   roleRowsVersion,
@@ -75,7 +77,7 @@ async function reset() {
     .values({ name: GROUP })
     .returning();
   await db.insert(permissionGrant).values(
-    ["members", "roles"].map((resource) => ({
+    ["members", "roles", "boards"].map((resource) => ({
       permissionGroupId: group.id,
       resource,
       action: "write",
@@ -219,6 +221,22 @@ describe("upcoming board terms", () => {
     await expect(
       updateMember(janId, form("2089-06-01")),
     ).resolves.toBeDefined();
+  });
+
+  it("doesn't let lower levels move an upcoming term into the past", async () => {
+    session.memberId = managerId;
+    await expect(
+      updateBoardTerm(upcomingTermId, {
+        name: UPCOMING_TERM,
+        startsAt: "2020-01-01",
+        endsAt: "2020-12-31",
+        description: "",
+      }),
+    ).rejects.toThrow(UPCOMING_TERM_DENIED);
+    const term = await db.query.boardTerm.findFirst({
+      where: eq(boardTerm.id, upcomingTermId),
+    });
+    expect(term?.startsAt).toEqual(new Date(2090, 0, 1));
   });
 
   it("refuses a future start in a past term", async () => {
@@ -483,6 +501,23 @@ describe("member form and role IDs", () => {
       where: eq(roleAssignment.memberId, janId),
     });
     expect(rows.map(({ id }) => id)).toEqual([data.id]);
+  });
+
+  it("refuses a form opened before the member was changed elsewhere", async () => {
+    const opened = await db.query.member.findFirst({
+      where: eq(member.id, janId),
+    });
+    await editMember(adminSecret, janId, { status: "inactive" });
+    await expect(
+      updateMember(janId, {
+        status: "active",
+        loadedUpdatedAt: opened?.updatedAt.toISOString(),
+      }),
+    ).rejects.toThrow(STALE_FORM_MESSAGE);
+    const saved = await db.query.member.findFirst({
+      where: eq(member.id, janId),
+    });
+    expect(saved?.status).toBe("inactive");
   });
 
   it("saves a member with a next-term role unchanged", async () => {

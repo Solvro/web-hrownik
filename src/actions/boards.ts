@@ -3,12 +3,17 @@
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
-import { db } from "@/db";
 import { boardSettings, boardTerm } from "@/db/schema/boards";
 import { getCurrentMember } from "@/lib/current-member";
 import { parseFormDate } from "@/lib/form-dates";
 import { can, getMemberPermissions } from "@/lib/permissions";
-import { withRoleHierarchy } from "@/lib/roles/hierarchy";
+import {
+  computeAuthority,
+  isUpcomingTerm,
+  snapshot,
+  withRoleHierarchy,
+} from "@/lib/roles/hierarchy";
+import { UPCOMING_TERM_DENIED } from "@/lib/roles/messages";
 import type { BoardTermFormValues } from "@/lib/schemas/boards";
 import { boardTermFormSchema } from "@/lib/schemas/boards";
 
@@ -76,19 +81,34 @@ export async function updateBoardTerm(
   boardTermId: string,
   input: BoardTermFormValues,
 ) {
-  await assertCanManageBoards();
+  const permissions = await assertCanManageBoards();
   const values = boardTermFormSchema.parse(input);
 
-  await db
-    .update(boardTerm)
-    .set({
-      name: values.name,
-      startsAt: parseFormDate(values.startsAt),
-      endsAt: parseFormDate(values.endsAt),
-      description: emptyToNull(values.description),
-      updatedAt: new Date(),
-    })
-    .where(eq(boardTerm.id, boardTermId));
+  await withRoleHierarchy(permissions.memberId, async (tx) => {
+    const before = await snapshot(tx);
+    await tx
+      .update(boardTerm)
+      .set({
+        name: values.name,
+        startsAt: parseFormDate(values.startsAt),
+        endsAt: parseFormDate(values.endsAt),
+        description: emptyToNull(values.description),
+        updatedAt: new Date(),
+      })
+      .where(eq(boardTerm.id, boardTermId));
+    // Dates decide whether a term is upcoming, i.e. whose seats only the top
+    // level fills; moving them must not open those seats to others.
+    const now = new Date();
+    const touchesUpcoming =
+      isUpcomingTerm(before, boardTermId, now) ||
+      isUpcomingTerm(await snapshot(tx), boardTermId, now);
+    if (
+      touchesUpcoming &&
+      !computeAuthority(before, permissions.memberId).isTop
+    ) {
+      throw new Error(UPCOMING_TERM_DENIED);
+    }
+  });
 
   revalidatePath("/boards");
   revalidatePath("/members");

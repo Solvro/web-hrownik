@@ -20,7 +20,10 @@ import {
   isUpcomingTerm,
   snapshot,
 } from "@/lib/roles/hierarchy";
-import { UPCOMING_TERM_DENIED } from "@/lib/roles/messages";
+import {
+  ROLE_ALREADY_HELD_MESSAGE,
+  UPCOMING_TERM_DENIED,
+} from "@/lib/roles/messages";
 import type {
   RoleAssignmentDates,
   RoleAssignmentDraft,
@@ -124,7 +127,11 @@ async function assertNotHeldAlready(
     if (!authority.canManageRole(row.roleDefinitionId, target)) {
       throw new OperationError("forbidden", ROLE_HIERARCHY_DENIED);
     }
-    throw new OperationError("conflict", "Ta osoba ma już tę rolę.");
+    throw new OperationError(
+      "conflict",
+      ROLE_ALREADY_HELD_MESSAGE,
+      "roleDefinitionId",
+    );
   }
 }
 

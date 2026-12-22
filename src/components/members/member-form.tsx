@@ -138,11 +138,7 @@ export function MemberForm({
     ? zodResolver(
         memberFormSchemaFor(
           new Map(roleDefinitions.map((role) => [role.id, role.scope])),
-          new Set(
-            defaultValues.roleAssignments
-              .filter((role) => (role.sectionId ?? "") === "")
-              .map((role) => role.roleDefinitionId),
-          ),
+          countWithoutSection(defaultValues.roleAssignments),
           repeatedRoleKeys(defaultValues.roleAssignments),
         ),
       )
@@ -901,4 +897,19 @@ function repeatedRoleKeys(
         key !== null && keys.indexOf(key) !== keys.lastIndexOf(key),
     ),
   );
+}
+
+function countWithoutSection(
+  roles: MemberFormInput["roleAssignments"],
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const role of roles) {
+    if ((role.sectionId ?? "") === "") {
+      counts.set(
+        role.roleDefinitionId,
+        (counts.get(role.roleDefinitionId) ?? 0) + 1,
+      );
+    }
+  }
+  return counts;
 }

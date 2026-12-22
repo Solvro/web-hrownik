@@ -15,6 +15,7 @@ import { isGithubConfigured } from "@/lib/integrations/github";
 import { runOnboardingAutomations } from "@/lib/onboarding";
 import { OperationError } from "@/lib/operation-error";
 import { can, canEditOwnProfile } from "@/lib/permissions";
+import { STALE_FORM_MESSAGE } from "@/lib/roles/assignment-version";
 import {
   computeAuthority,
   isUpcomingTerm,
@@ -57,7 +58,7 @@ async function requireMember(
 
 async function roleDefinitionsWithoutSection(
   memberId: string,
-): Promise<Set<string>> {
+): Promise<Map<string, number>> {
   const rows = await db.query.roleAssignment.findMany({
     columns: { roleDefinitionId: true },
     where: and(
@@ -65,7 +66,11 @@ async function roleDefinitionsWithoutSection(
       isNull(roleAssignment.sectionId),
     ),
   });
-  return new Set(rows.map(({ roleDefinitionId }) => roleDefinitionId));
+  const counts = new Map<string, number>();
+  for (const { roleDefinitionId } of rows) {
+    counts.set(roleDefinitionId, (counts.get(roleDefinitionId) ?? 0) + 1);
+  }
+  return counts;
 }
 
 function activeRoleKeys(
@@ -435,6 +440,14 @@ export async function prepareUpdateMember(
     memberIds: [memberId],
     mutate: async (tx) => {
       const current = await requireMember(tx, memberId);
+      // The form saves every field, so it must not undo a change made since
+      // it was opened, e.g. a status set through the API.
+      if (
+        values.loadedUpdatedAt !== undefined &&
+        values.loadedUpdatedAt !== current.updatedAt.toISOString()
+      ) {
+        throw new OperationError("conflict", STALE_FORM_MESSAGE);
+      }
       await assertCanChangeSignIn(tx, actor, current, values);
       if (roleAssignments !== undefined) {
         await assertUpcomingTermDatesKept(tx, actor, memberId, roleAssignments);

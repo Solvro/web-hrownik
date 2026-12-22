@@ -130,17 +130,14 @@ export default async function EditMemberPage({
             email: email.email,
             kind: email.kind,
           })),
+          loadedUpdatedAt: profile.updatedAt.toISOString(),
           roleAssignmentsVersion: roleRowsVersion(
             profile.roleAssignments.filter((assignment) =>
               isMemberFormRole(assignment),
             ),
           ),
           roleAssignments: profile.roleAssignments
-            .filter(
-              (assignment) =>
-                assignment.roleDefinition.scope !== "project" &&
-                assignment.roleDefinition.scope !== "project_team",
-            )
+            .filter((assignment) => isMemberFormRole(assignment))
             .map((assignment) => ({
               roleDefinitionId: assignment.roleDefinitionId,
               boardTermId: assignment.boardTermId ?? undefined,

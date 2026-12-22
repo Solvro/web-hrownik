@@ -73,13 +73,15 @@ export function resolveRoleTarget(
  *
  * The edit form sends back every role the member has. Section roles without a
  * section used to be accepted, so one they already have must not block saving
- * the rest of the profile; `withoutSection` lists their role definitions.
+ * the rest of the profile; `withoutSection` counts them per role definition.
  */
 export async function resolveMemberRoleAssignments(
   executor: DatabaseExecutor,
   fields: readonly RoleAssignmentField[],
-  withoutSection: ReadonlySet<string> = new Set(),
+  withoutSection: ReadonlyMap<string, number> = new Map(),
 ): Promise<NewMemberRoleAssignment[]> {
+  // Only as many such rows as the member already has, so none can be added.
+  const allowance = new Map(withoutSection);
   if (fields.length === 0) {
     return [];
   }
@@ -104,7 +106,10 @@ export async function resolveMemberRoleAssignments(
     const isKnownWithoutSection =
       definition.scope === "section" &&
       (role.sectionId === undefined || role.sectionId === "") &&
-      withoutSection.has(definition.id);
+      (allowance.get(definition.id) ?? 0) > 0;
+    if (isKnownWithoutSection) {
+      allowance.set(definition.id, (allowance.get(definition.id) ?? 0) - 1);
+    }
     return {
       roleDefinitionId: role.roleDefinitionId,
       ...(isKnownWithoutSection

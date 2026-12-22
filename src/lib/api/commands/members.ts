@@ -52,7 +52,8 @@ function profileShape(text: typeof clearableText) {
   return {
     parentId: idInput("ID osoby wprowadzającej („rodzica”).")
       .nullable()
-      .optional(),
+      .optional()
+      .meta({ description: "ID osoby wprowadzającej („rodzica”)." }),
     githubUsername: text("Login GitHub."),
     discordHandleHint: text(
       "Nazwa na Discordzie. Służy tylko jako podpowiedź przy łączeniu konta.",

@@ -9,7 +9,7 @@ export const BOARD_TERM_SWITCH_DENIED =
 // A term without dates that is neither active nor over counts as upcoming,
 // so the message says how to fix an old term entered without dates.
 export const UPCOMING_TERM_DENIED =
-  "Przypisania w nadchodzącej kadencji może zmieniać tylko osoba z najwyższym poziomem uprawnień. Jeśli to dawna kadencja, uzupełnij jej daty na stronie kadencji.";
+  "Przypisania w nadchodzącej kadencji może zmieniać tylko osoba z najwyższym poziomem uprawnień. Jeśli to dawna kadencja bez dat, poproś tę osobę o uzupełnienie jej dat.";
 
 export function isRoleAuthorityError(error: unknown): boolean {
   const message =
@@ -22,3 +22,6 @@ export function isRoleAuthorityError(error: unknown): boolean {
     message === "BOARD_TERM_SWITCH_DENIED"
   );
 }
+
+/** Safe to import in client code. */
+export const ROLE_ALREADY_HELD_MESSAGE = "Ta osoba ma już tę rolę.";

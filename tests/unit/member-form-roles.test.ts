@@ -36,7 +36,10 @@ describe("memberFormSchemaFor", () => {
   });
 
   it("keeps an older role that never had a section", () => {
-    const result = memberFormSchemaFor(scopes, new Set(["member"])).safeParse({
+    const result = memberFormSchemaFor(
+      scopes,
+      new Map([["member", 1]]),
+    ).safeParse({
       ...base,
       roleAssignments: [role("member")],
     });
@@ -52,8 +55,24 @@ describe("memberFormSchemaFor", () => {
     ]);
     const key = JSON.stringify(["member", "", "backend"]);
     expect(
-      memberFormSchemaFor(scopes, new Set(), new Set([key])).safeParse(input)
+      memberFormSchemaFor(scopes, new Map(), new Set([key])).safeParse(input)
         .success,
     ).toBe(true);
+  });
+
+  it("keeps only as many rows without a section as the member had", () => {
+    const result = memberFormSchemaFor(
+      scopes,
+      new Map([["member", 1]]),
+    ).safeParse({
+      ...base,
+      roleAssignments: [
+        { ...role("member"), endedAt: "2023-01-01" },
+        role("member"),
+      ],
+    });
+    expect(result.error?.issues.map(({ path }) => path.join("."))).toEqual([
+      "roleAssignments.1.sectionId",
+    ]);
   });
 });

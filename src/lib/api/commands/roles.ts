@@ -123,7 +123,12 @@ export const updateRoleAssignmentCommand = defineCommand({
     startedAt: dateInput("Nowa data początku."),
     endedAt: dateInput(
       "Data końca, najpóźniej dzisiejsza. Wartość null przywraca rolę.",
-    ).nullable(),
+    )
+      .nullable()
+      .meta({
+        description:
+          "Data końca RRRR-MM-DD, najpóźniej dzisiejsza. Wartość null przywraca rolę.",
+      }),
   }),
   prepare: async (actor, { roleAssignmentId, ...values }) => {
     assertAnyChange(values);

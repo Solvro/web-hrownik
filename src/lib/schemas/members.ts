@@ -56,6 +56,8 @@ export const memberFormSchema = z.object({
   roleAssignments: z.array(roleAssignmentFieldSchema),
   /** Edit form only: the roles it was opened with (`roleRowsVersion`). */
   roleAssignmentsVersion: z.string().trim().optional(),
+  /** Edit form only: when the member was last changed as the form opened. */
+  loadedUpdatedAt: z.string().trim().optional(),
 });
 
 /** Fields a member may change on their own profile. */
@@ -145,7 +147,8 @@ export function activeRoleKey(role: {
  */
 export function memberFormSchemaFor(
   scopeByRoleId: ReadonlyMap<string, string>,
-  rolesWithoutSection: ReadonlySet<string> = new Set(),
+  /** Rows per role the member already had without a section. */
+  rolesWithoutSection: ReadonlyMap<string, number> = new Map(),
   /** Repeated roles the member already has; they don't block saving. */
   alreadyRepeated: ReadonlySet<string> = new Set(),
 ) {
@@ -165,19 +168,20 @@ export function memberFormSchemaFor(
       }
       seen.add(key);
     }
+    // Rows the member already had without a section stay as they are, but
+    // no more of them can be added.
+    const allowance = new Map(rolesWithoutSection);
     for (const [index, role] of values.roleAssignments.entries()) {
       const missing = missingRoleTarget(
         scopeByRoleId.get(role.roleDefinitionId),
         role,
       );
-      // Rows the member already had without a section stay as they are.
-      if (
-        missing !== null &&
-        !(
-          missing.field === "sectionId" &&
-          rolesWithoutSection.has(role.roleDefinitionId)
-        )
-      ) {
+      const left = allowance.get(role.roleDefinitionId) ?? 0;
+      if (missing?.field === "sectionId" && left > 0) {
+        allowance.set(role.roleDefinitionId, left - 1);
+        continue;
+      }
+      if (missing !== null) {
         context.addIssue({
           code: "custom",
           path: ["roleAssignments", index, missing.field],
