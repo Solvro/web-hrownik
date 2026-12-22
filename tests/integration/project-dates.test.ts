@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProject, updateProject } from "@/actions/projects";
 import { db } from "@/db";
 import { project } from "@/db/schema/projects";
-import { toProjectStartDate } from "@/lib/project-dates";
+import { toOptionalFormDate } from "@/lib/form-dates";
 import type { ProjectFormValues } from "@/lib/schemas/projects";
 
 import { getAdminMemberId } from "./helpers";
@@ -80,7 +80,7 @@ describe("project start dates", () => {
       });
 
       expect(saved?.startedAt).toEqual(expected);
-      expect(toProjectStartDate(saved?.startedAt ?? null)).toBe(expectedDate);
+      expect(toOptionalFormDate(saved?.startedAt ?? null)).toBe(expectedDate);
     },
   );
 
@@ -129,7 +129,7 @@ describe("project start dates", () => {
       });
 
       expect(saved?.status).toBe("active");
-      expect(toProjectStartDate(saved?.startedAt ?? null)).toBe(expectedDate);
+      expect(toOptionalFormDate(saved?.startedAt ?? null)).toBe(expectedDate);
     },
   );
 });

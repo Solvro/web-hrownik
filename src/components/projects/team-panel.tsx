@@ -44,7 +44,7 @@ import {
 } from "@/components/ui/select";
 import type { TeamGithubChip } from "@/lib/access/github-teams-view";
 import type { AccessTargetRow } from "@/lib/access/views";
-import { toFormDate, toOptionalFormDate } from "@/lib/form-dates";
+import { CLUB_TIME_ZONE, toClubFormDate } from "@/lib/form-dates";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import {
@@ -292,8 +292,13 @@ export function TeamPanel({
                 <div>
                   <span>{memberRow.fullName}</span>
                   <span className="text-muted-foreground ml-2">
-                    {memberRow.joinedAt.toLocaleDateString("pl-PL")} –{" "}
-                    {memberRow.leftAt?.toLocaleDateString("pl-PL") ?? "obecnie"}
+                    {memberRow.joinedAt.toLocaleDateString("pl-PL", {
+                      timeZone: CLUB_TIME_ZONE,
+                    })}{" "}
+                    –{" "}
+                    {memberRow.leftAt?.toLocaleDateString("pl-PL", {
+                      timeZone: CLUB_TIME_ZONE,
+                    }) ?? "obecnie"}
                   </span>
                 </div>
                 {canManage ? (
@@ -310,8 +315,12 @@ export function TeamPanel({
                             memberRow.memberId,
                           ).includes(role.id),
                       )}
-                      joinedAt={toFormDate(memberRow.joinedAt)}
-                      leftAt={toOptionalFormDate(memberRow.leftAt) ?? ""}
+                      joinedAt={toClubFormDate(memberRow.joinedAt)}
+                      leftAt={
+                        memberRow.leftAt === null
+                          ? ""
+                          : toClubFormDate(memberRow.leftAt)
+                      }
                       projectStartedAt={projectStartedAt}
                       projectEndedAt={projectEndedAt}
                       firstCommitDate={firstCommitDate}

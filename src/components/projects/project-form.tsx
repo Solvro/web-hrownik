@@ -51,7 +51,7 @@ import { isRedirectError } from "@/lib/redirect-error";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import type { ProjectFormValues } from "@/lib/schemas/projects";
-import { projectFormSchema } from "@/lib/schemas/projects";
+import { projectFormWithDatesSchema } from "@/lib/schemas/projects";
 import { showActionError } from "@/lib/show-action-error";
 
 function slugify(value: string) {
@@ -86,7 +86,7 @@ export function ProjectForm({
   const confirmAccess = useAccessConfirmedSubmit();
 
   const form = useForm<ProjectFormValues>({
-    resolver: zodResolver(projectFormSchema),
+    resolver: zodResolver(projectFormWithDatesSchema),
     defaultValues: defaultValues ?? {
       name: "",
       slug: "",

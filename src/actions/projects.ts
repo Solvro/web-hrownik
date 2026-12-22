@@ -94,7 +94,9 @@ export async function updateProject(
   );
 
   const { slug } = projectFormSchema.parse(input);
-  revalidatePath(`/projects/${slug}`);
+  // The slug may have changed, so refresh every project page and the list.
+  revalidatePath(PROJECT_PAGE, "page");
+  revalidatePath("/projects");
   revalidatePath("/settings/github", "layout");
   return redirectUnlessResultsMatter(
     `/projects/${slug}${addedRepositoryCount > 0 ? "?ingestActivity=1" : ""}`,

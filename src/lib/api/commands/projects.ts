@@ -1,6 +1,7 @@
 import * as z from "zod";
 
 import { toOptionalFormDate } from "@/lib/form-dates";
+import { OperationError } from "@/lib/operation-error";
 import { projectEndDate } from "@/lib/project-dates";
 import type { ProjectRow } from "@/lib/projects/mutations";
 import { assertReportAllowed } from "@/lib/projects/mutations";
@@ -10,7 +11,7 @@ import {
 } from "@/lib/projects/operations";
 import { projectFormSchema } from "@/lib/schemas/projects";
 
-import { dateInput, today } from "./dates";
+import { assertEndNotInFuture, dateInput, today } from "./dates";
 import { defineCommand } from "./define";
 import {
   assertAnyChange,
@@ -94,7 +95,7 @@ export const createProjectCommand = defineCommand({
   name: "create_project",
   title: "Dodaj projekt",
   description:
-    "Tworzy projekt bez zespołów, ról i repozytoriów. Zespoły i role dodaj osobno, repozytoria podłącza się w HRowniku. Bez daty rozpoczęcia projekt zaczyna się dzisiaj.",
+    "Tworzy projekt bez zespołów, ról i repozytoriów. Zakończony projekt (np. dopisywany do historii) może od razu dostać datę zakończenia. Zespoły i role dodaj osobno, repozytoria podłącza się w HRowniku. Bez daty rozpoczęcia projekt zaczyna się dzisiaj.",
   entityType: "project",
   idField: null,
   input: z.strictObject({
@@ -107,6 +108,9 @@ export const createProjectCommand = defineCommand({
       .default("internal")
       .meta({ description: descriptions.visibility }),
     startedAt: dateInput(descriptions.startedAt),
+    endedAt: dateInput(
+      "Data zakończenia, tylko dla projektu zakończonego (status completed); domyślnie dzisiaj.",
+    ),
     ...links(optionalText),
     leaderboardLimit: shape.leaderboardLimit
       .default(5)
@@ -123,6 +127,14 @@ export const createProjectCommand = defineCommand({
   prepare: async (actor, input) => {
     const values = nullToEmpty(input);
     assertReportAllowed(values.status, values.reportDriveUrl);
+    if (values.endedAt !== undefined && values.status !== "completed") {
+      throw new OperationError(
+        "invalid",
+        "Datę zakończenia ma tylko projekt zakończony.",
+        "endedAt",
+      );
+    }
+    assertEndNotInFuture(values.endedAt);
     return {
       change: await prepareCreateProject(actor, {
         startedAt: today(),

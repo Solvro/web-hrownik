@@ -7,8 +7,9 @@ import { Button } from "@/components/ui/button";
 import { db } from "@/db";
 import { project } from "@/db/schema/projects";
 import { getCurrentMember } from "@/lib/current-member";
+import { toOptionalFormDate } from "@/lib/form-dates";
 import { can, getMemberPermissions } from "@/lib/permissions";
-import { projectEndDate, toProjectStartDate } from "@/lib/project-dates";
+import { projectEndDate } from "@/lib/project-dates";
 
 export default async function ProjectsPage() {
   const currentMember = await getCurrentMember();
@@ -38,7 +39,7 @@ export default async function ProjectsPage() {
       <ProjectsBrowser
         projects={projects.map((row) => ({
           ...row,
-          startedAt: toProjectStartDate(row.startedAt),
+          startedAt: toOptionalFormDate(row.startedAt),
           endedAt: projectEndDate(row),
         }))}
       />

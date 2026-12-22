@@ -39,7 +39,30 @@ export const projectFormSchema = z.object({
   projectRoles: z.array(projectRoleFormSchema),
   /** Edit form only: the roles it was opened with (`roleRowsVersion`). */
   projectRolesVersion: z.string().trim().optional(),
+  /**
+   * Read-only in the edit form (the stored end of a completed project, for
+   * checking the start date); when creating, the end of a completed project.
+   */
+  endedAt: optionalFormDateSchema,
 });
+
+/** A completed project can't start after it ended. */
+export const projectFormWithDatesSchema = projectFormSchema.superRefine(
+  (values, context) => {
+    if (
+      values.status === "completed" &&
+      (values.startedAt ?? "") !== "" &&
+      (values.endedAt ?? "") !== "" &&
+      (values.startedAt ?? "") > (values.endedAt ?? "")
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["startedAt"],
+        message: "Data rozpoczęcia nie może być późniejsza niż zakończenie",
+      });
+    }
+  },
+);
 
 /** The project's own fields, without roles and repositories. */
 export const projectDetailsSchema = projectFormSchema.omit({

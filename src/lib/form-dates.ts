@@ -20,3 +20,17 @@ export function toFormDate(date: Date): string {
 export function toOptionalFormDate(date: Date | null): string | null {
   return date === null ? null : toFormDate(date);
 }
+
+/** The club's timezone, which the server also runs in. */
+export const CLUB_TIME_ZONE = "Europe/Warsaw";
+
+/**
+ * Like `toFormDate`, but independent of the timezone it runs in, for client
+ * components: a browser elsewhere would otherwise shift the day.
+ */
+export function toClubFormDate(date: Date): string {
+  // sv-SE formats dates as YYYY-MM-DD.
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: CLUB_TIME_ZONE }).format(
+    date,
+  );
+}

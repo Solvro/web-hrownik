@@ -5,6 +5,7 @@ import {
   addProjectStatusEntry,
   addTeamMember,
   assignProjectMemberToTeam,
+  createProject,
   createTeam,
   deleteProjectStatusEntry,
   updateProject,
@@ -57,7 +58,7 @@ function ignoreRedirect(error: unknown) {
   }
 }
 
-function projectForm(row: typeof project.$inferSelect | undefined) {
+function projectForm(row?: typeof project.$inferSelect) {
   return {
     name: row?.name ?? "",
     slug: row?.slug ?? "",
@@ -224,6 +225,36 @@ describe("shared rules in server actions", () => {
         projectRolesVersion: "outdated",
       }),
     ).rejects.toThrow(STALE_ROLES_MESSAGE);
+  });
+
+  it("refuses a completed project that starts after it ended, on the form too", async () => {
+    await db
+      .update(project)
+      .set({ status: "completed", endedAt: new Date(2024, 5, 1) })
+      .where(eq(project.id, projectId));
+    const row = await findProject();
+    await expect(
+      updateProject(projectId, {
+        ...projectForm(row),
+        status: "completed",
+        startedAt: "2025-01-01",
+      }),
+    ).rejects.toThrow("Data rozpoczęcia nie może być późniejsza");
+  });
+
+  it("dates a project created as completed", async () => {
+    await createProject({
+      ...projectForm(),
+      name: "Archiwum",
+      slug: "archiwum",
+      status: "completed",
+      startedAt: "2020-01-01",
+      endedAt: "2021-06-30",
+    }).catch(ignoreRedirect);
+    const created = await db.query.project.findFirst({
+      where: eq(project.slug, "archiwum"),
+    });
+    expect(created?.endedAt).toEqual(new Date(2021, 5, 30));
   });
 
   it("keeps project role IDs when the project form is saved", async () => {

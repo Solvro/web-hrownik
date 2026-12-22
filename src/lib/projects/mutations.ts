@@ -11,6 +11,7 @@ import {
   toOptionalFormDate,
 } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
+import { TEAM_NAME_TAKEN_MESSAGE } from "@/lib/projects/messages";
 import { syncRoleAssignments } from "@/lib/roles/assignment-rows";
 import {
   STALE_ROLES_MESSAGE,
@@ -111,10 +112,7 @@ export async function assertTeamNameFree(
     columns: { id: true },
   });
   if (existing !== undefined) {
-    throw new OperationError(
-      "conflict",
-      "Zespół o tej nazwie już istnieje w tym projekcie.",
-    );
+    throw new OperationError("conflict", TEAM_NAME_TAKEN_MESSAGE);
   }
 }
 
@@ -293,14 +291,17 @@ export async function deleteProjectStatusRecord(
     where: eq(projectStatus.id, statusEntryId),
   });
   if (entry === undefined) {
-    throw new Error("Nie znaleziono wpisu statusu.");
+    throw new OperationError("not_found", "Nie znaleziono wpisu statusu.");
   }
   const statuses = await tx.query.projectStatus.findMany({
     where: eq(projectStatus.projectId, entry.projectId),
     orderBy: (row, { desc }) => desc(row.createdAt),
   });
   if (statuses.length <= 1) {
-    throw new Error("Nie można usunąć ostatniego wpisu statusu.");
+    throw new OperationError(
+      "conflict",
+      "Nie można usunąć ostatniego wpisu statusu.",
+    );
   }
 
   await tx.delete(projectStatus).where(eq(projectStatus.id, statusEntryId));
@@ -341,11 +342,17 @@ export async function insertProjectRecord(
           ? emptyToNull(values.reportDriveUrl)
           : null,
       startedAt: parseFormDate(values.startedAt) ?? new Date(),
+      // Completing sets the end date on every other path too.
+      endedAt:
+        values.status === "completed"
+          ? (parseFormDate(values.endedAt) ?? new Date())
+          : null,
       leaderboardLimit: values.leaderboardLimit,
       leaderboardIncludeExternal: values.leaderboardIncludeExternal,
       leaderboardIncludeBots: values.leaderboardIncludeBots,
     })
     .returning();
+  assertProjectDatesOrdered(created);
   await tx
     .insert(projectStatus)
     .values({ projectId: created.id, status: values.status });
@@ -407,12 +414,31 @@ async function saveProjectFields(
     })
     .where(eq(project.id, existing.id))
     .returning();
+  assertProjectDatesOrdered(updated);
   if (updated.status !== existing.status) {
     await tx
       .insert(projectStatus)
       .values({ projectId: existing.id, status: updated.status });
   }
   return updated;
+}
+
+/** A completed project can't start after it ended, whichever path saves it. */
+function assertProjectDatesOrdered(
+  row: Pick<ProjectRow, "status" | "startedAt" | "endedAt">,
+): void {
+  if (
+    row.status === "completed" &&
+    row.startedAt !== null &&
+    row.endedAt !== null &&
+    toFormDate(row.startedAt) > toFormDate(row.endedAt)
+  ) {
+    throw new OperationError(
+      "invalid",
+      "Data rozpoczęcia nie może być późniejsza niż data zakończenia projektu.",
+      "startedAt",
+    );
+  }
 }
 
 async function requireProject(
@@ -455,18 +481,6 @@ export async function updateProjectDetails(
   const status = values.status ?? before.status;
   assertReportAllowed(status, values.reportDriveUrl);
   const after = await saveProjectFields(tx, before, values, {});
-  if (
-    after.status === "completed" &&
-    after.startedAt !== null &&
-    after.endedAt !== null &&
-    toFormDate(after.startedAt) > toFormDate(after.endedAt)
-  ) {
-    throw new OperationError(
-      "invalid",
-      "Data rozpoczęcia nie może być późniejsza niż data zakończenia projektu.",
-      "startedAt",
-    );
-  }
   return { before, after };
 }
 

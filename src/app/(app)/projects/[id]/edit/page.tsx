@@ -27,7 +27,7 @@ import {
 } from "@/lib/github-repository-id";
 import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
-import { projectEndDate, toProjectStartDate } from "@/lib/project-dates";
+import { projectEndDate } from "@/lib/project-dates";
 import { roleRowsVersion } from "@/lib/roles/assignment-version";
 import { getRoleAssignmentAccess } from "@/lib/roles/authority";
 
@@ -159,7 +159,7 @@ export default async function EditProjectPage({
       .map((row) => row.memberId)
       .filter((id): id is string => id !== null),
   );
-  const projectStartDate = toProjectStartDate(projectRow.startedAt);
+  const projectStartDate = toOptionalFormDate(projectRow.startedAt);
 
   const assignmentAccess = await getRoleAssignmentAccess(currentMember?.id, {
     projectId: projectRow.id,
@@ -209,6 +209,7 @@ export default async function EditProjectPage({
           leaderboardIncludeExternal: projectRow.leaderboardIncludeExternal,
           leaderboardIncludeBots: projectRow.leaderboardIncludeBots,
           repositoryIds: linkedRepoIds,
+          endedAt: toOptionalFormDate(projectEndDate(projectRow)) ?? "",
           projectRolesVersion: roleRowsVersion(
             projectRow.roleAssignments.filter(
               (assignment) => assignment.roleDefinition.scope === "project",
