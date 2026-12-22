@@ -9,7 +9,7 @@ import { roleAssignment } from "@/db/schema/roles";
 import { idInput } from "@/lib/api/commands/input";
 import { toFormDate, toOptionalFormDate } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
-import { projectEndDate } from "@/lib/projects/mutations";
+import { projectEndDate } from "@/lib/project-dates";
 
 import type { Reader } from "./shared";
 import { matchesWords, pageInput, searchInputSchema } from "./shared";

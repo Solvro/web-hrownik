@@ -65,7 +65,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
     name: "get_member",
     title: "Pokaż członka",
     description:
-      "Zwraca profil członka oraz wszystkie jego role i zespoły, także zakończone, z ID przypisań potrzebnymi do ich zmiany. E-maile, numer indeksu i notatki HR widzi tylko klucz z dostępem do zapisu, którego właściciel zarządza członkami.",
+      "Zwraca profil członka oraz wszystkie jego role i zespoły, także zakończone, z ID przypisań potrzebnymi do ich zmiany. E-maile, numer indeksu, podaną nazwę na Discordzie i notatki HR widzi tylko klucz z dostępem do zapisu, którego właściciel zarządza członkami.",
     input: getMemberInputSchema,
     read: getMember,
   }),

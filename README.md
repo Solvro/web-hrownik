@@ -137,7 +137,7 @@ curl -X POST "$NEXT_PUBLIC_APP_URL/api/v1/role-assignments" \
 
 Edits need the IDs of existing assignments. Read them with `include`, e.g. `GET /members/:id?include=roleAssignments,teamMemberships`, `GET /projects/:id?include=teams.members` or `GET /boards/active?include=roleAssignments`.
 
-An edit changes only the fields you send; `null` clears a field. `emails` replaces the whole list; `GET /members/:id` shows it to keys that may edit it. Writes take days (`YYYY-MM-DD`, Europe/Warsaw); REST reads return timestamps, so convert them to Europe/Warsaw before taking the day. Run the server with `TZ=Europe/Warsaw` so stored days match. A role works as soon as it is saved, so start and end dates can't be in the future, except for roles in an upcoming board term. Such a role can be withdrawn before it starts by sending only an end date of today.
+An edit changes only the fields you send; `null` clears a field. `emails` replaces the whole list; `GET /members/:id` shows it to keys that may edit it. A project's `endedAt` from REST reads only counts while its `status` is `completed` (a reopened project keeps the date of its last completion). Writes take days (`YYYY-MM-DD`, Europe/Warsaw); REST reads return timestamps, so convert them to Europe/Warsaw before taking the day. Run the server with `TZ=Europe/Warsaw` so stored days match. A role works as soon as it is saved, so start and end dates can't be in the future, except for roles in an upcoming board term. Such a role can be withdrawn before it starts by sending only an end date of today.
 
 A change that affects Discord or GitHub answers `428` and saves nothing. The response lists the platform changes. Repeat the same request with a decision for each platform:
 
