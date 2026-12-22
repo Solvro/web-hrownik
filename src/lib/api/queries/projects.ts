@@ -9,6 +9,7 @@ import { roleAssignment } from "@/db/schema/roles";
 import { idInput } from "@/lib/api/commands/input";
 import { toFormDate, toOptionalFormDate } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
+import { projectEndDate } from "@/lib/projects/mutations";
 
 import type { Reader } from "./shared";
 import { matchesWords, pageInput, searchInputSchema } from "./shared";
@@ -114,7 +115,7 @@ export async function getProject(
   return {
     ...row,
     startedAt: toOptionalFormDate(row.startedAt),
-    endedAt: toOptionalFormDate(row.endedAt),
+    endedAt: toOptionalFormDate(projectEndDate(row)),
     roleAssignments: row.roleAssignments.map((assignment) => ({
       roleAssignmentId: assignment.id,
       member: assignment.member,
