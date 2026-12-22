@@ -210,7 +210,7 @@ export const updateMemberCommand = defineCommand({
   name: "update_member",
   title: "Zmień dane członka",
   description:
-    "Zmienia dane lub status osoby. Pominięte pola pozostają bez zmian. Gdy ktoś odchodzi z koła, ustaw status inactive. Role zmienia się osobnymi operacjami.",
+    "Zmienia dane lub status osoby. Pominięte pola pozostają bez zmian. Gdy ktoś odchodzi z koła, ustaw status inactive. Role zmienia się osobnymi operacjami. Nie zmienisz osoby z wyższymi uprawnieniami niż właściciel klucza.",
   entityType: "member",
   idField: "memberId",
   input: z.strictObject({

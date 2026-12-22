@@ -76,7 +76,7 @@ export const assignRoleCommand = defineCommand({
   name: "assign_role",
   title: "Nadaj rolę",
   description:
-    "Nadaje osobie rolę w zarządzie, sekcji albo całym projekcie. Przynależność do sekcji to rola „członek” w tej sekcji. Podaj ID kadencji, sekcji albo projektu, zgodnie z zakresem roli. Role w zespołach projektowych nadaje się przez skład zespołu.",
+    "Nadaje osobie rolę w zarządzie, sekcji albo całym projekcie. Przynależność do sekcji to rola „członek” w tej sekcji. Podaj ID kadencji, sekcji albo projektu, zgodnie z zakresem roli. Role w zespołach projektowych nadaje się przez skład zespołu. Ról w zarządzie i sekcjach nie zmienisz osobie z wyższymi uprawnieniami niż właściciel klucza.",
   entityType: "role_assignment",
   idField: null,
   input: z.strictObject({
@@ -115,7 +115,7 @@ export const updateRoleAssignmentCommand = defineCommand({
   name: "update_role_assignment",
   title: "Zmień lub zakończ rolę",
   description:
-    "Zmienia daty jednej roli w zarządzie, sekcji albo projekcie. Data końca kończy rolę i zostawia ją w historii. Wartość null w dacie końca przywraca zakończoną rolę. Aby wycofać rolę, która jeszcze się nie zaczęła (np. w nadchodzącej kadencji), podaj samą dzisiejszą datę końca; w historii zostanie jako jednodniowa.",
+    "Zmienia daty jednej roli w zarządzie, sekcji albo projekcie. Data końca kończy rolę i zostawia ją w historii. Wartość null w dacie końca przywraca zakończoną rolę. Aby wycofać rolę, która jeszcze się nie zaczęła (np. w nadchodzącej kadencji), podaj samą dzisiejszą datę końca; w historii zostanie jako jednodniowa. Ról w zarządzie i sekcjach nie zmienisz osobie z wyższymi uprawnieniami niż właściciel klucza.",
   entityType: "role_assignment",
   idField: "roleAssignmentId",
   input: z.strictObject({

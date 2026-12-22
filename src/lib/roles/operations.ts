@@ -17,6 +17,7 @@ import { can } from "@/lib/permissions";
 import { assertCanManageProject } from "@/lib/projects/authorize";
 import {
   ROLE_HIERARCHY_DENIED,
+  assertNotHigherMember,
   computeAuthority,
   isUpcomingTerm,
   snapshot,
@@ -153,6 +154,20 @@ async function assertCanChangeTerm(
   }
 }
 
+/**
+ * Board and section roles are about the person, so nobody changes those of a
+ * higher one. Project roles are about the project: its leads staff anyone.
+ */
+async function assertCanChangeOrganisationalRole(
+  tx: Transaction,
+  actor: Actor,
+  row: Pick<RoleHolding, "memberId" | "projectId">,
+) {
+  if (row.projectId === null) {
+    await assertNotHigherMember(tx, actor.permissions.memberId, row.memberId);
+  }
+}
+
 /** Assigns a board, section or project role. */
 export async function prepareAssignRole(
   actor: Actor,
@@ -189,6 +204,7 @@ export async function prepareAssignRole(
     origin: "role.assign",
     memberIds: [memberId],
     mutate: async (tx) => {
+      await assertCanChangeOrganisationalRole(tx, actor, row);
       await assertMemberAndTargetExist(tx, row);
       if (row.endedAt === null) {
         await assertNotHeldAlready(tx, actor, row);
@@ -251,6 +267,7 @@ export async function prepareEndRoleAssignment(
     memberIds: [assignment.memberId],
     mutate: async (tx) => {
       const current = await requireAssignment(tx, roleAssignmentId);
+      await assertCanChangeOrganisationalRole(tx, actor, current);
       if (current.endedAt !== null) {
         throw new OperationError("conflict", "Ta rola jest już zakończona.");
       }
@@ -289,6 +306,7 @@ export async function prepareUpdateRoleAssignment(
     memberIds: [assignment.memberId],
     mutate: async (tx) => {
       const current = await requireAssignment(tx, roleAssignmentId);
+      await assertCanChangeOrganisationalRole(tx, actor, current);
       const startedAt =
         values.startedAt === undefined
           ? current.startedAt

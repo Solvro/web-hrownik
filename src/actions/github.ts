@@ -46,6 +46,7 @@ import {
   requireOrgRepos,
 } from "@/lib/integrations/github-repositories";
 import { can, getMemberPermissions } from "@/lib/permissions";
+import { assertNotHigherMember } from "@/lib/roles/hierarchy";
 import {
   accessApprovalsSchema,
   accessIdSchema,
@@ -233,8 +234,9 @@ async function prepareContributorLink(login: string, memberId: string) {
   if (user === null) {
     throw new Error("Nie ma takiego konta na GitHubie.");
   }
-  const mutate = async (tx: Transaction) =>
-    linkGithubAccountToMember(tx, {
+  const mutate = async (tx: Transaction) => {
+    await assertNotHigherMember(tx, permissions.memberId, parsedMemberId);
+    await linkGithubAccountToMember(tx, {
       memberId: parsedMemberId,
       account: {
         externalId: String(user.id),
@@ -244,6 +246,7 @@ async function prepareContributorLink(login: string, memberId: string) {
       actorMemberId: permissions.memberId,
       linkSource: "manual",
     });
+  };
   return { permissions, mutate, memberIds: [parsedMemberId] };
 }
 
@@ -294,6 +297,7 @@ async function prepareLinkRequestApproval(requestId: string) {
   }
   const { memberId, externalId, handle, displayName } = request;
   const mutate = async (tx: Transaction) => {
+    await assertNotHigherMember(tx, permissions.memberId, memberId);
     // Claim the request first: a second decision finds it already closed.
     const claimed = await tx
       .update(accessLinkRequest)

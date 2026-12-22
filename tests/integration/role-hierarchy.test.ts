@@ -53,6 +53,7 @@ import {
   BOARD_TERM_SWITCH_DENIED,
   ROLE_HIERARCHY_DENIED,
 } from "@/lib/roles/hierarchy";
+import { HIGHER_MEMBER_DENIED } from "@/lib/roles/messages";
 
 import { createFakeProvider } from "../fixtures/fake-access-provider";
 import { getAdminMemberId, resetMembersAndSections } from "./helpers";
@@ -198,13 +199,13 @@ describe("backend role hierarchy", () => {
         sectionId,
       })
       .returning();
-    for (const id of [ownAssignmentId, higher.id]) {
-      await expect(previewEndRoleAssignment(id)).rejects.toThrow(
-        ROLE_HIERARCHY_DENIED,
-      );
-      await expect(endRoleAssignment(id)).rejects.toThrow(
-        ROLE_HIERARCHY_DENIED,
-      );
+    // The higher role also puts its holder out of the actor's reach.
+    for (const [id, message] of [
+      [ownAssignmentId, ROLE_HIERARCHY_DENIED],
+      [higher.id, HIGHER_MEMBER_DENIED],
+    ]) {
+      await expect(previewEndRoleAssignment(id)).rejects.toThrow(message);
+      await expect(endRoleAssignment(id)).rejects.toThrow(message);
       const unchanged = await db.query.roleAssignment.findFirst({
         where: eq(roleAssignment.id, id),
       });
@@ -879,10 +880,10 @@ describe("backend role hierarchy", () => {
         expect(decisions.end.allowed).toBe(false);
         expect(decisions.remove.allowed).toBe(false);
         await expect(endRoleAssignment(row.id)).rejects.toThrow(
-          ROLE_HIERARCHY_DENIED,
+          HIGHER_MEMBER_DENIED,
         );
         await expect(deleteMember(targetId)).rejects.toThrow(
-          ROLE_HIERARCHY_DENIED,
+          HIGHER_MEMBER_DENIED,
         );
       } finally {
         await db.delete(boardTerm).where(eq(boardTerm.id, term.id));

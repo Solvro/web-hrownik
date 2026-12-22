@@ -15,6 +15,7 @@ import {
 import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { Button } from "@/components/ui/button";
 import { DisabledReason } from "@/components/ui/disabled-reason";
+import type { OperationDecision } from "@/lib/authorization/decisions";
 import { handleFormSubmit } from "@/lib/form-submit";
 import { refusalMessage } from "@/lib/operation-error";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
@@ -69,6 +70,7 @@ const emptyValues = {
 
 export function RoleManager({
   assignmentAccess,
+  memberAccess,
   memberId,
   activeRoles,
   roleDefinitions,
@@ -76,6 +78,8 @@ export function RoleManager({
   sections,
 }: {
   assignmentAccess: RoleAssignmentAccess;
+  /** Refused for a person with higher permissions than the viewer's. */
+  memberAccess: OperationDecision;
   memberId: string;
   activeRoles: ActiveRole[];
   roleDefinitions: RoleDefinitionOption[];
@@ -137,10 +141,9 @@ export function RoleManager({
       {confirmAccess.dialog}
       <ul className="divide-y rounded-md border">
         {activeRoles.map((role) => {
-          const access = assignmentDecisions(assignmentAccess, {
-            ...role,
-            memberId,
-          });
+          const end = memberAccess.allowed
+            ? assignmentDecisions(assignmentAccess, { ...role, memberId }).end
+            : memberAccess;
           return (
             <li
               key={role.id}
@@ -150,12 +153,12 @@ export function RoleManager({
                 {role.roleDefinitionName}
                 {role.targetLabel === null ? "" : ` — ${role.targetLabel}`}
               </span>
-              <DisabledReason decision={access.end}>
+              <DisabledReason decision={end}>
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  disabled={pending || !access.end.allowed}
+                  disabled={pending || !end.allowed}
                   onClick={() => void handleEnd(role.id)}
                 >
                   <CircleStop aria-hidden="true" data-icon="inline-start" />
@@ -176,31 +179,37 @@ export function RoleManager({
         onSubmit={handleFormSubmit(form, handleAssign)}
         className="flex flex-wrap items-start gap-2"
       >
-        <Controller
-          name="draft"
-          control={form.control}
-          render={({ field }) => (
-            <RolePickerFields
-              roleDefinitions={roleDefinitions}
-              allowedRoleIds={allowedRoleIds(assignmentAccess, memberId)}
-              boardTerms={boardTerms.filter((term) =>
-                assignmentAccess.availableTermIds.includes(term.id),
-              )}
-              sections={sections}
-              value={field.value}
-              errors={form.formState.errors.draft}
-              onChange={field.onChange}
-            />
-          )}
-        />
-        <Button
-          type="submit"
-          size="sm"
-          disabled={pending || form.formState.isSubmitting}
-        >
-          <Plus aria-hidden="true" data-icon="inline-start" />
-          Dodaj
-        </Button>
+        <fieldset className="contents" disabled={!memberAccess.allowed}>
+          <Controller
+            name="draft"
+            control={form.control}
+            render={({ field }) => (
+              <RolePickerFields
+                roleDefinitions={roleDefinitions}
+                allowedRoleIds={allowedRoleIds(assignmentAccess, memberId)}
+                boardTerms={boardTerms.filter((term) =>
+                  assignmentAccess.availableTermIds.includes(term.id),
+                )}
+                sections={sections}
+                value={field.value}
+                errors={form.formState.errors.draft}
+                onChange={field.onChange}
+              />
+            )}
+          />
+        </fieldset>
+        <DisabledReason decision={memberAccess}>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={
+              !memberAccess.allowed || pending || form.formState.isSubmitting
+            }
+          >
+            <Plus aria-hidden="true" data-icon="inline-start" />
+            Dodaj
+          </Button>
+        </DisabledReason>
       </form>
     </div>
   );

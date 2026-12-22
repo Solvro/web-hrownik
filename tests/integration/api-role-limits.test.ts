@@ -28,6 +28,7 @@ import {
   roleRowsVersion,
 } from "@/lib/roles/assignment-version";
 import {
+  HIGHER_MEMBER_DENIED,
   STALE_FORM_MESSAGE,
   STALE_ROLES_MESSAGE,
   UPCOMING_TERM_DATES_DENIED,
@@ -500,6 +501,7 @@ describe("sign-in data of a higher account", () => {
         { emails: [{ email: "intruz@example.com", kind: "login" }] },
         { studentIndex: "999999" },
         { githubUsername: "intruz" },
+        { discordHandleHint: "123456789012345678" },
       ]) {
         const response = await editMember(managerSecret, janId, body);
         expect(response.status).toBe(403);
@@ -534,24 +536,25 @@ describe("sign-in data of a higher account", () => {
     expect(allowed.status).toBe(200);
   });
 
-  it("guards the Discord name like the other sign-in data", async () => {
-    const response = await editMember(managerSecret, adminId, {
-      discordHandleHint: "123456789012345678",
-    });
-    expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({
-      issues: [{ path: "discordHandleHint" }],
-    });
+  it("refuses everything about a higher person", async () => {
+    for (const body of [
+      { discordHandleHint: "123456789012345678" },
+      {
+        emails: [
+          { email: "admin@example.com", kind: "login" },
+          { email: "powiadomienia@example.com", kind: "notification" },
+        ],
+      },
+    ]) {
+      const response = await editMember(managerSecret, adminId, body);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({
+        error: HIGHER_MEMBER_DENIED,
+      });
+    }
   });
 
-  it("leaves other edits and lower accounts alone", async () => {
-    const other = await editMember(managerSecret, adminId, {
-      emails: [
-        { email: "admin@example.com", kind: "login" },
-        { email: "powiadomienia@example.com", kind: "notification" },
-      ],
-    });
-    expect(other.status).toBe(200);
+  it("leaves lower accounts alone", async () => {
     const lower = await editMember(managerSecret, janId, {
       emails: [{ email: "jan@example.com", kind: "login" }],
       studentIndex: "123456",

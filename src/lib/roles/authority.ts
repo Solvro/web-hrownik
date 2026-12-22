@@ -11,8 +11,16 @@ import type {
   RoleAssignmentAccess,
   RoleSettingsAccess,
 } from "@/lib/roles/access";
-import { computeAuthority, isPastTerm, snapshot } from "@/lib/roles/hierarchy";
-import { UPCOMING_TERM_DENIED } from "@/lib/roles/messages";
+import {
+  computeAuthority,
+  isHigherMember,
+  isPastTerm,
+  snapshot,
+} from "@/lib/roles/hierarchy";
+import {
+  HIGHER_MEMBER_DENIED,
+  UPCOMING_TERM_DENIED,
+} from "@/lib/roles/messages";
 
 const hierarchyReason =
   "Ta rola lub grupa ma zbyt wysoki poziom albo uprawnienia, których nie możesz nadawać. Własną rolę zarządu może zmienić tylko inna osoba z zarządu.";
@@ -26,6 +34,24 @@ const decide = (
 export async function getRoleAuthority(memberId: string) {
   return db.transaction(
     async (tx) => computeAuthority(await snapshot(tx), memberId),
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+}
+
+/** Whether the actor may change anything about this person at all. */
+export async function getMemberChangeAccess(
+  actorMemberId: string | undefined,
+  memberId: string,
+): Promise<OperationDecision> {
+  if (actorMemberId === undefined) {
+    return allowed;
+  }
+  return db.transaction(
+    async (tx) =>
+      decide(
+        !isHigherMember(await snapshot(tx), actorMemberId, memberId),
+        HIGHER_MEMBER_DENIED,
+      ),
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
 }

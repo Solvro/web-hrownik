@@ -15,6 +15,7 @@ import { retryOnSerializationFailure } from "@/lib/access/retry";
 import { OperationError } from "@/lib/operation-error";
 import {
   BOARD_TERM_SWITCH_DENIED,
+  HIGHER_MEMBER_DENIED,
   ROLE_HIERARCHY_DENIED,
   UPCOMING_TERM_DENIED,
 } from "@/lib/roles/messages";
@@ -302,6 +303,45 @@ export function computeAuthority(state: Snapshot, actorMemberId: string) {
         [state.groupGrants.get(groupId) ?? []],
       ),
   };
+}
+
+/**
+ * Whether the member's highest role, counting the upcoming board terms, ranks
+ * above the actor's. Nobody is above themselves.
+ */
+export function isHigherMember(
+  state: Snapshot,
+  actorMemberId: string,
+  memberId: string,
+  now = new Date(),
+): boolean {
+  if (memberId === actorMemberId) {
+    return false;
+  }
+  const { rank } = computeAuthority(state, actorMemberId);
+  return roleIdsIncludingUpcoming(state, memberId, now).some(
+    (roleId) => roleRank(state, roleId) > rank,
+  );
+}
+
+/**
+ * Nobody changes anything about a person with higher permissions than theirs.
+ * Pass the transaction that makes the change, so a role change can't race it.
+ */
+export async function assertNotHigherMember(
+  tx: Transaction,
+  actorMemberId: string,
+  ...memberIds: string[]
+): Promise<void> {
+  const state = await snapshot(tx);
+  const now = new Date();
+  if (
+    memberIds.some((memberId) =>
+      isHigherMember(state, actorMemberId, memberId, now),
+    )
+  ) {
+    throw new OperationError("forbidden", HIGHER_MEMBER_DENIED);
+  }
 }
 
 function assertChanges(
