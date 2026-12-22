@@ -11,7 +11,10 @@ import {
   toOptionalFormDate,
 } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
-import { TEAM_NAME_TAKEN_MESSAGE } from "@/lib/projects/messages";
+import {
+  PROJECT_SLUG_TAKEN_MESSAGE,
+  TEAM_NAME_TAKEN_MESSAGE,
+} from "@/lib/projects/messages";
 import { syncRoleAssignments } from "@/lib/roles/assignment-rows";
 import { roleRowsVersion } from "@/lib/roles/assignment-version";
 import { STALE_FORM_MESSAGE, STALE_ROLES_MESSAGE } from "@/lib/roles/messages";
@@ -353,6 +356,7 @@ export async function insertProjectRecord(
   values: ProjectDetailsValues,
   repositories: ProjectRepositoryChange["added"],
 ): Promise<ProjectRow> {
+  await assertSlugFree(tx, values.slug);
   const [created] = await tx
     .insert(project)
     .values({
@@ -422,6 +426,9 @@ async function saveProjectFields(
     values.status === undefined
       ? {}
       : statusChangeFields(existing, values.status);
+  if (values.slug !== undefined && values.slug !== existing.slug) {
+    await assertSlugFree(tx, values.slug);
+  }
   const [updated] = await tx
     .update(project)
     .set({
@@ -467,6 +474,17 @@ function assertProjectDatesOrdered(
       "Data rozpoczęcia nie może być późniejsza niż data zakończenia projektu.",
       "startedAt",
     );
+  }
+}
+
+/** The database guards this too, but its error can't be shown at the field. */
+async function assertSlugFree(tx: Transaction, slug: string): Promise<void> {
+  const existing = await tx.query.project.findFirst({
+    where: eq(project.slug, slug),
+    columns: { id: true },
+  });
+  if (existing !== undefined) {
+    throw new OperationError("conflict", PROJECT_SLUG_TAKEN_MESSAGE, "slug");
   }
 }
 

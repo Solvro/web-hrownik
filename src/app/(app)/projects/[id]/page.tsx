@@ -214,7 +214,10 @@ export default async function ProjectPage({
               </span>
             )}
             {projectEndedAt === null ? null : (
-              <span>· {projectEndedAt.toLocaleDateString("pl-PL")}</span>
+              <span>
+                · {projectRow.startedAt === null ? "do " : ""}
+                {projectEndedAt.toLocaleDateString("pl-PL")}
+              </span>
             )}
           </p>
         </div>

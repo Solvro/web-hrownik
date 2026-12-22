@@ -19,6 +19,7 @@ import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { toFormDate } from "@/lib/form-dates";
 import { projectEndDate } from "@/lib/project-dates";
 import { membershipVersion } from "@/lib/projects/membership-version";
+import { PROJECT_SLUG_TAKEN_MESSAGE } from "@/lib/projects/messages";
 import { roleRowsVersion } from "@/lib/roles/assignment-version";
 import { STALE_FORM_MESSAGE, STALE_ROLES_MESSAGE } from "@/lib/roles/messages";
 
@@ -307,6 +308,19 @@ describe("shared rules in server actions", () => {
       where: eq(project.slug, "bez-konca"),
     });
     expect(created?.endedAt).toBeNull();
+  });
+
+  it("names a taken slug when creating and when renaming", async () => {
+    await expect(
+      createProject({ ...projectForm(), name: "Kopia", slug: "topwr" }),
+    ).rejects.toThrow(PROJECT_SLUG_TAKEN_MESSAGE);
+    await db.insert(project).values({ name: "Inny", slug: "inny" });
+    await expect(
+      updateProject(projectId, {
+        ...projectForm(await findProject()),
+        slug: "inny",
+      }),
+    ).rejects.toThrow(PROJECT_SLUG_TAKEN_MESSAGE);
   });
 
   it("records an old project given only its end date", async () => {

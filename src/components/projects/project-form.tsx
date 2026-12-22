@@ -47,7 +47,9 @@ import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
 import { useSyncedDefaults } from "@/components/use-synced-defaults";
 import { toClubFormDate } from "@/lib/form-dates";
 import { handleFormSubmit } from "@/lib/form-submit";
+import { refusalMessage } from "@/lib/operation-error";
 import { declineNumeric } from "@/lib/polish";
+import { PROJECT_SLUG_TAKEN_MESSAGE } from "@/lib/projects/messages";
 import { isRedirectError } from "@/lib/redirect-error";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
@@ -164,6 +166,11 @@ export function ProjectForm({
         setNavigating(true);
         form.reset(form.getValues());
         throw error;
+      }
+      // A taken slug belongs next to the field.
+      if (refusalMessage(error) === PROJECT_SLUG_TAKEN_MESSAGE) {
+        form.setError("slug", { message: PROJECT_SLUG_TAKEN_MESSAGE });
+        return;
       }
       showActionError(error);
       router.refresh();

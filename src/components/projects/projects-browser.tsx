@@ -361,9 +361,11 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
                             timeZone: "UTC",
                           },
                         )}
-                    {project.startedAt !== null && project.endedAt !== null
-                      ? " – "
-                      : ""}
+                    {project.endedAt === null
+                      ? ""
+                      : project.startedAt === null
+                        ? "do "
+                        : " – "}
                     {project.endedAt === null
                       ? ""
                       : new Date(project.endedAt).toLocaleDateString("pl-PL", {
