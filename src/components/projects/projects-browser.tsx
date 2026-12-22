@@ -25,6 +25,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { CLUB_TIME_ZONE } from "@/lib/form-dates";
 
 type ProjectStatus = "active" | "completed" | "suspended";
 type ProjectVisibility = "internal" | "public";
@@ -365,7 +366,9 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
                       : ""}
                     {project.endedAt === null
                       ? ""
-                      : new Date(project.endedAt).toLocaleDateString("pl-PL")}
+                      : new Date(project.endedAt).toLocaleDateString("pl-PL", {
+                          timeZone: CLUB_TIME_ZONE,
+                        })}
                   </p>
                 </Link>
               );

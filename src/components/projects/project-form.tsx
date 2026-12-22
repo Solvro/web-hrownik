@@ -289,6 +289,28 @@ export function ProjectForm({
               </Field>
             )}
           />
+          {mode === "create" && status === "completed" ? (
+            <Controller
+              name="endedAt"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor={field.name}>Data zakończenia</FieldLabel>
+                  <Input
+                    {...field}
+                    value={field.value ?? ""}
+                    id={field.name}
+                    type="date"
+                    aria-label="Data zakończenia projektu"
+                    aria-invalid={fieldState.invalid}
+                  />
+                  {fieldState.invalid ? (
+                    <FieldError errors={[fieldState.error]} />
+                  ) : null}
+                </Field>
+              )}
+            />
+          ) : null}
           <Controller
             name="productionUrl"
             control={form.control}

@@ -15,7 +15,10 @@ import { db } from "@/db";
 import { project, projectStatus, team } from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { projectEndDate } from "@/lib/project-dates";
-import { STALE_ROLES_MESSAGE } from "@/lib/roles/assignment-version";
+import {
+  STALE_ROLES_MESSAGE,
+  roleRowsVersion,
+} from "@/lib/roles/assignment-version";
 
 import { createTestMember } from "./access-helpers";
 import {
@@ -255,6 +258,50 @@ describe("shared rules in server actions", () => {
       where: eq(project.slug, "archiwum"),
     });
     expect(created?.endedAt).toEqual(new Date(2021, 5, 30));
+  });
+
+  it("leaves the end of an old completed project open when none is given", async () => {
+    await createProject({
+      ...projectForm(),
+      name: "Bez końca",
+      slug: "bez-konca",
+      status: "completed",
+      startedAt: "2020-01-01",
+    }).catch(ignoreRedirect);
+    const created = await db.query.project.findFirst({
+      where: eq(project.slug, "bez-konca"),
+    });
+    expect(created?.endedAt).toBeNull();
+  });
+
+  it("keeps the date order when completing through the status history", async () => {
+    await db
+      .update(project)
+      .set({ startedAt: new Date(2090, 0, 1) })
+      .where(eq(project.id, projectId));
+    await expect(addProjectStatusEntry(projectId, "completed")).rejects.toThrow(
+      "Data rozpoczęcia nie może być późniejsza",
+    );
+    const unchanged = await findProject();
+    expect(unchanged?.status).toBe("active");
+  });
+
+  it("saves the project form with the version its page computes", async () => {
+    const stored = await db.query.roleAssignment.findMany({
+      where: eq(roleAssignment.projectId, projectId),
+      with: { roleDefinition: true },
+    });
+    const row = await findProject();
+    await updateProject(projectId, {
+      ...projectForm(row),
+      projectRolesVersion: roleRowsVersion(
+        stored.filter(
+          (assignment) => assignment.roleDefinition.scope === "project",
+        ),
+      ),
+    }).catch(ignoreRedirect);
+    const saved = await findProject();
+    expect(saved?.name).toBe(row?.name);
   });
 
   it("keeps project role IDs when the project form is saved", async () => {

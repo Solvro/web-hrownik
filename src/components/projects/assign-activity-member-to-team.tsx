@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { handleFormSubmit } from "@/lib/form-submit";
+import { TEAM_NAME_TAKEN_MESSAGE } from "@/lib/projects/messages";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds } from "@/lib/roles/access";
 import { assignProjectMemberToTeamFormSchema } from "@/lib/schemas/projects";
@@ -75,6 +76,11 @@ export function AssignActivityMemberToTeam({
       form.reset();
       setOpen(false);
     } catch (error) {
+      // A name clash belongs next to the field.
+      if (error instanceof Error && error.message === TEAM_NAME_TAKEN_MESSAGE) {
+        form.setError("newTeamName", { message: TEAM_NAME_TAKEN_MESSAGE });
+        return;
+      }
       showActionError(error);
     }
   }

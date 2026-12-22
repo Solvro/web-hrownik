@@ -152,7 +152,7 @@ export async function prepareAddProjectStatus(
 export async function prepareDeleteProjectStatus(
   actor: Actor,
   statusEntryId: string,
-): Promise<{ change: PreparedChange<void> }> {
+): Promise<PreparedChange<void>> {
   const entry = await db.query.projectStatus.findFirst({
     where: eq(projectStatus.id, statusEntryId),
   });
@@ -161,12 +161,10 @@ export async function prepareDeleteProjectStatus(
   }
   assertCanManageProject(actor, entry.projectId);
   return {
-    change: {
-      actor,
-      origin: "project.status",
-      memberIds: await projectMemberIds(db, entry.projectId),
-      mutate: async (tx) => deleteProjectStatusRecord(tx, statusEntryId),
-    },
+    actor,
+    origin: "project.status",
+    memberIds: await projectMemberIds(db, entry.projectId),
+    mutate: async (tx) => deleteProjectStatusRecord(tx, statusEntryId),
   };
 }
 

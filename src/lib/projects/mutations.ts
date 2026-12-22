@@ -272,14 +272,16 @@ export async function addProjectStatus(
 ): Promise<void> {
   await tx.insert(projectStatus).values({ projectId, status });
   const existing = await requireProject(tx, projectId);
-  await tx
+  const [updated] = await tx
     .update(project)
     .set({
       status,
       updatedAt: new Date(),
       ...statusChangeFields(existing, status),
     })
-    .where(eq(project.id, projectId));
+    .where(eq(project.id, projectId))
+    .returning();
+  assertProjectDatesOrdered(updated);
 }
 
 /** Removes a history entry; the latest remaining one becomes the status. */
@@ -308,10 +310,12 @@ export async function deleteProjectStatusRecord(
 
   const latestStatus = statuses.find((row) => row.id !== statusEntryId)?.status;
   if (latestStatus !== undefined) {
-    await tx
+    const [updated] = await tx
       .update(project)
       .set({ status: latestStatus, updatedAt: new Date() })
-      .where(eq(project.id, entry.projectId));
+      .where(eq(project.id, entry.projectId))
+      .returning();
+    assertProjectDatesOrdered(updated);
   }
 }
 
@@ -342,11 +346,9 @@ export async function insertProjectRecord(
           ? emptyToNull(values.reportDriveUrl)
           : null,
       startedAt: parseFormDate(values.startedAt) ?? new Date(),
-      // Completing sets the end date on every other path too.
+      // Only a completed project has an end; it may be unknown for old ones.
       endedAt:
-        values.status === "completed"
-          ? (parseFormDate(values.endedAt) ?? new Date())
-          : null,
+        values.status === "completed" ? parseFormDate(values.endedAt) : null,
       leaderboardLimit: values.leaderboardLimit,
       leaderboardIncludeExternal: values.leaderboardIncludeExternal,
       leaderboardIncludeBots: values.leaderboardIncludeBots,

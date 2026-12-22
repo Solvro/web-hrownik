@@ -138,6 +138,7 @@ export const createProjectCommand = defineCommand({
     return {
       change: await prepareCreateProject(actor, {
         startedAt: today(),
+        ...(values.status === "completed" && { endedAt: today() }),
         ...values,
         repositoryIds: [],
         projectRoles: [],

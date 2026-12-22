@@ -436,7 +436,7 @@ export async function previewDeleteProjectStatusEntry(
   statusEntryId: string,
 ): Promise<AccessPreview> {
   const actor = await requireCurrentActor();
-  const { change } = await prepareDeleteProjectStatus(actor, statusEntryId);
+  const change = await prepareDeleteProjectStatus(actor, statusEntryId);
   return previewChange(change);
 }
 
@@ -445,7 +445,7 @@ export async function deleteProjectStatusEntry(
   approved: AccessApprovals = {},
 ) {
   const actor = await requireCurrentActor();
-  const { change } = await prepareDeleteProjectStatus(actor, statusEntryId);
+  const change = await prepareDeleteProjectStatus(actor, statusEntryId);
   const { executions } = await commitChange(
     change,
     accessApprovalsSchema.parse(approved),
