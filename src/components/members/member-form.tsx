@@ -38,6 +38,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
+import { useSyncedDefaults } from "@/components/use-synced-defaults";
 import { handleFormSubmit } from "@/lib/form-submit";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
@@ -153,6 +154,11 @@ export function MemberForm({
     resolver,
     defaultValues,
   });
+  useSyncedDefaults(
+    form,
+    defaultValues,
+    `${defaultValues.loadedUpdatedAt ?? ""}|${defaultValues.roleAssignmentsVersion ?? ""}`,
+  );
   const hasUnsavedChanges =
     form.formState.isDirty && !form.formState.isSubmitting;
   const emailsErrorMessage =

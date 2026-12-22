@@ -13,6 +13,7 @@ import { assertActorCan } from "@/lib/actor";
 import { parseFormDate, toFormDate } from "@/lib/form-dates";
 import { resolveRoleTarget } from "@/lib/members/role-assignments";
 import { OperationError } from "@/lib/operation-error";
+import { can } from "@/lib/permissions";
 import { assertCanManageProject } from "@/lib/projects/authorize";
 import {
   ROLE_HIERARCHY_DENIED,
@@ -230,7 +231,10 @@ export async function prepareEndRoleAssignment(
   roleAssignmentId: string,
 ): Promise<PreparedChange<RoleAssignmentRow>> {
   const assignment = await requireAssignment(db, roleAssignmentId);
-  assertCanManageAssignment(actor, assignment.projectId);
+  // Role managers end any role here; a project's leads also its roles.
+  if (!can(actor.permissions, "roles", "write")) {
+    assertCanManageAssignment(actor, assignment.projectId);
+  }
   return {
     actor,
     origin: "role.end",

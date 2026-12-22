@@ -16,6 +16,7 @@ import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirm
 import { Button } from "@/components/ui/button";
 import { DisabledReason } from "@/components/ui/disabled-reason";
 import { handleFormSubmit } from "@/lib/form-submit";
+import { refusalMessage } from "@/lib/operation-error";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import { ROLE_ALREADY_HELD_MESSAGE } from "@/lib/roles/messages";
@@ -101,10 +102,7 @@ export function RoleManager({
       }
     } catch (error_) {
       // A role the person already holds belongs next to the role field.
-      if (
-        error_ instanceof Error &&
-        error_.message === ROLE_ALREADY_HELD_MESSAGE
-      ) {
+      if (refusalMessage(error_) === ROLE_ALREADY_HELD_MESSAGE) {
         form.setError("draft.roleDefinitionId", {
           message: ROLE_ALREADY_HELD_MESSAGE,
         });

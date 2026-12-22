@@ -348,7 +348,7 @@ function assertChanges(
         [grantsOf(before, row.roleId), grantsOf(after, row.roleId)],
       );
       if (row.upcoming && !isTop) {
-        throw new Error(UPCOMING_TERM_DENIED);
+        throw new OperationError("forbidden", UPCOMING_TERM_DENIED);
       }
     }
   }

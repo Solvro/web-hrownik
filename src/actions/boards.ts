@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 
 import { boardSettings, boardTerm } from "@/db/schema/boards";
 import { getCurrentMember } from "@/lib/current-member";
-import { parseFormDate } from "@/lib/form-dates";
+import { parseFormDate, toFormDate } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
 import { can, getMemberPermissions } from "@/lib/permissions";
 import {
@@ -88,12 +88,13 @@ export async function updateBoardTerm(
 
   await withRoleHierarchy(permissions.memberId, async (tx) => {
     const before = await snapshot(tx);
+    const stored = before.terms.find(({ id }) => id === boardTermId);
     await tx
       .update(boardTerm)
       .set({
         name: values.name,
-        startsAt: parseFormDate(values.startsAt),
-        endsAt: parseFormDate(values.endsAt),
+        startsAt: sameDayOrNew(values.startsAt, stored?.startsAt),
+        endsAt: sameDayOrNew(values.endsAt, stored?.endsAt),
         description: emptyToNull(values.description),
         updatedAt: new Date(),
       })
@@ -136,4 +137,17 @@ export async function updateBoardTerm(
 
 function emptyToNull(value: string | undefined): string | null {
   return value === undefined || value === "" ? null : value;
+}
+
+/**
+ * The stored time stays when its day didn't change, so renaming a term saved
+ * in another timezone isn't a date change.
+ */
+function sameDayOrNew(
+  day: string | undefined,
+  stored: Date | null | undefined,
+): Date | null {
+  return stored != null && toFormDate(stored) === day
+    ? stored
+    : parseFormDate(day);
 }

@@ -261,6 +261,25 @@ describe("upcoming board terms", () => {
     ).rejects.toThrow(UPCOMING_TERM_DATES_DENIED);
   });
 
+  it("doesn't take another time on the same day for a date change", async () => {
+    const stored = new Date(2090, 0, 1, 1);
+    await db
+      .update(boardTerm)
+      .set({ startsAt: stored })
+      .where(eq(boardTerm.id, upcomingTermId));
+    session.memberId = managerId;
+    await updateBoardTerm(upcomingTermId, {
+      name: UPCOMING_TERM,
+      startsAt: "2090-01-01",
+      endsAt: "",
+      description: "Nowy opis",
+    });
+    const term = await db.query.boardTerm.findFirst({
+      where: eq(boardTerm.id, upcomingTermId),
+    });
+    expect(term).toMatchObject({ description: "Nowy opis", startsAt: stored });
+  });
+
   it("lets lower levels fix the name of an upcoming term", async () => {
     session.memberId = managerId;
     await updateBoardTerm(upcomingTermId, {
