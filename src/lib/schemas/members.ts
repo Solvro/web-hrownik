@@ -71,6 +71,8 @@ export const memberSelfEditSchema = memberFormSchema.pick({
   studyDepartment: true,
   studyField: true,
   studyYear: true,
+  // Not a profile field: lets the stale-form check cover self-edits too.
+  loadedUpdatedAt: true,
 });
 
 export type MemberFormInput = z.input<typeof memberFormSchema>;

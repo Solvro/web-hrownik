@@ -610,6 +610,20 @@ describe("member form and role IDs", () => {
     expect(saved?.status).toBe("inactive");
   });
 
+  it("refuses an outdated self-edit form as well", async () => {
+    const opened = await db.query.member.findFirst({
+      where: eq(member.id, janId),
+    });
+    await editMember(adminSecret, janId, { studentIndex: "123456" });
+    session.memberId = janId;
+    await expect(
+      updateMember(janId, {
+        studentIndex: "",
+        loadedUpdatedAt: opened?.updatedAt.toISOString(),
+      }),
+    ).rejects.toThrow(STALE_FORM_MESSAGE);
+  });
+
   it("saves a member with a next-term role unchanged", async () => {
     await db.insert(roleAssignment).values({
       memberId: janId,
