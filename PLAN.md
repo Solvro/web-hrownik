@@ -128,7 +128,7 @@ Uwagi:
 - `/members/new` — formularz onboardingu (`member-form.tsx`, RHF + zod + shadcn), z checkboxami wysyłki zaproszeń GitHub/Discord.
 - `/members/import` — import przyjętych z rekrutacji (Faza 4); `/members/import/legacy` — import historycznego arkusza CSV/TSV (patrz niżej).
 - `/members/[id]` — profil: dane, aktywność GitHub, timeline projektów (`team_member`), historia ról (`role_assignment`), notatki HR tylko dla zarządu.
-- `/members/[id]/edit` — edycja: pełna dla `members:write`, ograniczona dla właściciela profilu. Nikt nie zmienia niczego u osoby z wyższymi uprawnieniami (najwyższa ranga roli, także z nadchodzącej kadencji): danych, ról w zarządzie i sekcjach, powiązanych kont ani jej samej nie usunie (`assertNotHigherMember`, `src/lib/roles/hierarchy.ts`). Role projektowe i składy zespołów tego nie dotyczą.
+- `/members/[id]/edit` — edycja: pełna dla `members:write`, ograniczona dla właściciela profilu. Nikt nie zmienia niczego u osoby z wyższymi uprawnieniami (najwyższa ranga roli, także z nadchodzącej kadencji): danych, ról w zarządzie i sekcjach, powiązanych kont ani jej samej nie usunie (`assertNotHigherMember`, `src/lib/roles/hierarchy.ts`). Sekcji, w której taka osoba ma rolę, też nie usunie. Powiązanie konta innej osobie wymaga dodatkowo możliwości nadania wszystkich jej ról (`assertCanLinkAccounts`). Role projektowe i składy zespołów tego nie dotyczą.
 - `/members/[id]/activity` — aktywność GitHub członka.
 - `/sections`, `/sections/[id]`, `/sections/[id]/edit`.
 - `/projects`, `/projects/new`, `/projects/[id]`, `/projects/[id]/edit`, `/projects/[id]/activity`, `/projects/[id]/repos/[repoId]`.

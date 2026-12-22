@@ -16,13 +16,17 @@ import { runOnboardingAutomations } from "@/lib/onboarding";
 import { OperationError } from "@/lib/operation-error";
 import { can, canEditOwnProfile } from "@/lib/permissions";
 import {
+  assertCouldHandOutRolesOf,
   assertNotHigherMember,
   computeAuthority,
   isUpcomingTerm,
-  roleIdsIncludingUpcoming,
   snapshot,
 } from "@/lib/roles/hierarchy";
-import { STALE_FORM_MESSAGE, UPCOMING_TERM_DENIED } from "@/lib/roles/messages";
+import {
+  SIGN_IN_DENIED,
+  STALE_FORM_MESSAGE,
+  UPCOMING_TERM_DENIED,
+} from "@/lib/roles/messages";
 import type { MemberFormValues } from "@/lib/schemas/members";
 import {
   activeRoleKey,
@@ -188,8 +192,6 @@ async function assertCanChangeSignIn(
   if (actorId === current.id) {
     return;
   }
-  // Whoever takes over the account gets all its roles, so the same rule as
-  // for handing those roles out applies: a lower rank and every grant.
   const field = changesLogin
     ? "emails"
     : changesIndex
@@ -197,30 +199,13 @@ async function assertCanChangeSignIn(
       : changesGithub
         ? "githubUsername"
         : "discordHandleHint";
-  const state = await snapshot(tx);
-  const own = computeAuthority(state, actorId);
-  const now = new Date();
-  // Taking over a seat in the next board equals filling it, which only the
-  // top level may do.
-  const holdsUpcomingSeat = state.assignments.some(
-    (row) =>
-      row.memberId === current.id &&
-      row.boardTermId !== null &&
-      isUpcomingTerm(state, row.boardTermId, now),
+  assertCouldHandOutRolesOf(
+    await snapshot(tx),
+    actorId,
+    current.id,
+    SIGN_IN_DENIED,
+    field,
   );
-  if (holdsUpcomingSeat && !own.isTop) {
-    throw new OperationError("forbidden", UPCOMING_TERM_DENIED, field);
-  }
-  const outranked = roleIdsIncludingUpcoming(state, current.id, now).some(
-    (roleId) => !own.canManageRole(roleId, { targetMemberId: current.id }),
-  );
-  if (outranked) {
-    throw new OperationError(
-      "forbidden",
-      "Adresy do logowania, numer indeksu, login GitHub i nazwę na Discordzie tej osoby może zmienić tylko ktoś, kto mógłby nadać jej wszystkie role.",
-      field,
-    );
-  }
 }
 
 /**

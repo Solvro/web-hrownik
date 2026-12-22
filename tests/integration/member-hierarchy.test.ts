@@ -11,6 +11,7 @@ import {
 import {
   commitContributorLink,
   commitLinkRequestApproval,
+  rejectLinkRequest,
 } from "@/actions/github";
 import {
   deleteMember,
@@ -23,6 +24,7 @@ import {
   endRoleAssignment,
   previewAssignRole,
 } from "@/actions/roles";
+import { deleteSection, previewDeleteSection } from "@/actions/sections";
 import { PATCH as patchMember } from "@/app/api/v1/members/[id]/route";
 import { PATCH as patchAssignment } from "@/app/api/v1/role-assignments/[id]/route";
 import { POST as postAssignment } from "@/app/api/v1/role-assignments/route";
@@ -39,9 +41,13 @@ import {
   roleDefinition,
   roleDefinitionPermissionGroup,
 } from "@/db/schema/roles";
+import { section } from "@/db/schema/sections";
+import { selfLinkGithubAccount } from "@/lib/access/github-self-link";
 import { getMemberChangeAccess } from "@/lib/roles/authority";
 import {
+  ACCOUNT_LINK_DENIED,
   HIGHER_MEMBER_DENIED,
+  HIGHER_SECTION_MEMBER_DENIED,
   ROLE_HIERARCHY_DENIED,
 } from "@/lib/roles/messages";
 
@@ -58,10 +64,12 @@ const GROUPS = [
   `${PREFIX} zarządzanie`,
   `${PREFIX} starsi`,
   `${PREFIX} projekty`,
+  `${PREFIX} sekcje`,
 ];
 const MANAGER_ROLE = `${PREFIX} opiekun`;
 const SENIOR_ROLE = `${PREFIX} starszy`;
 const SIDE_ROLE = `${PREFIX} projektowy`;
+const OWNER_ROLE = `${PREFIX} opieka nad projektem`;
 const UPCOMING_TERM = `${PREFIX} kadencja`;
 const PROJECT_SLUG = "test-ochrona";
 
@@ -102,7 +110,12 @@ async function removeFixtures() {
   await db
     .delete(roleDefinition)
     .where(
-      inArray(roleDefinition.name, [MANAGER_ROLE, SENIOR_ROLE, SIDE_ROLE]),
+      inArray(roleDefinition.name, [
+        MANAGER_ROLE,
+        SENIOR_ROLE,
+        SIDE_ROLE,
+        OWNER_ROLE,
+      ]),
     );
   await db.delete(permissionGroup).where(inArray(permissionGroup.name, GROUPS));
   await db.delete(boardTerm).where(eq(boardTerm.name, UPCOMING_TERM));
@@ -345,6 +358,14 @@ describe("a person with higher permissions", () => {
     await expect(commitLinkRequestApproval(request.id, {})).rejects.toThrow(
       HIGHER_MEMBER_DENIED,
     );
+    await expect(rejectLinkRequest(request.id)).rejects.toThrow(
+      HIGHER_MEMBER_DENIED,
+    );
+    await expect(
+      db.query.accessLinkRequest.findFirst({
+        where: eq(accessLinkRequest.id, request.id),
+      }),
+    ).resolves.toMatchObject({ status: "pending" });
     expect(await linkedMemberOf(free)).toBeNull();
     expect(await linkedMemberOf(theirs)).toBe(seniorId);
   });
@@ -366,6 +387,86 @@ describe("a person with higher permissions", () => {
     await expect(updateMember(janId, { bio: "Opis" })).rejects.toThrow(
       HIGHER_MEMBER_DENIED,
     );
+  });
+
+  it("keeps their section from being deleted", async () => {
+    const sectionRole = await db.query.roleDefinition.findFirst({
+      where: eq(roleDefinition.name, "członek"),
+    });
+    const [other] = await db
+      .insert(section)
+      .values({ name: `${PREFIX} sekcja` })
+      .returning();
+    const [held] = await db
+      .insert(roleAssignment)
+      .values({
+        memberId: adminId,
+        roleDefinitionId: sectionRole?.id ?? "",
+        sectionId: other.id,
+      })
+      .returning();
+    const [group] = await db
+      .insert(permissionGroup)
+      .values({ name: GROUPS[3] })
+      .returning();
+    await db.insert(permissionGrant).values({
+      permissionGroupId: group.id,
+      resource: "sections",
+      action: "write",
+    });
+    const managerRole = await db.query.roleDefinition.findFirst({
+      where: eq(roleDefinition.name, MANAGER_ROLE),
+    });
+    await db.insert(roleDefinitionPermissionGroup).values({
+      roleDefinitionId: managerRole?.id ?? "",
+      permissionGroupId: group.id,
+    });
+
+    await expect(previewDeleteSection(other.id)).rejects.toThrow(
+      HIGHER_SECTION_MEMBER_DENIED,
+    );
+    await expect(deleteSection(other.id)).rejects.toThrow(
+      HIGHER_SECTION_MEMBER_DENIED,
+    );
+    // An ended role is history and doesn't hold the section.
+    await db
+      .update(roleAssignment)
+      .set({ endedAt: new Date() })
+      .where(eq(roleAssignment.id, held.id));
+    await deleteSection(other.id);
+    await expect(
+      db.query.section.findFirst({ where: eq(section.id, other.id) }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("can be given and lose a project role from the project's leader", async () => {
+    const [created] = await db
+      .insert(project)
+      .values({ name: "Test: ochrona", slug: PROJECT_SLUG })
+      .returning();
+    const [ownerRole] = await db
+      .insert(roleDefinition)
+      .values({ scope: "project", name: OWNER_ROLE })
+      .returning();
+    session.memberId = await createProjectLeader(created.id);
+    await assignRole(adminId, {
+      roleDefinitionId: ownerRole.id,
+      projectId: created.id,
+      startedAt: "",
+      endedAt: "",
+    });
+    const assignment = await db.query.roleAssignment.findFirst({
+      where: eq(roleAssignment.roleDefinitionId, ownerRole.id),
+    });
+    await endRoleAssignment(assignment?.id ?? "");
+    await expect(
+      db.query.roleAssignment.findFirst({
+        where: eq(roleAssignment.roleDefinitionId, ownerRole.id),
+      }),
+    ).resolves.toMatchObject({ endedAt: expect.any(Date) as Date });
+    await db
+      .delete(roleAssignment)
+      .where(eq(roleAssignment.roleDefinitionId, ownerRole.id));
   });
 
   it("can still be added to a team by the project's leader", async () => {
@@ -405,14 +506,12 @@ describe("a person with higher permissions", () => {
 describe("people of equal or lower rank and one's own profile", () => {
   beforeEach(reset);
 
-  it("lets equals edit and link each other", async () => {
+  it("lets equals edit and unlink each other", async () => {
     await updateMember(peerId, { bio: "Opis" });
     expect(await bioOf(peerId)).toBe("Opis");
     const response = await editByKey(peerId, { bio: "Z API" });
     expect(response.status).toBe(200);
-    const account = await addAccount("301");
-    await linkExternalAccount(account, peerId);
-    expect(await linkedMemberOf(account)).toBe(peerId);
+    const account = await addAccount("301", peerId);
     await unlinkExternalAccount(account);
     expect(await linkedMemberOf(account)).toBeNull();
     // Deleting takes their role away too, which the role hierarchy (not the
@@ -469,5 +568,57 @@ describe("people of equal or lower rank and one's own profile", () => {
     // Everything else about them is still open to a higher rank.
     await updateMember(janId, { bio: "Opis" });
     expect(await bioOf(janId)).toBe("Opis");
+  });
+});
+
+/** Every way of choosing the account a member gets. */
+const linkAttempts = (accountId: string, memberId: string) => [
+  async () => linkExternalAccount(accountId, memberId),
+  async () => commitAccountLink({ accountId }, memberId, {}),
+  async () =>
+    commitBulkAccountLinks("discord", { links: [{ accountId, memberId }] }, {}),
+  async () => commitContributorLink("nowe-konto", memberId, {}),
+];
+
+/** Picking someone's account hands it all their access. */
+describe("linking an account to another person", () => {
+  beforeEach(reset);
+
+  it("is refused without every one of their roles to hand out", async () => {
+    // Lower rank, but with a grant the manager doesn't hold.
+    await give(janId, sideRoleId);
+    const account = await addAccount("501");
+    for (const target of [janId, peerId]) {
+      for (const attempt of linkAttempts(account, target)) {
+        await expect(attempt()).rejects.toThrow(ACCOUNT_LINK_DENIED);
+      }
+    }
+    expect(await linkedMemberOf(account)).toBeNull();
+  });
+
+  it("is allowed to whoever could hand those roles out", async () => {
+    const sectionRole = await db.query.roleDefinition.findFirst({
+      where: eq(roleDefinition.name, "członek"),
+    });
+    await give(janId, sectionRole?.id ?? "");
+    const account = await addAccount("601");
+    await linkExternalAccount(account, janId);
+    expect(await linkedMemberOf(account)).toBe(janId);
+    await commitContributorLink("nowe-konto", janId, {});
+    await expect(
+      db.query.member.findFirst({ where: eq(member.id, janId) }),
+    ).resolves.toMatchObject({ githubUsername: "nowe-konto" });
+  });
+
+  it("leaves linking one's own account to anyone", async () => {
+    await give(janId, sideRoleId);
+    await expect(
+      selfLinkGithubAccount(janId, {
+        externalId: "701",
+        handle: "jan-konto",
+        displayName: null,
+        avatarUrl: "",
+      }),
+    ).resolves.toBe("linked");
   });
 });

@@ -12,7 +12,16 @@ export const UPCOMING_TERM_DENIED =
   "Przypisania w nadchodzącej kadencji może zmieniać tylko osoba z najwyższym poziomem uprawnień. Jeśli to dawna kadencja bez dat, poproś tę osobę o uzupełnienie jej dat.";
 
 export const HIGHER_MEMBER_DENIED =
-  "Ta osoba ma wyższe uprawnienia niż Ty, więc nie możesz niczego w niej zmienić. Poproś o to kogoś z co najmniej takimi uprawnieniami.";
+  "Ta osoba ma wyższe uprawnienia niż Ty, więc nie możesz zmieniać jej danych. Poproś kogoś z co najmniej takimi uprawnieniami.";
+
+export const HIGHER_SECTION_MEMBER_DENIED =
+  "W tej sekcji jest osoba z wyższymi uprawnieniami niż Twoje, więc sekcję może usunąć tylko ktoś z co najmniej takimi uprawnieniami.";
+
+export const SIGN_IN_DENIED =
+  "Adresy do logowania, numer indeksu, login GitHub i nazwę na Discordzie tej osoby może zmienić tylko ktoś, kto mógłby nadać jej wszystkie role.";
+
+export const ACCOUNT_LINK_DENIED =
+  "Konto tej osoby może powiązać tylko ktoś, kto mógłby nadać jej wszystkie role.";
 
 export function isRoleAuthorityError(error: unknown): boolean {
   const message =
@@ -22,6 +31,8 @@ export function isRoleAuthorityError(error: unknown): boolean {
     message === BOARD_TERM_SWITCH_DENIED ||
     message === UPCOMING_TERM_DENIED ||
     message === HIGHER_MEMBER_DENIED ||
+    message === HIGHER_SECTION_MEMBER_DENIED ||
+    message === ACCOUNT_LINK_DENIED ||
     message === "ROLE_HIERARCHY_DENIED" ||
     message === "BOARD_TERM_SWITCH_DENIED"
   );

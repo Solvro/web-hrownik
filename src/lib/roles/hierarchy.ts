@@ -14,6 +14,7 @@ import {
 import { retryOnSerializationFailure } from "@/lib/access/retry";
 import { OperationError } from "@/lib/operation-error";
 import {
+  ACCOUNT_LINK_DENIED,
   BOARD_TERM_SWITCH_DENIED,
   HIGHER_MEMBER_DENIED,
   ROLE_HIERARCHY_DENIED,
@@ -341,6 +342,58 @@ export async function assertNotHigherMember(
     )
   ) {
     throw new OperationError("forbidden", HIGHER_MEMBER_DENIED);
+  }
+}
+
+/**
+ * Whoever controls a person's sign-in data or linked accounts gets all their
+ * access, so doing that for someone else takes being able to hand out every
+ * one of their roles. A seat in the next board only the top level hands out.
+ */
+export function assertCouldHandOutRolesOf(
+  state: Snapshot,
+  actorMemberId: string,
+  memberId: string,
+  deniedMessage: string,
+  field?: string,
+): void {
+  if (memberId === actorMemberId) {
+    return;
+  }
+  const authority = computeAuthority(state, actorMemberId);
+  const now = new Date();
+  const holdsUpcomingSeat = state.assignments.some(
+    (row) =>
+      row.memberId === memberId &&
+      row.boardTermId !== null &&
+      isUpcomingTerm(state, row.boardTermId, now),
+  );
+  if (holdsUpcomingSeat && !authority.isTop) {
+    throw new OperationError("forbidden", UPCOMING_TERM_DENIED, field);
+  }
+  const outranked = roleIdsIncludingUpcoming(state, memberId, now).some(
+    (roleId) => !authority.canManageRole(roleId, { targetMemberId: memberId }),
+  );
+  if (outranked) {
+    throw new OperationError("forbidden", deniedMessage, field);
+  }
+}
+
+/** For every path where the actor picks which account a person gets. */
+export async function assertCanLinkAccounts(
+  tx: Transaction,
+  actorMemberId: string,
+  ...memberIds: string[]
+): Promise<void> {
+  await assertNotHigherMember(tx, actorMemberId, ...memberIds);
+  const state = await snapshot(tx);
+  for (const memberId of memberIds) {
+    assertCouldHandOutRolesOf(
+      state,
+      actorMemberId,
+      memberId,
+      ACCOUNT_LINK_DENIED,
+    );
   }
 }
 

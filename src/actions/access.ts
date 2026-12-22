@@ -74,6 +74,7 @@ import { OperationError } from "@/lib/operation-error";
 import type { MemberPermissions } from "@/lib/permissions";
 import { can, getMemberPermissions } from "@/lib/permissions";
 import {
+  assertCanLinkAccounts,
   assertNotHigherMember,
   withRoleHierarchy,
 } from "@/lib/roles/hierarchy";
@@ -306,7 +307,7 @@ async function findAccount(accountId: string) {
     where: eq(externalAccount.id, accessIdSchema.parse(accountId)),
   });
   if (account === undefined) {
-    throw new Error("Nie znaleziono konta.");
+    throw new OperationError("not_found", "Nie znaleziono konta.");
   }
   return account;
 }
@@ -330,7 +331,7 @@ export async function linkExternalAccount(accountId: string, memberId: string) {
   const parsedMemberId = accessIdSchema.parse(memberId);
   const account = await findAccount(accountId);
   await withRoleHierarchy(permissions.memberId, async (tx) => {
-    await assertNotHigherMember(tx, permissions.memberId, parsedMemberId);
+    await assertCanLinkAccounts(tx, permissions.memberId, parsedMemberId);
     const otherAccount = await tx.query.externalAccount.findFirst({
       where: and(
         eq(externalAccount.provider, account.provider),
@@ -362,7 +363,7 @@ function linkMutation(
   const parsedMemberId = accessIdSchema.parse(memberId);
   return {
     mutate: async (tx: Transaction) => {
-      await assertNotHigherMember(tx, actorMemberId, parsedMemberId);
+      await assertCanLinkAccounts(tx, actorMemberId, parsedMemberId);
       return linkAccountToMember(
         tx,
         parsedInput,
@@ -420,7 +421,7 @@ function bulkAccountLinkMutation(
   const memberIds = selected.map(({ memberId }) => memberId);
   return {
     mutate: async (tx: Transaction) => {
-      await assertNotHigherMember(tx, actorMemberId, ...memberIds);
+      await assertCanLinkAccounts(tx, actorMemberId, ...memberIds);
       return linkAccounts(tx, parsedProvider, selected, actorMemberId);
     },
     memberIds,

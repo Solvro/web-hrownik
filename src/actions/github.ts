@@ -45,8 +45,13 @@ import {
   assertRepositoriesUnlinked,
   requireOrgRepos,
 } from "@/lib/integrations/github-repositories";
+import { OperationError } from "@/lib/operation-error";
 import { can, getMemberPermissions } from "@/lib/permissions";
-import { assertNotHigherMember } from "@/lib/roles/hierarchy";
+import {
+  assertCanLinkAccounts,
+  assertNotHigherMember,
+  withRoleHierarchy,
+} from "@/lib/roles/hierarchy";
 import {
   accessApprovalsSchema,
   accessIdSchema,
@@ -54,6 +59,8 @@ import {
 } from "@/lib/schemas/access";
 import type { IgnoreExternalAccountValues } from "@/lib/schemas/access";
 import { githubLoginSchema } from "@/lib/schemas/github";
+
+const REQUEST_DECIDED_MESSAGE = "Ta prośba została już rozpatrzona.";
 
 export async function linkRepoToProject(
   githubRepoId: string,
@@ -232,10 +239,10 @@ async function prepareContributorLink(login: string, memberId: string) {
   const parsedMemberId = accessIdSchema.parse(memberId);
   const user = await getGithubUserDetails(githubLoginSchema.parse(login));
   if (user === null) {
-    throw new Error("Nie ma takiego konta na GitHubie.");
+    throw new OperationError("not_found", "Nie ma takiego konta na GitHubie.");
   }
   const mutate = async (tx: Transaction) => {
-    await assertNotHigherMember(tx, permissions.memberId, parsedMemberId);
+    await assertCanLinkAccounts(tx, permissions.memberId, parsedMemberId);
     await linkGithubAccountToMember(tx, {
       memberId: parsedMemberId,
       account: {
@@ -293,7 +300,7 @@ async function prepareLinkRequestApproval(requestId: string) {
     ),
   });
   if (request?.handle == null) {
-    throw new Error("Ta prośba została już rozpatrzona.");
+    throw new OperationError("conflict", REQUEST_DECIDED_MESSAGE);
   }
   const { memberId, externalId, handle, displayName } = request;
   const mutate = async (tx: Transaction) => {
@@ -314,7 +321,7 @@ async function prepareLinkRequestApproval(requestId: string) {
       )
       .returning({ id: accessLinkRequest.id });
     if (claimed.length === 0) {
-      throw new Error("Ta prośba została już rozpatrzona.");
+      throw new OperationError("conflict", REQUEST_DECIDED_MESSAGE);
     }
     await linkGithubAccountToMember(tx, {
       memberId,
@@ -354,23 +361,28 @@ export async function commitLinkRequestApproval(
 
 export async function rejectLinkRequest(requestId: string) {
   const permissions = await requireIntegrationsWrite();
-  const rejected = await db
-    .update(accessLinkRequest)
-    .set({
-      status: "rejected",
-      decidedByMemberId: permissions.memberId,
-      decidedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(accessLinkRequest.id, accessIdSchema.parse(requestId)),
-        eq(accessLinkRequest.status, "pending"),
-      ),
-    )
-    .returning({ id: accessLinkRequest.id });
-  if (rejected.length === 0) {
-    throw new Error("Ta prośba została już rozpatrzona.");
-  }
+  const parsedId = accessIdSchema.parse(requestId);
+  await withRoleHierarchy(permissions.memberId, async (tx) => {
+    const pending = and(
+      eq(accessLinkRequest.id, parsedId),
+      eq(accessLinkRequest.status, "pending"),
+    );
+    const request = await tx.query.accessLinkRequest.findFirst({
+      where: pending,
+    });
+    if (request === undefined) {
+      throw new OperationError("conflict", REQUEST_DECIDED_MESSAGE);
+    }
+    await assertNotHigherMember(tx, permissions.memberId, request.memberId);
+    await tx
+      .update(accessLinkRequest)
+      .set({
+        status: "rejected",
+        decidedByMemberId: permissions.memberId,
+        decidedAt: new Date(),
+      })
+      .where(pending);
+  });
   revalidatePath("/settings/github", "layout");
   revalidatePath("/members");
 }
