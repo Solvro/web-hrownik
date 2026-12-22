@@ -112,7 +112,7 @@ curl -X POST -H "Authorization: Bearer $CRON_SECRET" "$NEXT_PUBLIC_APP_URL/api/v
 
 ## API and MCP
 
-Both use keys from **Ustawienia → Klucze API**, sent as `Authorization: Bearer hrk_…`. A key acts on behalf of the member who created it, with their current permissions. Its own access is either read-only or read and write.
+Both use keys from **Ustawienia → Klucze API**, sent as `Authorization: Bearer hrk_…`. A key's own access is either read-only or read and write. Writes act on behalf of the member who created the key, with their current permissions. Reads, like the app's pages, show the club's data to any key; only e-mails and HR notes need a write key whose owner manages members.
 
 ### REST
 

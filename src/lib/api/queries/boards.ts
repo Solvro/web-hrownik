@@ -72,7 +72,13 @@ export async function getBoardTerm(
           },
         });
   if (term === undefined) {
-    throw new OperationError("not_found", "Nie znaleziono kadencji zarządu.");
+    throw new OperationError(
+      "not_found",
+      termId === null
+        ? "Żadna kadencja nie jest teraz aktywna. Podaj boardTermId jednej z kadencji z get_reference_data."
+        : "Nie znaleziono kadencji zarządu.",
+      "boardTermId",
+    );
   }
   const states = await boardTermStates();
   return {
