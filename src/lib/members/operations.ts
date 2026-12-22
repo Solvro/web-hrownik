@@ -164,12 +164,19 @@ async function assertCanChangeSignIn(
   if (!changesIndex && !changesLogin && !changesGithub && !changesDiscord) {
     return;
   }
-  // A leaked key must not become a session of its owner either.
-  if (actorId === current.id && (changesIndex || changesLogin)) {
+  // A leaked key must not become its owner's session or GitHub access either.
+  if (
+    actorId === current.id &&
+    (changesIndex || changesLogin || changesGithub)
+  ) {
     throw new OperationError(
       "forbidden",
-      "Własnych adresów do logowania i numeru indeksu nie zmienisz kluczem API. Zrób to w aplikacji.",
-      changesLogin ? "emails" : "studentIndex",
+      "Własnych adresów do logowania, numeru indeksu ani loginu GitHub nie zmienisz kluczem API. Zrób to w aplikacji.",
+      changesLogin
+        ? "emails"
+        : changesIndex
+          ? "studentIndex"
+          : "githubUsername",
     );
   }
   if (actorId === current.id) {

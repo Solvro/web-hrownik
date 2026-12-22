@@ -280,6 +280,14 @@ export async function prepareUpdateRoleAssignment(
         endedAt !== null &&
         startedAt > new Date() &&
         values.startedAt === undefined;
+      // Withdrawing happens now; an earlier day would rewrite history.
+      if (withdrawn && toFormDate(endedAt) !== toFormDate(new Date())) {
+        throw new OperationError(
+          "invalid",
+          "Rolę, która jeszcze się nie zaczęła, wycofasz tylko z dzisiejszą datą końca.",
+          "endedAt",
+        );
+      }
       if (
         endedAt !== null &&
         !withdrawn &&

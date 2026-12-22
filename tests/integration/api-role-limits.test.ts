@@ -20,8 +20,10 @@ import {
   roleDefinitionPermissionGroup,
 } from "@/db/schema/roles";
 import { today } from "@/lib/api/commands/dates";
+import { toFormDate } from "@/lib/form-dates";
 import {
   STALE_ROLES_MESSAGE,
+  isMemberFormRole,
   roleRowsVersion,
 } from "@/lib/roles/assignment-version";
 import { UPCOMING_TERM_DENIED } from "@/lib/roles/messages";
@@ -307,6 +309,38 @@ describe("sign-in data of a higher account", () => {
       emails: [{ email: "intruz@example.com", kind: "login" }],
     });
     expect(response.status).toBe(403);
+  });
+
+  it("doesn't let a key move its owner's GitHub access", async () => {
+    const response = await editMember(managerSecret, managerId, {
+      githubUsername: "intruz-gh",
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      issues: [{ path: "githubUsername" }],
+    });
+  });
+
+  it("saves the member form with the version its page computes", async () => {
+    await assign(adminSecret, { boardTermId: activeTermId });
+    const rows = await db.query.roleAssignment.findMany({
+      where: eq(roleAssignment.memberId, janId),
+      with: { roleDefinition: true },
+    });
+    const shown = rows.filter((row) => isMemberFormRole(row));
+    await expect(
+      updateMember(janId, {
+        bio: "Opis",
+        roleAssignmentsVersion: roleRowsVersion(shown),
+        roleAssignments: shown.map((row) => ({
+          roleDefinitionId: row.roleDefinitionId,
+          boardTermId: row.boardTermId ?? "",
+          sectionId: row.sectionId ?? "",
+          startedAt: toFormDate(row.startedAt),
+          endedAt: "",
+        })),
+      }),
+    ).resolves.toBeDefined();
   });
 
   it("can't be changed with the owner's own key either", async () => {

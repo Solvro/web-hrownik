@@ -1,11 +1,17 @@
+import { eq } from "drizzle-orm";
 import * as z from "zod";
 
+import { db } from "@/db";
+import { boardTerm } from "@/db/schema/boards";
 import type { member } from "@/db/schema/members";
+import { roleDefinition } from "@/db/schema/roles";
+import { section } from "@/db/schema/sections";
 import type { Actor } from "@/lib/actor";
 import {
   prepareCreateMember,
   prepareUpdateMember,
 } from "@/lib/members/operations";
+import { resolveRoleTarget } from "@/lib/members/role-assignments";
 import { OperationError } from "@/lib/operation-error";
 import { can } from "@/lib/permissions";
 import {
@@ -97,6 +103,57 @@ function assertFieldsEditable(actor: Actor, values: Record<string, unknown>) {
   }
 }
 
+/**
+ * Checks one starting role up front, so a refusal names the entry it is
+ * about instead of a field the command doesn't have.
+ */
+async function assertRoleTargetExists(
+  role: { roleDefinitionId: string; boardTermId?: string; sectionId?: string },
+  prefix: string,
+): Promise<void> {
+  const definition = await db.query.roleDefinition.findFirst({
+    where: eq(roleDefinition.id, role.roleDefinitionId),
+  });
+  if (definition === undefined) {
+    throw new OperationError(
+      "not_found",
+      "Nie znaleziono wybranej roli.",
+      `${prefix}.roleDefinitionId`,
+    );
+  }
+  try {
+    resolveRoleTarget(definition.scope, role);
+  } catch (error) {
+    if (error instanceof OperationError) {
+      throw new OperationError(
+        error.code,
+        error.message,
+        `${prefix}.${error.field ?? "roleDefinitionId"}`,
+      );
+    }
+    throw error;
+  }
+  const missing =
+    role.sectionId !== undefined &&
+    (await db.query.section.findFirst({
+      where: eq(section.id, role.sectionId),
+    })) === undefined
+      ? { field: "sectionId", message: "Nie znaleziono sekcji." }
+      : role.boardTermId !== undefined &&
+          (await db.query.boardTerm.findFirst({
+            where: eq(boardTerm.id, role.boardTermId),
+          })) === undefined
+        ? { field: "boardTermId", message: "Nie znaleziono kadencji zarządu." }
+        : null;
+  if (missing !== null) {
+    throw new OperationError(
+      "not_found",
+      missing.message,
+      `${prefix}.${missing.field}`,
+    );
+  }
+}
+
 export const createMemberCommand = defineCommand({
   name: "create_member",
   title: "Dodaj członka",
@@ -125,11 +182,13 @@ export const createMemberCommand = defineCommand({
   }),
   prepare: async (actor, { roleAssignments = [], ...values }) => {
     for (const [index, role] of roleAssignments.entries()) {
-      assertSingleTarget(role, `roleAssignments.${String(index)}`);
+      const prefix = `roleAssignments.${String(index)}`;
+      assertSingleTarget(role, prefix);
+      await assertRoleTargetExists(role, prefix);
       await assertRoleStart(
         role.startedAt,
         role.boardTermId,
-        `roleAssignments.${String(index)}.startedAt`,
+        `${prefix}.startedAt`,
       );
     }
     const { change, afterCommit } = await prepareCreateMember(actor, {

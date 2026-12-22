@@ -8,7 +8,7 @@ import { db } from "@/db";
 import { accessOperationBatch, accessRule } from "@/db/schema/access";
 import { apiAuditEvent, apiKey } from "@/db/schema/api-keys";
 import { member, memberEmail, memberHrNote } from "@/db/schema/members";
-import { roleAssignment } from "@/db/schema/roles";
+import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { STALE_PREVIEW_MESSAGE } from "@/lib/access/messages";
 import {
   registerAccessProvider,
@@ -144,6 +144,24 @@ describe("pOST /members", () => {
     // Names of fields, never their values.
     expect(audit.changedFields).toContain("hrNotes");
     expect(JSON.stringify(audit)).not.toContain("Tajne");
+  });
+
+  it("names the starting role a refusal is about", async () => {
+    const sectionRole = await db.query.roleDefinition.findFirst({
+      where: eq(roleDefinition.scope, "section"),
+    });
+    const response = await post({
+      fullName: "Ola Nowa",
+      status: "new",
+      emails: [{ email: "ola@example.com", kind: "login" }],
+      roleAssignments: [
+        { roleDefinitionId: sectionRole?.id ?? "", sectionId: "missing" },
+        { roleDefinitionId: sectionRole?.id ?? "" },
+      ],
+    });
+    expect(await response.json()).toMatchObject({
+      issues: [{ path: "roleAssignments.0.sectionId" }],
+    });
   });
 
   it("refuses bad data without saving anything", async () => {
