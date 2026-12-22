@@ -39,6 +39,8 @@ export const projectFormSchema = z.object({
   projectRoles: z.array(projectRoleFormSchema),
   /** Edit form only: the roles it was opened with (`roleRowsVersion`). */
   projectRolesVersion: z.string().trim().optional(),
+  /** Edit form only: when the project was last changed as the form opened. */
+  loadedUpdatedAt: z.string().trim().optional(),
   /**
    * Read-only in the edit form (the stored end of a completed project, for
    * checking the start date); when creating, the end of a completed project.

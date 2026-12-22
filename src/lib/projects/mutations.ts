@@ -14,6 +14,7 @@ import { OperationError } from "@/lib/operation-error";
 import { TEAM_NAME_TAKEN_MESSAGE } from "@/lib/projects/messages";
 import { syncRoleAssignments } from "@/lib/roles/assignment-rows";
 import {
+  STALE_FORM_MESSAGE,
   STALE_ROLES_MESSAGE,
   roleRowsVersion,
 } from "@/lib/roles/assignment-version";
@@ -345,7 +346,12 @@ export async function insertProjectRecord(
         values.status === "completed"
           ? emptyToNull(values.reportDriveUrl)
           : null,
-      startedAt: parseFormDate(values.startedAt) ?? new Date(),
+      // An old project entered with only its end has no known start.
+      startedAt:
+        parseFormDate(values.startedAt) ??
+        (values.status === "completed" && (values.endedAt ?? "") !== ""
+          ? null
+          : new Date()),
       // Only a completed project has an end; it may be unknown for old ones.
       endedAt:
         values.status === "completed" ? parseFormDate(values.endedAt) : null,
@@ -498,6 +504,14 @@ export async function updateProjectRecord(
   repositories: ProjectRepositoryChange | null,
 ): Promise<number> {
   const existing = await requireProject(tx, projectId);
+  // The form saves every field, so it must not undo a change made since it
+  // was opened, e.g. a status set through the API.
+  if (
+    values.loadedUpdatedAt !== undefined &&
+    values.loadedUpdatedAt !== existing.updatedAt.toISOString()
+  ) {
+    throw new OperationError("conflict", STALE_FORM_MESSAGE);
+  }
   await saveProjectFields(tx, existing, values, {
     // The form sends every field, so a missing one is blank.
     productionUrl: emptyToNull(values.productionUrl),

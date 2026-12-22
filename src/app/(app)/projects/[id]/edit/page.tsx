@@ -210,6 +210,7 @@ export default async function EditProjectPage({
           leaderboardIncludeBots: projectRow.leaderboardIncludeBots,
           repositoryIds: linkedRepoIds,
           endedAt: toOptionalFormDate(projectEndDate(projectRow)) ?? "",
+          loadedUpdatedAt: projectRow.updatedAt.toISOString(),
           projectRolesVersion: roleRowsVersion(
             projectRow.roleAssignments.filter(
               (assignment) => assignment.roleDefinition.scope === "project",

@@ -16,6 +16,7 @@ import { project, projectStatus, team } from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { projectEndDate } from "@/lib/project-dates";
 import {
+  STALE_FORM_MESSAGE,
   STALE_ROLES_MESSAGE,
   roleRowsVersion,
 } from "@/lib/roles/assignment-version";
@@ -272,6 +273,38 @@ describe("shared rules in server actions", () => {
       where: eq(project.slug, "bez-konca"),
     });
     expect(created?.endedAt).toBeNull();
+  });
+
+  it("records an old project given only its end date", async () => {
+    await createProject({
+      ...projectForm(),
+      name: "Tylko koniec",
+      slug: "tylko-koniec",
+      status: "completed",
+      startedAt: "",
+      endedAt: "2022-06-01",
+    }).catch(ignoreRedirect);
+    const created = await db.query.project.findFirst({
+      where: eq(project.slug, "tylko-koniec"),
+    });
+    expect(created).toMatchObject({
+      startedAt: null,
+      endedAt: new Date(2022, 5, 1),
+    });
+  });
+
+  it("refuses a project form opened before the project changed elsewhere", async () => {
+    const opened = await findProject();
+    await db
+      .update(project)
+      .set({ status: "completed", updatedAt: new Date(Date.now() + 1000) })
+      .where(eq(project.id, projectId));
+    await expect(
+      updateProject(projectId, {
+        ...projectForm(opened),
+        loadedUpdatedAt: opened?.updatedAt.toISOString(),
+      }),
+    ).rejects.toThrow(STALE_FORM_MESSAGE);
   });
 
   it("keeps the date order when completing through the status history", async () => {

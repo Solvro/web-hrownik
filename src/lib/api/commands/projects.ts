@@ -41,7 +41,8 @@ const descriptions = {
   status:
     "Status projektu: active (aktywny), completed (zakończony), suspended (wstrzymany).",
   visibility: "Widoczność: internal (wewnętrzny) albo public (publiczny).",
-  startedAt: "Data rozpoczęcia.",
+  startedAt:
+    "Data rozpoczęcia. Przy tworzeniu domyślnie dzisiaj; zakończony projekt podany tylko z datą zakończenia nie ma daty rozpoczęcia.",
   leaderboardLimit: "Liczba osób w rankingu aktywności, od 1 do 50.",
   leaderboardIncludeExternal:
     "Czy ranking uwzględnia osoby spoza listy członków.",
@@ -137,7 +138,8 @@ export const createProjectCommand = defineCommand({
     assertEndNotInFuture(values.endedAt);
     return {
       change: await prepareCreateProject(actor, {
-        startedAt: today(),
+        // A completed project given only its end has no known start.
+        ...(values.endedAt === undefined && { startedAt: today() }),
         ...(values.status === "completed" && { endedAt: today() }),
         ...values,
         repositoryIds: [],
