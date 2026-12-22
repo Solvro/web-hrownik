@@ -304,6 +304,7 @@ async function prepareLinkRequestApproval(requestId: string) {
   }
   const { memberId, externalId, handle, displayName } = request;
   const mutate = async (tx: Transaction) => {
+    // Rank is enough here: the member proved the account is theirs by signing in.
     await assertNotHigherMember(tx, permissions.memberId, memberId);
     // Claim the request first: a second decision finds it already closed.
     const claimed = await tx

@@ -9,6 +9,7 @@ import {
   HIGHER_MEMBER_DENIED,
   HIGHER_SECTION_MEMBER_DENIED,
   ROLE_HIERARCHY_DENIED,
+  SIGN_IN_DENIED,
 } from "@/lib/roles/messages";
 
 function zodError() {
@@ -84,6 +85,7 @@ describe("describeActionError", () => {
     HIGHER_MEMBER_DENIED,
     HIGHER_SECTION_MEMBER_DENIED,
     ACCOUNT_LINK_DENIED,
+    SIGN_IN_DENIED,
   ])("titles a protected person's refusal as missing rights: %s", (message) => {
     expect(
       describeActionError(new OperationError("forbidden", message)),

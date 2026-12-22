@@ -33,6 +33,7 @@ export function isRoleAuthorityError(error: unknown): boolean {
     message === HIGHER_MEMBER_DENIED ||
     message === HIGHER_SECTION_MEMBER_DENIED ||
     message === ACCOUNT_LINK_DENIED ||
+    message === SIGN_IN_DENIED ||
     message === "ROLE_HIERARCHY_DENIED" ||
     message === "BOARD_TERM_SWITCH_DENIED"
   );
