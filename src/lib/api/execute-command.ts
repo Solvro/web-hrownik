@@ -79,6 +79,11 @@ export async function executeCommand(
     };
   } catch (error) {
     const described = describeApiError(error);
+    // A read key can't change anything; logging each attempt would only let a
+    // leaked key fill the audit table.
+    if (key.access !== "write") {
+      return { ok: false, error: described };
+    }
     try {
       await recordApiAudit(
         db,

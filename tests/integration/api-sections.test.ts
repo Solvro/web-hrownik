@@ -81,11 +81,8 @@ describe("aPI key access", () => {
     const write = await post({ name: "DevOps" }, readSecret);
     expect(write.status).toBe(403);
     expect(await db.query.section.findMany()).toHaveLength(2);
-    expect(await lastAudit()).toMatchObject({
-      outcome: "rejected",
-      errorCode: "forbidden",
-      changedFields: ["name"],
-    });
+    // Not audited: a read key's attempts change nothing.
+    expect(await lastAudit()).toBeUndefined();
   });
 
   it("refuses writes when the key has no owner", async () => {
