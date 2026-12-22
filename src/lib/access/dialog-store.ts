@@ -178,6 +178,15 @@ export function createAccessDialogStore({
     });
   }
 
+  /**
+   * Call when an action starts; the returned check says whether the person is
+   * still on that page, so a late answer does not pull them off a new one.
+   */
+  function trackPage(): () => boolean {
+    const startedAt = navigations;
+    return () => navigations === startedAt;
+  }
+
   async function run<R extends ConfirmedResult>(
     options: ConfirmedSubmit<R>,
   ): Promise<R | null> {
@@ -185,7 +194,7 @@ export function createAccessDialogStore({
     if (state?.phase === "review") {
       close(null);
     }
-    const startedAt = navigations;
+    const isStillHere = trackPage();
     latestRun += 1;
     const thisRun = latestRun;
     const preview = await options.preview();
@@ -200,7 +209,7 @@ export function createAccessDialogStore({
       // Already committed, so shown wherever the person is by now.
       return (await open(resultsContent(preview, result), result, {
         onShow: () => {
-          if (navigations === startedAt) {
+          if (isStillHere()) {
             options.onResults?.(result);
           }
         },
@@ -216,7 +225,7 @@ export function createAccessDialogStore({
       null,
       {
         // A slow preview must not replace the diff of a newer change.
-        isWanted: () => navigations === startedAt && latestRun === thisRun,
+        isWanted: () => isStillHere() && latestRun === thisRun,
       },
     )) as R | null;
   }
@@ -290,6 +299,7 @@ export function createAccessDialogStore({
     },
     getState: () => state,
     run,
+    trackPage,
     showResults,
     confirm,
     setApply: (provider: AccessProviderKey, apply: boolean) => {

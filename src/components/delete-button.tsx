@@ -95,6 +95,7 @@ export function DeleteButton({
 
   async function handleConfirm() {
     setPending(true);
+    const isStillHere = accessDialog.trackPage();
     try {
       const outcome = asDeleteResult(
         await action(diff === null ? {} : toApprovals(diff, apply)),
@@ -105,7 +106,7 @@ export function DeleteButton({
       if (executionsNeedAttention(executions)) {
         const { redirectTo } = outcome;
         // The record's own page is a 404 by now: leave it behind the results.
-        if (redirectTo !== undefined) {
+        if (redirectTo !== undefined && isStillHere()) {
           router.replace(redirectTo);
         }
         await accessDialog.showResults({

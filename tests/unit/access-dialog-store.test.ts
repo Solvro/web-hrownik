@@ -166,6 +166,15 @@ describe("access dialog store", () => {
     expect(phase()).toBeNull();
   });
 
+  it("tells whether the person is still on the page", () => {
+    const { store } = setup();
+    const isStillHere = store.trackPage();
+    expect(isStillHere()).toBe(true);
+    store.navigated();
+    expect(isStillHere()).toBe(false);
+    expect(store.trackPage()()).toBe(true);
+  });
+
   it("keeps results across navigation", async () => {
     const { store, phase } = setup();
     void store.run(submit(invite));

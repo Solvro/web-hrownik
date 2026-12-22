@@ -152,6 +152,7 @@ export function ProjectForm({
         // Redirects on success unless platform results need a look first.
         // A new slug turns this page into a 404 as soon as the save lands, so
         // move on right away, behind the results.
+        const isStillHere = confirmAccess.trackPage();
         const slugChanged = values.slug !== defaultValues?.slug;
         const result = await confirmAccess.run({
           preview: async () => previewUpdateProject(projectId, values),
@@ -163,7 +164,7 @@ export function ProjectForm({
               }
             : undefined,
         });
-        if (result !== null && confirmAccess.isOnScreen()) {
+        if (result !== null && isStillHere()) {
           setNavigating(true);
           form.reset(values);
           if (!slugChanged) {
