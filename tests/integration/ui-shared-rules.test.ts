@@ -139,6 +139,9 @@ describe("shared rules in server actions", () => {
       where: eq(roleAssignment.id, assignment.id),
     });
     expect(ended?.endedAt).not.toBeNull();
+    // Other files share the database and list these definitions.
+    await db.delete(roleAssignment).where(eq(roleAssignment.id, assignment.id));
+    await db.delete(roleDefinition).where(eq(roleDefinition.id, mentor.id));
   });
 
   it("refuses repeated team memberships and team names on every path", async () => {
