@@ -3,7 +3,7 @@ import * as z from "zod";
 
 import { db } from "@/db";
 import { roleAssignment } from "@/db/schema/roles";
-import { toFormDate } from "@/lib/members/role-assignments";
+import { toFormDate } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
 import {
   prepareAssignRole,

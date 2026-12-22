@@ -94,7 +94,7 @@ function assertNoNewRepeatedRole(
     if (seen.has(key) && !alreadyRepeated.has(key)) {
       throw new OperationError(
         "invalid",
-        "Ta sama rola jest podana dwa razy.",
+        "Ta sama rola występuje dwa razy.",
         "roleAssignments",
       );
     }

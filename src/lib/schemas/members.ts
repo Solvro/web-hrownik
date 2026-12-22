@@ -125,11 +125,44 @@ export type MemberImportCommitInput = z.infer<typeof memberImportCommitSchema>;
  * section or board term next to the field. Rows the member already had
  * without a section stay as they are.
  */
+/** One key per role and place, for spotting the same active role twice. */
+export function activeRoleKey(role: {
+  roleDefinitionId: string;
+  boardTermId?: string;
+  sectionId?: string;
+  endedAt?: string;
+}): string | null {
+  return (role.endedAt ?? "") === ""
+    ? JSON.stringify([
+        role.roleDefinitionId,
+        role.boardTermId ?? "",
+        role.sectionId ?? "",
+      ])
+    : null;
+}
+
 export function memberFormSchemaFor(
   scopeByRoleId: ReadonlyMap<string, string>,
   rolesWithoutSection: ReadonlySet<string> = new Set(),
+  /** Repeated roles the member already has; they don't block saving. */
+  alreadyRepeated: ReadonlySet<string> = new Set(),
 ) {
   return memberFormSchema.superRefine((values, context) => {
+    const seen = new Set<string>();
+    for (const [index, role] of values.roleAssignments.entries()) {
+      const key = activeRoleKey(role);
+      if (key === null || role.roleDefinitionId === "") {
+        continue;
+      }
+      if (seen.has(key) && !alreadyRepeated.has(key)) {
+        context.addIssue({
+          code: "custom",
+          path: ["roleAssignments", index, "roleDefinitionId"],
+          message: "Ta rola już jest na liście",
+        });
+      }
+      seen.add(key);
+    }
     for (const [index, role] of values.roleAssignments.entries()) {
       const missing = missingRoleTarget(
         scopeByRoleId.get(role.roleDefinitionId),

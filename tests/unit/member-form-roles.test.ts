@@ -42,4 +42,18 @@ describe("memberFormSchemaFor", () => {
     });
     expect(result.success).toBe(true);
   });
+
+  it("points at a role listed twice, unless the member already had it twice", () => {
+    const section = { ...role("member"), sectionId: "backend" };
+    const input = { ...base, roleAssignments: [section, section] };
+    const result = memberFormSchemaFor(scopes).safeParse(input);
+    expect(result.error?.issues.map(({ path }) => path.join("."))).toEqual([
+      "roleAssignments.1.roleDefinitionId",
+    ]);
+    const key = JSON.stringify(["member", "", "backend"]);
+    expect(
+      memberFormSchemaFor(scopes, new Set(), new Set([key])).safeParse(input)
+        .success,
+    ).toBe(true);
+  });
 });

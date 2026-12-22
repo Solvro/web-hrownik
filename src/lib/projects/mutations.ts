@@ -5,7 +5,7 @@ import { projectRepository } from "@/db/schema/github";
 import { project, projectStatus, team, teamMember } from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { deleteRulesForSubject } from "@/lib/access/state";
-import { parseFormDate } from "@/lib/members/role-assignments";
+import { parseFormDate } from "@/lib/form-dates";
 import type { ProjectFormValues } from "@/lib/schemas/projects";
 import { emptyToNull } from "@/lib/utils";
 

@@ -6,8 +6,10 @@ export const ROLE_HIERARCHY_DENIED =
 export const BOARD_TERM_SWITCH_DENIED =
   "Aktywną kadencję zarządu może zmienić tylko osoba z najwyższym poziomem uprawnień.";
 
+// A term without dates that is neither active nor over counts as upcoming,
+// so the message says how to fix an old term entered without dates.
 export const UPCOMING_TERM_DENIED =
-  "Przypisania w nadchodzącej kadencji może zmieniać tylko osoba z najwyższym poziomem uprawnień.";
+  "Przypisania w nadchodzącej kadencji może zmieniać tylko osoba z najwyższym poziomem uprawnień. Jeśli to dawna kadencja, uzupełnij jej daty na stronie kadencji.";
 
 export function isRoleAuthorityError(error: unknown): boolean {
   const message =

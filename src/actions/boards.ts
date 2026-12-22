@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { boardSettings, boardTerm } from "@/db/schema/boards";
 import { getCurrentMember } from "@/lib/current-member";
-import { parseFormDate } from "@/lib/members/role-assignments";
+import { parseFormDate } from "@/lib/form-dates";
 import { can, getMemberPermissions } from "@/lib/permissions";
 import { withRoleHierarchy } from "@/lib/roles/hierarchy";
 import type { BoardTermFormValues } from "@/lib/schemas/boards";

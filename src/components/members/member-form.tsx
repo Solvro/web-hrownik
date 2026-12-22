@@ -47,6 +47,7 @@ import type {
   MemberSelfEditValues,
 } from "@/lib/schemas/members";
 import {
+  activeRoleKey,
   memberFormSchema,
   memberFormSchemaFor,
   memberSelfEditSchema,
@@ -142,6 +143,7 @@ export function MemberForm({
               .filter((role) => (role.sectionId ?? "") === "")
               .map((role) => role.roleDefinitionId),
           ),
+          repeatedRoleKeys(defaultValues.roleAssignments),
         ),
       )
     : memberSelfEditResolver;
@@ -886,5 +888,17 @@ export function MemberForm({
         </FieldGroup>
       </FieldSet>
     </form>
+  );
+}
+
+function repeatedRoleKeys(
+  roles: MemberFormInput["roleAssignments"],
+): Set<string> {
+  const keys = roles.map((role) => activeRoleKey(role));
+  return new Set(
+    keys.filter(
+      (key): key is string =>
+        key !== null && keys.indexOf(key) !== keys.lastIndexOf(key),
+    ),
   );
 }
