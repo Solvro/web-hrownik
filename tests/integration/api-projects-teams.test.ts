@@ -291,12 +291,19 @@ describe("editing a project", () => {
     const second = await findProject();
     expect(second?.endedAt).toEqual(first?.endedAt);
 
-    // Reopening keeps the report, so undoing a mistake loses nothing.
-    await call(patchProjectRoute, projectId, { status: "active" });
+    // Reopening keeps the stored end and report, so undoing a mistake
+    // loses nothing; an open project just has no end date to show.
+    const reopened = await call(patchProjectRoute, projectId, {
+      status: "active",
+    });
+    expect(reopened.body.data).toMatchObject({
+      status: "active",
+      endedAt: null,
+    });
     expect(await findProject()).toMatchObject({
       status: "active",
       reportDriveUrl: "https://example.com/raport",
-      endedAt: null,
+      endedAt: second?.endedAt,
     });
   });
 

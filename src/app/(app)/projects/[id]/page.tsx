@@ -22,6 +22,7 @@ import { project } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
 import { listIntegrationProviders } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
+import { toOptionalFormDate } from "@/lib/form-dates";
 import {
   fallbackActivityTitle,
   getContributorRanking,
@@ -29,6 +30,7 @@ import {
 } from "@/lib/integrations/github-activity";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import { toProjectStartDate } from "@/lib/project-dates";
+import { projectEndDate } from "@/lib/projects/mutations";
 import { getRoleAssignmentAccess } from "@/lib/roles/authority";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -63,6 +65,7 @@ export default async function ProjectPage({
   }
   const projectId = projectRow.id;
   const projectStartDate = toProjectStartDate(projectRow.startedAt);
+  const projectEndedAt = projectEndDate(projectRow);
 
   const currentMember = await getCurrentMember();
   const permissions =
@@ -211,10 +214,8 @@ export default async function ProjectPage({
                 · {new Date(projectRow.startedAt).toLocaleDateString("pl-PL")}
               </span>
             )}
-            {projectRow.endedAt === null ? null : (
-              <span>
-                · {new Date(projectRow.endedAt).toLocaleDateString("pl-PL")}
-              </span>
+            {projectEndedAt === null ? null : (
+              <span>· {projectEndedAt.toLocaleDateString("pl-PL")}</span>
             )}
           </p>
         </div>
@@ -443,11 +444,7 @@ export default async function ProjectPage({
                 )}
                 availableMembers={[]}
                 projectStartedAt={projectStartDate ?? undefined}
-                projectEndedAt={
-                  projectRow.endedAt === null
-                    ? undefined
-                    : projectRow.endedAt.toISOString().slice(0, 10)
-                }
+                projectEndedAt={toOptionalFormDate(projectEndedAt) ?? undefined}
               />
             </div>
           ))}

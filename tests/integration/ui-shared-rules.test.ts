@@ -7,11 +7,13 @@ import {
   assignProjectMemberToTeam,
   createTeam,
   deleteProjectStatusEntry,
+  updateProject,
 } from "@/actions/projects";
 import { assignRole, endRoleAssignment } from "@/actions/roles";
 import { db } from "@/db";
 import { project, projectStatus, team } from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
+import { projectEndDate } from "@/lib/projects/mutations";
 
 import { createTestMember } from "./access-helpers";
 import {
@@ -25,6 +27,11 @@ vi.mock("@/lib/current-member", () => ({
   getCurrentMember: vi.fn(() => ({ id: session.memberId })),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  redirect: (path: string) => {
+    throw new Error(`NEXT_REDIRECT ${path}`);
+  },
+}));
 
 let sections: Record<string, string>;
 let projectId: string;
@@ -129,10 +136,9 @@ describe("shared rules in server actions", () => {
     const completed = await findProject();
     expect(completed?.endedAt).not.toBeNull();
     await addProjectStatusEntry(projectId, "active");
-    expect(await findProject()).toMatchObject({
-      status: "active",
-      endedAt: null,
-    });
+    const reopened = await findProject();
+    expect(reopened?.status).toBe("active");
+    expect(reopened === undefined ? null : projectEndDate(reopened)).toBeNull();
   });
 
   it("undoes a mistaken status entry without losing the end or the report", async () => {
@@ -145,9 +151,12 @@ describe("shared rules in server actions", () => {
         reportDriveUrl: "https://example.com/raport",
       })
       .where(eq(project.id, projectId));
-    await db
-      .insert(projectStatus)
-      .values({ projectId, status: "completed", createdAt: endedAt });
+    // Like migrated history: the entry is dated when the project was created.
+    await db.insert(projectStatus).values({
+      projectId,
+      status: "completed",
+      createdAt: new Date(2022, 0, 10),
+    });
     await addProjectStatusEntry(projectId, "suspended");
     const mistake = await db.query.projectStatus.findFirst({
       where: and(
@@ -161,5 +170,55 @@ describe("shared rules in server actions", () => {
       endedAt,
       reportDriveUrl: "https://example.com/raport",
     });
+  });
+
+  it("keeps project role IDs when the project form is saved", async () => {
+    const projectRole = await db.query.roleDefinition.findFirst({
+      where: eq(roleDefinition.scope, "project"),
+    });
+    const [assignment] = await db
+      .insert(roleAssignment)
+      .values({
+        memberId: janId,
+        roleDefinitionId: projectRole?.id ?? "",
+        projectId,
+        startedAt: new Date(2024, 0, 1),
+      })
+      .returning();
+    const row = await findProject();
+    await updateProject(projectId, {
+      name: row?.name ?? "",
+      slug: row?.slug ?? "",
+      status: "active",
+      visibility: "internal",
+      startedAt: "2024-01-01",
+      productionUrl: "",
+      driveFolderUrl: "",
+      projectCardDriveUrl: "",
+      reportDriveUrl: "",
+      leaderboardLimit: 5,
+      leaderboardIncludeExternal: true,
+      leaderboardIncludeBots: false,
+      repositoryIds: [],
+      projectRoles: [
+        {
+          memberId: janId,
+          roleDefinitionId: assignment.roleDefinitionId,
+          startedAt: "2024-02-01",
+          endedAt: "",
+        },
+      ],
+    }).catch((error: unknown) => {
+      // A successful save redirects, which the test sees as a throw.
+      if (!String(error).includes("NEXT_REDIRECT")) {
+        throw error;
+      }
+    });
+    const rows = await db.query.roleAssignment.findMany({
+      where: eq(roleAssignment.projectId, projectId),
+    });
+    expect(rows.map(({ id, startedAt }) => [id, startedAt])).toEqual([
+      [assignment.id, new Date(2024, 1, 1)],
+    ]);
   });
 });

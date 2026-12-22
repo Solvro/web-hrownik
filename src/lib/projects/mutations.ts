@@ -7,6 +7,7 @@ import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { deleteRulesForSubject } from "@/lib/access/state";
 import { parseFormDate, toOptionalFormDate } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
+import { syncRoleAssignments } from "@/lib/roles/assignment-rows";
 import type {
   ProjectDetailsValues,
   ProjectFormValues,
@@ -239,9 +240,9 @@ export async function deleteProjectRecord(
 
 /**
  * What a status change implies, the same on every path: completing sets the
- * end date, leaving "completed" clears it, and becoming active dates a project
- * that never started. The final report link is kept, so undoing a mistaken
- * change loses nothing.
+ * end date and becoming active dates a project that never started. Nothing is
+ * cleared, so undoing a mistaken change loses nothing; the end date only
+ * counts (and is shown) while the project is completed.
  */
 export function statusChangeFields(
   before: Pick<ProjectRow, "status" | "startedAt">,
@@ -252,9 +253,16 @@ export function statusChangeFields(
     return {};
   }
   return {
-    endedAt: status === "completed" ? now : null,
+    ...(status === "completed" && { endedAt: now }),
     ...(status === "active" && before.startedAt === null && { startedAt: now }),
   };
+}
+
+/** The end date only means something while the project is completed. */
+export function projectEndDate(
+  row: Pick<ProjectRow, "status" | "endedAt">,
+): Date | null {
+  return row.status === "completed" ? row.endedAt : null;
 }
 
 /** Appends a status history entry and makes it the project's status. */
@@ -296,16 +304,11 @@ export async function deleteProjectStatusRecord(
 
   await tx.delete(projectStatus).where(eq(projectStatus.id, statusEntryId));
 
-  // Back to the previous entry: a completed project ends when it was completed.
-  const latest = statuses.find((row) => row.id !== statusEntryId);
-  if (latest !== undefined) {
+  const latestStatus = statuses.find((row) => row.id !== statusEntryId)?.status;
+  if (latestStatus !== undefined) {
     await tx
       .update(project)
-      .set({
-        status: latest.status,
-        updatedAt: new Date(),
-        endedAt: latest.status === "completed" ? latest.createdAt : null,
-      })
+      .set({ status: latestStatus, updatedAt: new Date() })
       .where(eq(project.id, entry.projectId));
   }
 }
@@ -478,35 +481,40 @@ export async function updateProjectRecord(
       values.status === "completed" ? emptyToNull(values.reportDriveUrl) : null,
   });
 
-  await tx
-    .delete(roleAssignment)
-    .where(eq(roleAssignment.projectId, projectId));
-  if (values.projectRoles.length > 0) {
-    const definitions = await tx.query.roleDefinition.findMany({
-      where: inArray(
-        roleDefinition.id,
-        values.projectRoles.map((role) => role.roleDefinitionId),
-      ),
-    });
-    const definitionById = new Map(definitions.map((role) => [role.id, role]));
-    await tx.insert(roleAssignment).values(
-      values.projectRoles.map((role) => {
-        const definition = definitionById.get(role.roleDefinitionId);
-        if (definition?.scope !== "project") {
-          throw new Error("Wybrana rola nie jest rolą całego projektu.");
-        }
-        return {
-          memberId: role.memberId,
-          roleDefinitionId: role.roleDefinitionId,
-          boardTermId: null,
-          sectionId: null,
-          projectId,
-          startedAt: parseFormDate(role.startedAt) ?? new Date(),
-          endedAt: parseFormDate(role.endedAt),
-        };
-      }),
-    );
-  }
+  const definitions =
+    values.projectRoles.length === 0
+      ? []
+      : await tx.query.roleDefinition.findMany({
+          where: inArray(
+            roleDefinition.id,
+            values.projectRoles.map((role) => role.roleDefinitionId),
+          ),
+        });
+  const definitionById = new Map(definitions.map((role) => [role.id, role]));
+  await syncRoleAssignments(
+    tx,
+    await tx.query.roleAssignment.findMany({
+      where: eq(roleAssignment.projectId, projectId),
+    }),
+    values.projectRoles.map((role) => {
+      const definition = definitionById.get(role.roleDefinitionId);
+      if (definition?.scope !== "project") {
+        throw new OperationError(
+          "invalid",
+          "Wybrana rola nie jest rolą całego projektu.",
+        );
+      }
+      return {
+        memberId: role.memberId,
+        roleDefinitionId: role.roleDefinitionId,
+        boardTermId: null,
+        sectionId: null,
+        projectId,
+        startedAt: parseFormDate(role.startedAt) ?? new Date(),
+        endedAt: parseFormDate(role.endedAt),
+      };
+    }),
+  );
 
   if (repositories === null) {
     return 0;

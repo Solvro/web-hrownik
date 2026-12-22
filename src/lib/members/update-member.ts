@@ -1,19 +1,13 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { Transaction } from "@/db";
 import { externalAccount } from "@/db/schema/access";
 import { member, memberEmail } from "@/db/schema/members";
 import { roleAssignment } from "@/db/schema/roles";
 import { syncLinkedGithubProfiles } from "@/lib/access/github-profile";
-import { toOptionalFormDate } from "@/lib/form-dates";
 import { reattributeActivityForMember } from "@/lib/integrations/github-activity";
 import { setMemberHrNote } from "@/lib/member-hr-notes";
-import { OperationError } from "@/lib/operation-error";
-import {
-  isMemberFormRole,
-  roleRowsVersion,
-} from "@/lib/roles/assignment-version";
-import { STALE_ROLES_MESSAGE } from "@/lib/roles/messages";
+import { syncRoleAssignments } from "@/lib/roles/assignment-rows";
 import type { MemberFormValues } from "@/lib/schemas/members";
 import { emptyToNull } from "@/lib/utils";
 
@@ -128,7 +122,15 @@ export async function updateMemberRecord(
       where: eq(roleAssignment.memberId, memberId),
       with: { roleDefinition: true },
     });
-    const shown = existing.filter((assignment) => isMemberFormRole(assignment));
+    await syncRoleAssignments(
+      tx,
+      existing.filter(
+        (assignment) =>
+          assignment.roleDefinition.scope !== "project" &&
+          assignment.roleDefinition.scope !== "project_team",
+      ),
+      roleAssignments.map((assignment) => ({ ...assignment, memberId })),
+    );
     if (
       values.roleAssignmentsVersion !== undefined &&
       values.roleAssignmentsVersion !== roleRowsVersion(shown)
@@ -161,85 +163,6 @@ export async function updateMemberRecord(
   const githubUsername = saved?.githubUsername ?? null;
   if (githubUsername !== null) {
     await reattributeActivityForMember(memberId, githubUsername, tx);
-  }
-}
-
-type RoleRow = typeof roleAssignment.$inferSelect;
-
-/** Where a role is held, for matching form rows to stored ones. */
-function roleTarget(
-  row: Pick<RoleRow, "roleDefinitionId"> & {
-    boardTermId?: string | null;
-    sectionId?: string | null;
-  },
-): string {
-  return JSON.stringify([
-    row.roleDefinitionId,
-    row.boardTermId ?? null,
-    row.sectionId ?? null,
-  ]);
-}
-
-function roleDays(row: {
-  startedAt?: Date | null;
-  endedAt?: Date | null;
-}): string {
-  return JSON.stringify([
-    toOptionalFormDate(row.startedAt ?? null),
-    toOptionalFormDate(row.endedAt ?? null),
-  ]);
-}
-
-/**
- * Makes the member's rows match the form, keeping the IDs of rows that are
- * unchanged or only got new dates, so clients holding them can still use them.
- * The form shows every role, so anything it doesn't list goes.
- */
-async function replaceRoleAssignments(
-  tx: Transaction,
-  memberId: string,
-  existing: readonly RoleRow[],
-  next: readonly NewMemberRoleAssignment[],
-): Promise<void> {
-  const unmatched = [...existing];
-  const take = (wanted: NewMemberRoleAssignment, sameDays: boolean) => {
-    const index = unmatched.findIndex(
-      (row) =>
-        roleTarget(row) === roleTarget(wanted) &&
-        (!sameDays || roleDays(row) === roleDays(wanted)),
-    );
-    return index === -1 ? undefined : unmatched.splice(index, 1)[0];
-  };
-  // Exact matches first, so a date edit doesn't take another row's ID.
-  const pending = next.filter((wanted) => take(wanted, true) === undefined);
-  const updates: { row: RoleRow; wanted: NewMemberRoleAssignment }[] = [];
-  const inserts: NewMemberRoleAssignment[] = [];
-  for (const wanted of pending) {
-    const row = take(wanted, false);
-    if (row === undefined) {
-      inserts.push(wanted);
-    } else {
-      updates.push({ row, wanted });
-    }
-  }
-  if (unmatched.length > 0) {
-    await tx.delete(roleAssignment).where(
-      inArray(
-        roleAssignment.id,
-        unmatched.map(({ id }) => id),
-      ),
-    );
-  }
-  for (const { row, wanted } of updates) {
-    await tx
-      .update(roleAssignment)
-      .set({ startedAt: wanted.startedAt, endedAt: wanted.endedAt ?? null })
-      .where(eq(roleAssignment.id, row.id));
-  }
-  if (inserts.length > 0) {
-    await tx
-      .insert(roleAssignment)
-      .values(inserts.map((assignment) => ({ ...assignment, memberId })));
   }
 }
 

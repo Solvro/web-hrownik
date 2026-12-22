@@ -9,6 +9,7 @@ import { project } from "@/db/schema/projects";
 import { getCurrentMember } from "@/lib/current-member";
 import { can, getMemberPermissions } from "@/lib/permissions";
 import { toProjectStartDate } from "@/lib/project-dates";
+import { projectEndDate } from "@/lib/projects/mutations";
 
 export default async function ProjectsPage() {
   const currentMember = await getCurrentMember();
@@ -39,6 +40,7 @@ export default async function ProjectsPage() {
         projects={projects.map((row) => ({
           ...row,
           startedAt: toProjectStartDate(row.startedAt),
+          endedAt: projectEndDate(row),
         }))}
       />
     </div>
