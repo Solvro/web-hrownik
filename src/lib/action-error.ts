@@ -1,3 +1,4 @@
+import { refusalMessage } from "@/lib/operation-error";
 import {
   BOARD_TERM_SWITCH_DENIED,
   ROLE_HIERARCHY_DENIED,
@@ -142,6 +143,10 @@ function isZodLike(error: unknown): boolean {
 }
 
 function messageOf(error: unknown): string {
+  const refusal = refusalMessage(error);
+  if (refusal !== null) {
+    return refusal.trim();
+  }
   if (error instanceof Error) {
     return error.message.trim();
   }

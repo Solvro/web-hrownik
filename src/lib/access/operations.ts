@@ -8,6 +8,7 @@ import {
   accessOperationBatch,
   externalAccount,
 } from "@/db/schema/access";
+import { OperationError } from "@/lib/operation-error";
 import type { MemberPermissions } from "@/lib/permissions";
 import { guardRoleHierarchy, withRoleHierarchy } from "@/lib/roles/hierarchy";
 
@@ -478,7 +479,7 @@ export async function commitWithAccessChanges<T>(
         if (
           fingerprintPlan(operations, planned.aliases) !== approval.fingerprint
         ) {
-          throw new Error(STALE_PREVIEW_MESSAGE);
+          throw new OperationError("conflict", STALE_PREVIEW_MESSAGE);
         }
         const { applicable } = splitOperations(options.permissions, operations);
         if (applicable.length === 0) {

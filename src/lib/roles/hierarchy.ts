@@ -12,6 +12,7 @@ import {
   roleDefinitionPermissionGroup,
 } from "@/db/schema/roles";
 import { retryOnSerializationFailure } from "@/lib/access/retry";
+import { OperationError } from "@/lib/operation-error";
 import {
   BOARD_TERM_SWITCH_DENIED,
   ROLE_HIERARCHY_DENIED,
@@ -272,7 +273,7 @@ function assertChanges(
     grantSets: Iterable<string>[],
   ) => {
     if (!authority.canManage(counts, own, grantSets)) {
-      throw new Error(ROLE_HIERARCHY_DENIED);
+      throw new OperationError("forbidden", ROLE_HIERARCHY_DENIED);
     }
   };
   const grantsOf = (state: Snapshot, roleId: string) =>
@@ -280,7 +281,7 @@ function assertChanges(
 
   // Switching the term activates and deactivates whole boards at once.
   if (before.activeBoardTermId !== after.activeBoardTermId && !isTop) {
-    throw new Error(BOARD_TERM_SWITCH_DENIED);
+    throw new OperationError("forbidden", BOARD_TERM_SWITCH_DENIED);
   }
 
   const now = new Date();

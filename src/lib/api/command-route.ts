@@ -17,12 +17,31 @@ function refuse(status: number, error: string): Body {
   };
 }
 
+/** The body as text, or null as soon as it exceeds the limit. */
+async function readLimited(request: Request): Promise<string | null> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = request.body?.getReader();
+  for (;;) {
+    const part = await reader?.read();
+    if (part === undefined || part.done) {
+      return Buffer.concat(chunks).toString("utf8");
+    }
+    size += part.value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader?.cancel();
+      return null;
+    }
+    chunks.push(part.value);
+  }
+}
+
 async function readBody(request: Request): Promise<Body> {
   if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) {
     return refuse(413, "Przesłane dane są zbyt duże.");
   }
-  const text = await request.text();
-  if (Buffer.byteLength(text) > MAX_BODY_BYTES) {
+  const text = await readLimited(request);
+  if (text === null) {
     return refuse(413, "Przesłane dane są zbyt duże.");
   }
   try {

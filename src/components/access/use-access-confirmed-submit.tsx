@@ -20,6 +20,7 @@ import {
 import type { BatchExecutionResult } from "@/lib/access/executor";
 import { STALE_PREVIEW_MESSAGE } from "@/lib/access/messages";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
+import { refusalMessage } from "@/lib/operation-error";
 import { isRedirectError } from "@/lib/redirect-error";
 import { isRoleAuthorityError } from "@/lib/roles/messages";
 import { showActionError } from "@/lib/show-action-error";
@@ -175,7 +176,7 @@ export function useAccessConfirmedSubmit() {
         return;
       }
       showActionError(error);
-      if (error instanceof Error && error.message === STALE_PREVIEW_MESSAGE) {
+      if (refusalMessage(error) === STALE_PREVIEW_MESSAGE) {
         // Show the new diff right away instead of making the user start over.
         try {
           const preview = await state.options.preview();

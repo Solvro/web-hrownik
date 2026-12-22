@@ -28,6 +28,7 @@ import {
 import type { BatchExecutionResult } from "@/lib/access/executor";
 import { STALE_PREVIEW_MESSAGE } from "@/lib/access/messages";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
+import { refusalMessage } from "@/lib/operation-error";
 import { isRedirectError } from "@/lib/redirect-error";
 import { showActionError } from "@/lib/show-action-error";
 
@@ -109,7 +110,7 @@ export function DeleteButton({
       }
       showActionError(error_);
       setPending(false);
-      if (error_ instanceof Error && error_.message === STALE_PREVIEW_MESSAGE) {
+      if (refusalMessage(error_) === STALE_PREVIEW_MESSAGE) {
         // The platforms changed meanwhile: show the new diff, keep the dialog.
         await loadPreview();
       }

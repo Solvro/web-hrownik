@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { describeActionError, genericActionError } from "@/lib/action-error";
+import { OperationError } from "@/lib/operation-error";
 import {
   BOARD_TERM_SWITCH_DENIED,
   ROLE_HIERARCHY_DENIED,
@@ -112,5 +113,21 @@ describe("describeActionError", () => {
       title,
       description: message,
     });
+  });
+
+  it("shows a refusal whose message production stripped", () => {
+    const { digest } = new OperationError(
+      "conflict",
+      "Ta osoba ma już tę rolę.",
+    );
+    const received = Object.assign(
+      new Error(
+        "An error occurred in the Server Components render. The specific message is omitted in production builds.",
+      ),
+      { digest },
+    );
+    expect(describeActionError(received).description).toBe(
+      "Ta osoba ma już tę rolę.",
+    );
   });
 });
