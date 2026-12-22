@@ -7,7 +7,12 @@ import { roleAssignment } from "@/db/schema/roles";
 import { syncLinkedGithubProfiles } from "@/lib/access/github-profile";
 import { reattributeActivityForMember } from "@/lib/integrations/github-activity";
 import { setMemberHrNote } from "@/lib/member-hr-notes";
+import { OperationError } from "@/lib/operation-error";
 import { syncRoleAssignments } from "@/lib/roles/assignment-rows";
+import {
+  STALE_ROLES_MESSAGE,
+  roleRowsVersion,
+} from "@/lib/roles/assignment-version";
 import type { MemberFormValues } from "@/lib/schemas/members";
 import { emptyToNull } from "@/lib/utils";
 
@@ -122,14 +127,10 @@ export async function updateMemberRecord(
       where: eq(roleAssignment.memberId, memberId),
       with: { roleDefinition: true },
     });
-    await syncRoleAssignments(
-      tx,
-      existing.filter(
-        (assignment) =>
-          assignment.roleDefinition.scope !== "project" &&
-          assignment.roleDefinition.scope !== "project_team",
-      ),
-      roleAssignments.map((assignment) => ({ ...assignment, memberId })),
+    const shown = existing.filter(
+      (assignment) =>
+        assignment.roleDefinition.scope !== "project" &&
+        assignment.roleDefinition.scope !== "project_team",
     );
     if (
       values.roleAssignmentsVersion !== undefined &&
@@ -141,7 +142,11 @@ export async function updateMemberRecord(
         "roleAssignments",
       );
     }
-    await replaceRoleAssignments(tx, memberId, shown, roleAssignments);
+    await syncRoleAssignments(
+      tx,
+      shown,
+      roleAssignments.map((assignment) => ({ ...assignment, memberId })),
+    );
   }
 
   // A first link may have committed while this edit waited for the profile

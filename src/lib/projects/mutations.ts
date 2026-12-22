@@ -5,9 +5,17 @@ import { projectRepository } from "@/db/schema/github";
 import { project, projectStatus, team, teamMember } from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { deleteRulesForSubject } from "@/lib/access/state";
-import { parseFormDate, toOptionalFormDate } from "@/lib/form-dates";
+import {
+  parseFormDate,
+  toFormDate,
+  toOptionalFormDate,
+} from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
 import { syncRoleAssignments } from "@/lib/roles/assignment-rows";
+import {
+  STALE_ROLES_MESSAGE,
+  roleRowsVersion,
+} from "@/lib/roles/assignment-version";
 import type {
   ProjectDetailsValues,
   ProjectFormValues,
@@ -258,13 +266,6 @@ export function statusChangeFields(
   };
 }
 
-/** The end date only means something while the project is completed. */
-export function projectEndDate(
-  row: Pick<ProjectRow, "status" | "endedAt">,
-): Date | null {
-  return row.status === "completed" ? row.endedAt : null;
-}
-
 /** Appends a status history entry and makes it the project's status. */
 export async function addProjectStatus(
   tx: Transaction,
@@ -396,10 +397,7 @@ async function saveProjectFields(
       productionUrl: optionalColumn(values.productionUrl),
       driveFolderUrl: optionalColumn(values.driveFolderUrl),
       projectCardDriveUrl: optionalColumn(values.projectCardDriveUrl),
-      reportDriveUrl:
-        values.reportDriveUrl === undefined
-          ? implied.reportDriveUrl
-          : optionalColumn(values.reportDriveUrl),
+      reportDriveUrl: optionalColumn(values.reportDriveUrl),
       startedAt: parseFormDate(values.startedAt) ?? implied.startedAt,
       leaderboardLimit: values.leaderboardLimit,
       leaderboardIncludeExternal: values.leaderboardIncludeExternal,
@@ -457,6 +455,18 @@ export async function updateProjectDetails(
   const status = values.status ?? before.status;
   assertReportAllowed(status, values.reportDriveUrl);
   const after = await saveProjectFields(tx, before, values, {});
+  if (
+    after.status === "completed" &&
+    after.startedAt !== null &&
+    after.endedAt !== null &&
+    toFormDate(after.startedAt) > toFormDate(after.endedAt)
+  ) {
+    throw new OperationError(
+      "invalid",
+      "Data rozpoczęcia nie może być późniejsza niż data zakończenia projektu.",
+      "startedAt",
+    );
+  }
   return { before, after };
 }
 
@@ -477,8 +487,12 @@ export async function updateProjectRecord(
     productionUrl: emptyToNull(values.productionUrl),
     driveFolderUrl: emptyToNull(values.driveFolderUrl),
     projectCardDriveUrl: emptyToNull(values.projectCardDriveUrl),
+    // The form only shows the report of a completed project, so otherwise
+    // the stored link stays, as on every other path.
     reportDriveUrl:
-      values.status === "completed" ? emptyToNull(values.reportDriveUrl) : null,
+      values.status === "completed"
+        ? emptyToNull(values.reportDriveUrl)
+        : undefined,
   });
 
   const definitions =
@@ -491,11 +505,21 @@ export async function updateProjectRecord(
           ),
         });
   const definitionById = new Map(definitions.map((role) => [role.id, role]));
+  // The form lists the project-wide roles only.
+  const stored = await tx.query.roleAssignment.findMany({
+    where: eq(roleAssignment.projectId, projectId),
+    with: { roleDefinition: { columns: { scope: true } } },
+  });
+  const shown = stored.filter((row) => row.roleDefinition.scope === "project");
+  if (
+    values.projectRolesVersion !== undefined &&
+    values.projectRolesVersion !== roleRowsVersion(shown)
+  ) {
+    throw new OperationError("conflict", STALE_ROLES_MESSAGE, "projectRoles");
+  }
   await syncRoleAssignments(
     tx,
-    await tx.query.roleAssignment.findMany({
-      where: eq(roleAssignment.projectId, projectId),
-    }),
+    shown,
     values.projectRoles.map((role) => {
       const definition = definitionById.get(role.roleDefinitionId);
       if (definition?.scope !== "project") {

@@ -1,8 +1,9 @@
 import * as z from "zod";
 
 import { toOptionalFormDate } from "@/lib/form-dates";
+import { projectEndDate } from "@/lib/project-dates";
 import type { ProjectRow } from "@/lib/projects/mutations";
-import { assertReportAllowed, projectEndDate } from "@/lib/projects/mutations";
+import { assertReportAllowed } from "@/lib/projects/mutations";
 import {
   prepareCreateProject,
   prepareUpdateProjectDetails,
@@ -138,7 +139,7 @@ export const updateProjectCommand = defineCommand({
   name: "update_project",
   title: "Zmień projekt",
   description:
-    "Zmienia podane dane projektu. Pominięte pola, role, zespoły i repozytoria pozostają bez zmian. Zmiana statusu trafia do historii, zakończenie projektu ustawia datę końca, a po ponownym otwarciu nie jest zwracana (wraca po ponownym zakończeniu). Link do raportu zostaje zapisany. Zakończenie może odebrać członkom dostępy na platformach.",
+    "Zmienia podane dane projektu. Pominięte pola, role, zespoły i repozytoria pozostają bez zmian. Zmiana statusu trafia do historii, zakończenie projektu ustawia datę końca, a po ponownym otwarciu nie jest zwracana. Ponowne zakończenie ustawia dzisiejszą datę; przywrócić wcześniejszą można tylko w aplikacji, cofając wpis w historii statusów. Link do raportu zostaje zapisany. Zakończenie może odebrać członkom dostępy na platformach.",
   entityType: "project",
   idField: "projectId",
   input: z.strictObject({

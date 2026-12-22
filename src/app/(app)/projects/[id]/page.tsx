@@ -29,8 +29,7 @@ import {
   getProjectDailyActivity,
 } from "@/lib/integrations/github-activity";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
-import { toProjectStartDate } from "@/lib/project-dates";
-import { projectEndDate } from "@/lib/projects/mutations";
+import { projectEndDate, toProjectStartDate } from "@/lib/project-dates";
 import { getRoleAssignmentAccess } from "@/lib/roles/authority";
 
 const DAY_MS = 24 * 60 * 60 * 1000;

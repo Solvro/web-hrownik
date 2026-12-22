@@ -49,6 +49,11 @@ function membershipOutcome(project: ProjectRef) {
   });
 }
 
+const JOINED_IN_FUTURE =
+  "Data dołączenia nie może być w przyszłości, bo członkostwo działa od razu po zapisaniu.";
+const LEFT_IN_FUTURE =
+  "Data odejścia nie może być w przyszłości, bo członkostwo kończy się od razu.";
+
 export const createTeamCommand = defineCommand({
   name: "create_team",
   title: "Dodaj zespół",
@@ -102,7 +107,7 @@ export const addTeamMemberCommand = defineCommand({
     ),
   }),
   prepare: async (actor, { teamId, ...values }) => {
-    assertStartNotInFuture(values.joinedAt);
+    assertStartNotInFuture(values.joinedAt, "joinedAt", JOINED_IN_FUTURE);
     const { project, change } = await prepareAddTeamMember(actor, teamId, {
       joinedAt: today(),
       ...values,
@@ -130,8 +135,8 @@ export const updateTeamMemberCommand = defineCommand({
   }),
   prepare: async (actor, { teamMembershipId, ...values }) => {
     assertAnyChange(values);
-    assertStartNotInFuture(values.joinedAt);
-    assertEndNotInFuture(values.leftAt);
+    assertStartNotInFuture(values.joinedAt, "joinedAt", JOINED_IN_FUTURE);
+    assertEndNotInFuture(values.leftAt, "leftAt", LEFT_IN_FUTURE);
     const { project, change } = await prepareUpdateTeamMember(
       actor,
       teamMembershipId,

@@ -13,7 +13,8 @@ import { assignRole, endRoleAssignment } from "@/actions/roles";
 import { db } from "@/db";
 import { project, projectStatus, team } from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
-import { projectEndDate } from "@/lib/projects/mutations";
+import { projectEndDate } from "@/lib/project-dates";
+import { STALE_ROLES_MESSAGE } from "@/lib/roles/assignment-version";
 
 import { createTestMember } from "./access-helpers";
 import {
@@ -47,6 +48,32 @@ async function roleId(scope: "section" | "project_team") {
 
 async function findProject() {
   return db.query.project.findFirst({ where: eq(project.id, projectId) });
+}
+
+function ignoreRedirect(error: unknown) {
+  // A successful save redirects, which the test sees as a throw.
+  if (!String(error).includes("NEXT_REDIRECT")) {
+    throw error;
+  }
+}
+
+function projectForm(row: typeof project.$inferSelect | undefined) {
+  return {
+    name: row?.name ?? "",
+    slug: row?.slug ?? "",
+    status: "active" as const,
+    visibility: "internal" as const,
+    startedAt: "2024-01-01",
+    productionUrl: "",
+    driveFolderUrl: "",
+    projectCardDriveUrl: "",
+    reportDriveUrl: "",
+    leaderboardLimit: 5,
+    leaderboardIncludeExternal: true,
+    leaderboardIncludeBots: false,
+    repositoryIds: [],
+    projectRoles: [],
+  };
 }
 
 /** The rules the API enforces hold in the app's own forms as well. */
@@ -170,6 +197,33 @@ describe("shared rules in server actions", () => {
       endedAt,
       reportDriveUrl: "https://example.com/raport",
     });
+  });
+
+  it("keeps the report when the form saves a project that isn't completed", async () => {
+    await db
+      .update(project)
+      .set({
+        status: "suspended",
+        reportDriveUrl: "https://example.com/raport",
+      })
+      .where(eq(project.id, projectId));
+    const row = await findProject();
+    await updateProject(projectId, {
+      ...projectForm(row),
+      status: "suspended",
+    }).catch(ignoreRedirect);
+    const saved = await findProject();
+    expect(saved?.reportDriveUrl).toBe("https://example.com/raport");
+  });
+
+  it("refuses a project form opened before its roles changed", async () => {
+    const row = await findProject();
+    await expect(
+      updateProject(projectId, {
+        ...projectForm(row),
+        projectRolesVersion: "outdated",
+      }),
+    ).rejects.toThrow(STALE_ROLES_MESSAGE);
   });
 
   it("keeps project role IDs when the project form is saved", async () => {

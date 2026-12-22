@@ -20,14 +20,15 @@ import {
   listIntegrationProviders,
 } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
-import { toFormDate } from "@/lib/form-dates";
+import { toFormDate, toOptionalFormDate } from "@/lib/form-dates";
 import {
   isRepositoryRegistered,
   repositorySelectionId,
 } from "@/lib/github-repository-id";
 import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
-import { toProjectStartDate } from "@/lib/project-dates";
+import { projectEndDate, toProjectStartDate } from "@/lib/project-dates";
+import { roleRowsVersion } from "@/lib/roles/assignment-version";
 import { getRoleAssignmentAccess } from "@/lib/roles/authority";
 
 export default async function EditProjectPage({
@@ -208,6 +209,11 @@ export default async function EditProjectPage({
           leaderboardIncludeExternal: projectRow.leaderboardIncludeExternal,
           leaderboardIncludeBots: projectRow.leaderboardIncludeBots,
           repositoryIds: linkedRepoIds,
+          projectRolesVersion: roleRowsVersion(
+            projectRow.roleAssignments.filter(
+              (assignment) => assignment.roleDefinition.scope === "project",
+            ),
+          ),
           projectRoles: projectRow.roleAssignments
             .filter(
               (assignment) =>
@@ -297,9 +303,7 @@ export default async function EditProjectPage({
                   availableMembers={availableMembersTyped}
                   projectStartedAt={projectStartDate ?? undefined}
                   projectEndedAt={
-                    projectRow.endedAt === null
-                      ? undefined
-                      : toFormDate(projectRow.endedAt)
+                    toOptionalFormDate(projectEndDate(projectRow)) ?? undefined
                   }
                   firstCommitDate={
                     firstEvent === undefined

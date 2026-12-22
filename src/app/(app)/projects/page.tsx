@@ -8,8 +8,7 @@ import { db } from "@/db";
 import { project } from "@/db/schema/projects";
 import { getCurrentMember } from "@/lib/current-member";
 import { can, getMemberPermissions } from "@/lib/permissions";
-import { toProjectStartDate } from "@/lib/project-dates";
-import { projectEndDate } from "@/lib/projects/mutations";
+import { projectEndDate, toProjectStartDate } from "@/lib/project-dates";
 
 export default async function ProjectsPage() {
   const currentMember = await getCurrentMember();

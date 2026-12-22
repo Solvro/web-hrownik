@@ -249,6 +249,8 @@ export async function removeTeamMember(
   return { executions };
 }
 
+// Repository assignments have no API yet, so they still call the access
+// machinery directly instead of going through a shared operation.
 async function prepareTeamRepositories(
   teamId: string,
   projectRepositoryIds: string[],

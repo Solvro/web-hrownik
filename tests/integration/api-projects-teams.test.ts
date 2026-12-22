@@ -528,6 +528,9 @@ describe("teams", () => {
       leftAt: "2999-01-01",
     });
     expect(future.status).toBe(400);
+    expect(future.body).toMatchObject({ issues: [{ path: "leftAt" }] });
+    const fromFuture = await join({ joinedAt: "2999-01-01" });
+    expect(fromFuture.body).toMatchObject({ issues: [{ path: "joinedAt" }] });
     const empty = await call(patchMembershipRoute, id, {});
     expect(empty.status).toBe(400);
     const left = await call(patchMembershipRoute, id, { leftAt: "2025-03-01" });

@@ -37,6 +37,8 @@ export const projectFormSchema = z.object({
   leaderboardIncludeBots: z.boolean(),
   repositoryIds: z.array(z.string().trim()),
   projectRoles: z.array(projectRoleFormSchema),
+  /** Edit form only: the roles it was opened with (`roleRowsVersion`). */
+  projectRolesVersion: z.string().trim().optional(),
 });
 
 /** The project's own fields, without roles and repositories. */
