@@ -225,6 +225,16 @@ async function setDates(
   return updated;
 }
 
+/**
+ * A role withdrawn before it started is stored as starting on the day it
+ * ended: an end before the start would make the member's form unsavable.
+ */
+function startOfEndedRole(startedAt: Date, endedAt: Date): Date {
+  return startedAt > endedAt && toFormDate(startedAt) !== toFormDate(endedAt)
+    ? endedAt
+    : startedAt;
+}
+
 /** Ends an active role now. */
 export async function prepareEndRoleAssignment(
   actor: Actor,
@@ -244,7 +254,11 @@ export async function prepareEndRoleAssignment(
       if (current.endedAt !== null) {
         throw new OperationError("conflict", "Ta rola jest już zakończona.");
       }
-      return setDates(tx, roleAssignmentId, { endedAt: new Date() });
+      const now = new Date();
+      return setDates(tx, roleAssignmentId, {
+        startedAt: startOfEndedRole(current.startedAt, now),
+        endedAt: now,
+      });
     },
   };
 }
@@ -320,7 +334,11 @@ export async function prepareUpdateRoleAssignment(
       ) {
         await assertCanChangeTerm(tx, actor, current.boardTermId);
       }
-      return setDates(tx, roleAssignmentId, { startedAt, endedAt });
+      return setDates(tx, roleAssignmentId, {
+        startedAt:
+          endedAt === null ? startedAt : startOfEndedRole(startedAt, endedAt),
+        endedAt,
+      });
     },
   };
 }

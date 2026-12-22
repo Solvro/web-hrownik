@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { updateBoardTerm } from "@/actions/boards";
 import { updateMember } from "@/actions/members";
+import { endRoleAssignment } from "@/actions/roles";
 import {
   GET as getMember,
   PATCH as patchMember,
@@ -198,8 +199,42 @@ describe("upcoming board terms", () => {
     );
     expect(withdrawn.status).toBe(200);
     expect(await withdrawn.json()).toMatchObject({
-      data: { startedAt: NEXT_YEAR, endedAt: today() },
+      data: { startedAt: today(), endedAt: today() },
     });
+
+    // The member form sends ended roles back, so it has to accept this one.
+    await expect(
+      updateMember(janId, {
+        bio: "Opis",
+        roleAssignments: [
+          {
+            roleDefinitionId: helperRoleId,
+            boardTermId: upcomingTermId,
+            sectionId: "",
+            startedAt: today(),
+            endedAt: today(),
+          },
+        ],
+      }),
+    ).resolves.toBeDefined();
+  });
+
+  it("stores a next-term role ended in the app the same way", async () => {
+    const [row] = await db
+      .insert(roleAssignment)
+      .values({
+        memberId: janId,
+        roleDefinitionId: helperRoleId,
+        boardTermId: upcomingTermId,
+        startedAt: new Date(2090, 0, 1),
+      })
+      .returning();
+    await endRoleAssignment(row.id);
+    const ended = await db.query.roleAssignment.findFirst({
+      where: eq(roleAssignment.id, row.id),
+    });
+    expect(ended?.endedAt).not.toBeNull();
+    expect(ended?.startedAt).toEqual(ended?.endedAt);
   });
 
   it("moves upcoming-term dates in the member form only for the top level", async () => {
