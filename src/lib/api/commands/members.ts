@@ -14,7 +14,7 @@ import {
   studyYearOptions,
 } from "@/lib/schemas/members";
 
-import { assertRoleStart, dateInput, today } from "./dates";
+import { assertRoleStart, dateInput, defaultRoleStart } from "./dates";
 import type { WriteCommand } from "./define";
 import { defineCommand } from "./define";
 import {
@@ -134,10 +134,12 @@ export const createMemberCommand = defineCommand({
     }
     const { change, afterCommit } = await prepareCreateMember(actor, {
       ...nullToEmpty(values),
-      roleAssignments: roleAssignments.map((role) => ({
-        startedAt: today(),
-        ...role,
-      })),
+      roleAssignments: await Promise.all(
+        roleAssignments.map(async (role) => ({
+          startedAt: await defaultRoleStart(role.boardTermId),
+          ...role,
+        })),
+      ),
     });
     return { change, afterCommit, outcome: memberOutcome };
   },

@@ -14,7 +14,7 @@ import {
   assertEndNotInFuture,
   assertRoleStart,
   dateInput,
-  today,
+  defaultRoleStart,
 } from "./dates";
 import type { WriteCommand } from "./define";
 import { defineCommand } from "./define";
@@ -23,7 +23,9 @@ import { assertAnyChange, idInput, nullToEmpty } from "./input";
 export const roleTargetShape = {
   boardTermId: idInput("ID kadencji, tylko dla roli w zarządzie.").optional(),
   sectionId: idInput("ID sekcji, tylko dla roli w sekcji.").optional(),
-  projectId: idInput("ID projektu, tylko dla roli w projekcie.").optional(),
+  projectId: idInput(
+    "ID projektu (nie slug), tylko dla roli w projekcie.",
+  ).optional(),
 };
 
 /** A second target would be ignored, so it must be a mistake. */
@@ -82,7 +84,7 @@ export const assignRoleCommand = defineCommand({
     roleDefinitionId: idInput("ID definicji roli."),
     ...roleTargetShape,
     startedAt: dateInput(
-      "Data początku, domyślnie dzisiaj. Rola działa od razu po zapisaniu, więc data z przyszłości jest możliwa tylko w nadchodzącej kadencji.",
+      "Data początku, domyślnie dzisiaj (w nadchodzącej kadencji: jej początek). Rola działa od razu po zapisaniu, więc data z przyszłości jest możliwa tylko w nadchodzącej kadencji.",
     ),
     endedAt: dateInput(
       "Data końca, tylko przy dopisywaniu zakończonej roli do historii. Wymaga daty początku.",
@@ -101,7 +103,7 @@ export const assignRoleCommand = defineCommand({
     await assertRoleStart(values.startedAt, values.boardTermId);
     return {
       change: await prepareAssignRole(actor, memberId, {
-        startedAt: today(),
+        startedAt: await defaultRoleStart(values.boardTermId),
         ...values,
       }),
       outcome: assignmentOutcome,

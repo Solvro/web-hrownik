@@ -11,6 +11,7 @@ import { setMemberHrNote } from "@/lib/member-hr-notes";
 import { OperationError } from "@/lib/operation-error";
 import {
   STALE_ROLES_MESSAGE,
+  isMemberFormRole,
   roleRowsVersion,
 } from "@/lib/roles/assignment-version";
 import type { MemberFormValues } from "@/lib/schemas/members";
@@ -127,11 +128,7 @@ export async function updateMemberRecord(
       where: eq(roleAssignment.memberId, memberId),
       with: { roleDefinition: true },
     });
-    const shown = existing.filter(
-      (assignment) =>
-        assignment.roleDefinition.scope !== "project" &&
-        assignment.roleDefinition.scope !== "project_team",
-    );
+    const shown = existing.filter((assignment) => isMemberFormRole(assignment));
     if (
       values.roleAssignmentsVersion !== undefined &&
       values.roleAssignmentsVersion !== roleRowsVersion(shown)

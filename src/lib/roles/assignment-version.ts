@@ -23,5 +23,15 @@ export function roleRowsVersion(
   return createHash("sha256").update(canonical.join("\n")).digest("hex");
 }
 
+/** Roles the member form shows; project roles live with the project. */
+export function isMemberFormRole(row: {
+  roleDefinition: { scope: string };
+}): boolean {
+  return (
+    row.roleDefinition.scope !== "project" &&
+    row.roleDefinition.scope !== "project_team"
+  );
+}
+
 export const STALE_ROLES_MESSAGE =
   "Role zmieniły się od otwarcia formularza. Odśwież stronę, żeby nie cofnąć tych zmian.";

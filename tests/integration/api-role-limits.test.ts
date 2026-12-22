@@ -249,6 +249,15 @@ describe("upcoming board terms", () => {
     expect(ancient.status).toBe(400);
   });
 
+  it("starts a next-term role with its term when no date is given", async () => {
+    const response = await assign(adminSecret, {
+      boardTermId: upcomingTermId,
+    });
+    expect(await response.json()).toMatchObject({
+      data: { startedAt: "2090-01-01" },
+    });
+  });
+
   it("starts a role today when no date is given", async () => {
     const response = await assign(adminSecret, { boardTermId: activeTermId });
     expect(await response.json()).toMatchObject({
@@ -349,6 +358,37 @@ describe("sign-in data of a higher account", () => {
       await db.delete(roleDefinition).where(eq(roleDefinition.id, role.id));
       await db.delete(permissionGroup).where(eq(permissionGroup.id, group.id));
     }
+  });
+
+  it("only the top level may change a next-term board member's sign-in data", async () => {
+    await db.insert(roleAssignment).values({
+      memberId: janId,
+      roleDefinitionId: helperRoleId,
+      boardTermId: upcomingTermId,
+      startedAt: new Date(2090, 0, 1),
+    });
+    const response = await editMember(managerSecret, janId, {
+      emails: [{ email: "intruz@example.com", kind: "login" }],
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      error: UPCOMING_TERM_DENIED,
+      issues: [{ path: "emails" }],
+    });
+    const allowed = await editMember(adminSecret, janId, {
+      emails: [{ email: "jan@example.com", kind: "login" }],
+    });
+    expect(allowed.status).toBe(200);
+  });
+
+  it("guards the Discord name like the other sign-in data", async () => {
+    const response = await editMember(managerSecret, adminId, {
+      discordHandleHint: "123456789012345678",
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      issues: [{ path: "discordHandleHint" }],
+    });
   });
 
   it("leaves other edits and lower accounts alone", async () => {

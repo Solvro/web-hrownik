@@ -11,9 +11,13 @@ import type { NewMemberRoleAssignment } from "./create-member";
 
 export type RoleAssignmentField = z.infer<typeof roleAssignmentFieldSchema>;
 
-function requireTarget(value: string | undefined, message: string): string {
+function requireTarget(
+  value: string | undefined,
+  message: string,
+  field: string,
+): string {
   if (value === undefined || value === "") {
-    throw new OperationError("invalid", message);
+    throw new OperationError("invalid", message, field);
   }
   return value;
 }
@@ -36,16 +40,22 @@ export function resolveRoleTarget(
       const message = "Rola zarządowa wymaga wskazania kadencji.";
       return {
         ...none,
-        boardTermId: requireTarget(target.boardTermId, message),
+        boardTermId: requireTarget(target.boardTermId, message, "boardTermId"),
       };
     }
     case "section": {
       const message = "Rola w sekcji wymaga wskazania sekcji.";
-      return { ...none, sectionId: requireTarget(target.sectionId, message) };
+      return {
+        ...none,
+        sectionId: requireTarget(target.sectionId, message, "sectionId"),
+      };
     }
     case "project": {
       const message = "Rola projektowa wymaga wskazania projektu.";
-      return { ...none, projectId: requireTarget(target.projectId, message) };
+      return {
+        ...none,
+        projectId: requireTarget(target.projectId, message, "projectId"),
+      };
     }
     case "project_team": {
       throw new OperationError(

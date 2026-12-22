@@ -151,12 +151,20 @@ export async function prepareAssignRole(
   memberId: string,
   input: RoleAssignmentDraft,
 ): Promise<PreparedChange<RoleAssignmentRow>> {
+  // Without a project only role managers may go on; say so before anything else.
+  if ((input.projectId ?? "") === "") {
+    assertCanWriteRoles(actor);
+  }
   const values = roleAssignmentDraftSchema.parse(input);
   const role = await db.query.roleDefinition.findFirst({
     where: eq(roleDefinition.id, values.roleDefinitionId),
   });
   if (role === undefined) {
-    throw new OperationError("not_found", "Nie znaleziono roli.");
+    throw new OperationError(
+      "not_found",
+      "Nie znaleziono roli.",
+      "roleDefinitionId",
+    );
   }
   const target = resolveRoleTarget(role.scope, values);
   assertCanManageAssignment(actor, target.projectId);
@@ -280,6 +288,7 @@ export async function prepareUpdateRoleAssignment(
         throw new OperationError(
           "invalid",
           "Data końca nie może być wcześniejsza niż data początku.",
+          "endedAt",
         );
       }
       if (endedAt === null && current.endedAt !== null) {

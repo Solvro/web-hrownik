@@ -127,7 +127,8 @@ function loginsOf(emails: readonly { email: string; kind: string }[]): string {
 
 /**
  * Whoever signs in with a member's login e-mail or student index becomes that
- * member (see `getCurrentMember`). Through the API, changing them is limited
+ * member (see `getCurrentMember`); the GitHub login and Discord name decide
+ * whose accounts get the member's access. Through the API, changing them is limited
  * like handing out roles, and not allowed for the key's own owner: a key must
  * not be a way into a higher account or into its owner's session.
  */
@@ -148,6 +149,10 @@ async function assertCanChangeSignIn(
   const changesGithub =
     values.githubUsername !== undefined &&
     emptyToNull(values.githubUsername) !== current.githubUsername;
+  // A Discord scan links the account named here without asking.
+  const changesDiscord =
+    values.discordHandleHint !== undefined &&
+    emptyToNull(values.discordHandleHint) !== current.discordHandleHint;
   const changesLogin =
     values.emails !== undefined &&
     loginsOf(values.emails) !==
@@ -156,7 +161,7 @@ async function assertCanChangeSignIn(
           where: eq(memberEmail.memberId, current.id),
         }),
       );
-  if (!changesIndex && !changesLogin && !changesGithub) {
+  if (!changesIndex && !changesLogin && !changesGithub && !changesDiscord) {
     return;
   }
   // A leaked key must not become a session of its owner either.
@@ -172,24 +177,35 @@ async function assertCanChangeSignIn(
   }
   // Whoever takes over the account gets all its roles, so the same rule as
   // for handing those roles out applies: a lower rank and every grant.
+  const field = changesLogin
+    ? "emails"
+    : changesIndex
+      ? "studentIndex"
+      : changesGithub
+        ? "githubUsername"
+        : "discordHandleHint";
   const state = await snapshot(tx);
   const own = computeAuthority(state, actorId);
-  const outranked = roleIdsIncludingUpcoming(
-    state,
-    current.id,
-    new Date(),
-  ).some(
+  const now = new Date();
+  // Taking over a seat in the next board equals filling it, which only the
+  // top level may do.
+  const holdsUpcomingSeat = state.assignments.some(
+    (row) =>
+      row.memberId === current.id &&
+      row.boardTermId !== null &&
+      isUpcomingTerm(state, row.boardTermId, now),
+  );
+  if (holdsUpcomingSeat && !own.isTop) {
+    throw new OperationError("forbidden", UPCOMING_TERM_DENIED, field);
+  }
+  const outranked = roleIdsIncludingUpcoming(state, current.id, now).some(
     (roleId) => !own.canManageRole(roleId, { targetMemberId: current.id }),
   );
   if (outranked) {
     throw new OperationError(
       "forbidden",
-      "Adresy do logowania, numer indeksu i login GitHub tej osoby może zmienić tylko ktoś, kto mógłby nadać jej wszystkie role.",
-      changesLogin
-        ? "emails"
-        : changesIndex
-          ? "studentIndex"
-          : "githubUsername",
+      "Adresy do logowania, numer indeksu, login GitHub i nazwę na Discordzie tej osoby może zmienić tylko ktoś, kto mógłby nadać jej wszystkie role.",
+      field,
     );
   }
 }

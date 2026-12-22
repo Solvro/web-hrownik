@@ -1,6 +1,7 @@
 import * as z from "zod";
 
 import { db } from "@/db";
+import { toFormDate } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
 import { isUpcomingTerm, snapshot } from "@/lib/roles/hierarchy";
 
@@ -67,4 +68,27 @@ export async function assertRoleStart(
     }
   }
   assertStartNotInFuture(date, field);
+}
+
+/**
+ * Where a new role starts when no date is given: today, or the first day of
+ * an upcoming board term, so the next board's history starts with its term.
+ */
+export async function defaultRoleStart(
+  boardTermId: string | null | undefined,
+): Promise<string> {
+  if (boardTermId == null) {
+    return today();
+  }
+  return db.transaction(
+    async (tx) => {
+      const state = await snapshot(tx);
+      const term = state.terms.find(({ id }) => id === boardTermId);
+      return term?.startsAt != null &&
+        isUpcomingTerm(state, boardTermId, new Date())
+        ? toFormDate(term.startsAt)
+        : today();
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 }
