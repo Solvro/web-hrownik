@@ -122,15 +122,15 @@ export function isUpcomingTerm(
 }
 
 /**
- * The highest rank the member holds now or will hold once an upcoming board
- * term starts: what is at stake when someone else changes their account.
+ * Roles the member holds now or will hold once an upcoming board term starts:
+ * what is at stake when someone else changes their account.
  */
-export function rankIncludingUpcoming(
+export function roleIdsIncludingUpcoming(
   state: Snapshot,
   memberId: string,
   now: Date,
-): number {
-  const roleIds = [
+): string[] {
+  return [
     ...state.assignments
       .filter(
         (row) =>
@@ -144,7 +144,6 @@ export function rankIncludingUpcoming(
       .filter((row) => row.memberId === memberId)
       .map((row) => row.roleDefinitionId),
   ];
-  return Math.max(0, ...roleIds.map((id) => roleRank(state, id)));
 }
 
 /** Roles that currently give the actor authority (board roles only in the active term). */

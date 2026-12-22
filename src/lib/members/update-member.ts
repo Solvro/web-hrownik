@@ -8,6 +8,11 @@ import { syncLinkedGithubProfiles } from "@/lib/access/github-profile";
 import { toOptionalFormDate } from "@/lib/form-dates";
 import { reattributeActivityForMember } from "@/lib/integrations/github-activity";
 import { setMemberHrNote } from "@/lib/member-hr-notes";
+import { OperationError } from "@/lib/operation-error";
+import {
+  STALE_ROLES_MESSAGE,
+  roleRowsVersion,
+} from "@/lib/roles/assignment-version";
 import type { MemberFormValues } from "@/lib/schemas/members";
 import { emptyToNull } from "@/lib/utils";
 
@@ -122,16 +127,22 @@ export async function updateMemberRecord(
       where: eq(roleAssignment.memberId, memberId),
       with: { roleDefinition: true },
     });
-    await replaceRoleAssignments(
-      tx,
-      memberId,
-      existing.filter(
-        (assignment) =>
-          assignment.roleDefinition.scope !== "project" &&
-          assignment.roleDefinition.scope !== "project_team",
-      ),
-      roleAssignments,
+    const shown = existing.filter(
+      (assignment) =>
+        assignment.roleDefinition.scope !== "project" &&
+        assignment.roleDefinition.scope !== "project_team",
     );
+    if (
+      values.roleAssignmentsVersion !== undefined &&
+      values.roleAssignmentsVersion !== roleRowsVersion(shown)
+    ) {
+      throw new OperationError(
+        "conflict",
+        STALE_ROLES_MESSAGE,
+        "roleAssignments",
+      );
+    }
+    await replaceRoleAssignments(tx, memberId, shown, roleAssignments);
   }
 
   // A first link may have committed while this edit waited for the profile

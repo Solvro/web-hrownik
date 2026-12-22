@@ -31,26 +31,20 @@ export function today(now = new Date()): string {
 export function assertEndNotInFuture(
   date: string | null | undefined,
   field = "endedAt",
+  message = "Data końca nie może być w przyszłości, bo zmiana działa od razu.",
 ): void {
   if (typeof date === "string" && date > today()) {
-    throw new OperationError(
-      "invalid",
-      "Data końca nie może być w przyszłości, bo zmiana działa od razu.",
-      field,
-    );
+    throw new OperationError("invalid", message, field);
   }
 }
 
 export function assertStartNotInFuture(
   date: string | undefined,
   field = "startedAt",
+  message = "Data początku nie może być w przyszłości, bo rola działa od razu po zapisaniu.",
 ): void {
   if (date !== undefined && date > today()) {
-    throw new OperationError(
-      "invalid",
-      "Data początku nie może być w przyszłości, bo rola działa od razu po zapisaniu.",
-      field,
-    );
+    throw new OperationError("invalid", message, field);
   }
 }
 
@@ -58,6 +52,7 @@ export function assertStartNotInFuture(
 export async function assertRoleStart(
   date: string | undefined,
   boardTermId: string | null | undefined,
+  field = "startedAt",
 ): Promise<void> {
   if (date === undefined || date <= today()) {
     return;
@@ -71,5 +66,5 @@ export async function assertRoleStart(
       return;
     }
   }
-  assertStartNotInFuture(date);
+  assertStartNotInFuture(date, field);
 }

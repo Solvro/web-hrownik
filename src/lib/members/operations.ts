@@ -18,12 +18,16 @@ import { can, canEditOwnProfile } from "@/lib/permissions";
 import {
   computeAuthority,
   isUpcomingTerm,
-  rankIncludingUpcoming,
+  roleIdsIncludingUpcoming,
   snapshot,
 } from "@/lib/roles/hierarchy";
 import { UPCOMING_TERM_DENIED } from "@/lib/roles/messages";
 import type { MemberFormValues } from "@/lib/schemas/members";
-import { memberFormSchema, memberSelfEditSchema } from "@/lib/schemas/members";
+import {
+  activeRoleKey,
+  memberFormSchema,
+  memberSelfEditSchema,
+} from "@/lib/schemas/members";
 import { emptyToNull } from "@/lib/utils";
 
 import type { NewMemberRoleAssignment } from "./create-member";
@@ -70,15 +74,15 @@ function activeRoleKeys(
     "roleDefinitionId" | "boardTermId" | "sectionId" | "endedAt"
   >[],
 ): string[] {
-  return rows
-    .filter(({ endedAt }) => endedAt == null)
-    .map((row) =>
-      JSON.stringify([
-        row.roleDefinitionId,
-        row.boardTermId ?? null,
-        row.sectionId ?? null,
-      ]),
-    );
+  return rows.flatMap((row) => {
+    const key = activeRoleKey({
+      roleDefinitionId: row.roleDefinitionId,
+      boardTermId: row.boardTermId ?? undefined,
+      sectionId: row.sectionId ?? undefined,
+      endedAt: row.endedAt == null ? undefined : "ended",
+    });
+    return key === null ? [] : [key];
+  });
 }
 
 /**
@@ -140,6 +144,10 @@ async function assertCanChangeSignIn(
   const changesIndex =
     values.studentIndex !== undefined &&
     emptyToNull(values.studentIndex) !== current.studentIndex;
+  // Without a linked account the login decides whose GitHub gets their access.
+  const changesGithub =
+    values.githubUsername !== undefined &&
+    emptyToNull(values.githubUsername) !== current.githubUsername;
   const changesLogin =
     values.emails !== undefined &&
     loginsOf(values.emails) !==
@@ -148,26 +156,40 @@ async function assertCanChangeSignIn(
           where: eq(memberEmail.memberId, current.id),
         }),
       );
-  if (!changesIndex && !changesLogin) {
+  if (!changesIndex && !changesLogin && !changesGithub) {
     return;
   }
   // A leaked key must not become a session of its owner either.
-  if (actorId === current.id) {
+  if (actorId === current.id && (changesIndex || changesLogin)) {
     throw new OperationError(
       "forbidden",
       "Własnych adresów do logowania i numeru indeksu nie zmienisz kluczem API. Zrób to w aplikacji.",
       changesLogin ? "emails" : "studentIndex",
     );
   }
+  if (actorId === current.id) {
+    return;
+  }
+  // Whoever takes over the account gets all its roles, so the same rule as
+  // for handing those roles out applies: a lower rank and every grant.
   const state = await snapshot(tx);
   const own = computeAuthority(state, actorId);
-  if (
-    !own.isTop &&
-    rankIncludingUpcoming(state, current.id, new Date()) >= own.rank
-  ) {
+  const outranked = roleIdsIncludingUpcoming(
+    state,
+    current.id,
+    new Date(),
+  ).some(
+    (roleId) => !own.canManageRole(roleId, { targetMemberId: current.id }),
+  );
+  if (outranked) {
     throw new OperationError(
       "forbidden",
-      "Adresy do logowania i numer indeksu tej osoby może zmienić tylko ktoś z wyższą rolą.",
+      "Adresy do logowania, numer indeksu i login GitHub tej osoby może zmienić tylko ktoś, kto mógłby nadać jej wszystkie role.",
+      changesLogin
+        ? "emails"
+        : changesIndex
+          ? "studentIndex"
+          : "githubUsername",
     );
   }
 }

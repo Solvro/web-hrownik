@@ -16,6 +16,7 @@ import {
   canEditOwnProfile,
   getMemberPermissions,
 } from "@/lib/permissions";
+import { roleRowsVersion } from "@/lib/roles/assignment-version";
 import { getRoleAssignmentAccess } from "@/lib/roles/authority";
 import { studyYearOptions } from "@/lib/schemas/members";
 
@@ -126,6 +127,13 @@ export default async function EditMemberPage({
             email: email.email,
             kind: email.kind,
           })),
+          roleAssignmentsVersion: roleRowsVersion(
+            profile.roleAssignments.filter(
+              (assignment) =>
+                assignment.roleDefinition.scope !== "project" &&
+                assignment.roleDefinition.scope !== "project_team",
+            ),
+          ),
           roleAssignments: profile.roleAssignments
             .filter(
               (assignment) =>

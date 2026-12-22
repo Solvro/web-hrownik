@@ -54,6 +54,8 @@ export const memberFormSchema = z.object({
   // GitHub/Discord invites when adding a member who already has an account
   // (e.g. importing an existing member).
   roleAssignments: z.array(roleAssignmentFieldSchema),
+  /** Edit form only: the roles it was opened with (`roleRowsVersion`). */
+  roleAssignmentsVersion: z.string().trim().optional(),
 });
 
 /** Fields a member may change on their own profile. */
@@ -120,11 +122,6 @@ export const memberImportCommitSchema = z.array(memberImportRowSchema);
 export type MemberImportRowInput = z.infer<typeof memberImportRowSchema>;
 export type MemberImportCommitInput = z.infer<typeof memberImportCommitSchema>;
 
-/**
- * The member form knows each role's scope, so it can point at a missing
- * section or board term next to the field. Rows the member already had
- * without a section stay as they are.
- */
 /** One key per role and place, for spotting the same active role twice. */
 export function activeRoleKey(role: {
   roleDefinitionId: string;
@@ -141,6 +138,11 @@ export function activeRoleKey(role: {
     : null;
 }
 
+/**
+ * The member form knows each role's scope, so it can point at a missing
+ * section or board term next to the field. Rows the member already had
+ * without a section stay as they are.
+ */
 export function memberFormSchemaFor(
   scopeByRoleId: ReadonlyMap<string, string>,
   rolesWithoutSection: ReadonlySet<string> = new Set(),

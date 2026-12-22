@@ -124,9 +124,13 @@ export const createMemberCommand = defineCommand({
       .meta({ description: "Role w sekcjach lub zarządzie nadane od razu." }),
   }),
   prepare: async (actor, { roleAssignments = [], ...values }) => {
-    for (const role of roleAssignments) {
-      assertSingleTarget(role);
-      await assertRoleStart(role.startedAt, role.boardTermId);
+    for (const [index, role] of roleAssignments.entries()) {
+      assertSingleTarget(role, `roleAssignments.${String(index)}`);
+      await assertRoleStart(
+        role.startedAt,
+        role.boardTermId,
+        `roleAssignments.${String(index)}.startedAt`,
+      );
     }
     const { change, afterCommit } = await prepareCreateMember(actor, {
       ...nullToEmpty(values),

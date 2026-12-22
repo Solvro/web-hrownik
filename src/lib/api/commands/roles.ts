@@ -27,11 +27,15 @@ export const roleTargetShape = {
 };
 
 /** A second target would be ignored, so it must be a mistake. */
-export function assertSingleTarget(target: {
-  boardTermId?: string;
-  sectionId?: string;
-  projectId?: string;
-}): void {
+export function assertSingleTarget(
+  target: {
+    boardTermId?: string;
+    sectionId?: string;
+    projectId?: string;
+  },
+  /** Where the target fields sit in the input. */
+  prefix?: string,
+): void {
   const given = [target.boardTermId, target.sectionId, target.projectId].filter(
     (id) => id !== undefined,
   );
@@ -39,6 +43,7 @@ export function assertSingleTarget(target: {
     throw new OperationError(
       "invalid",
       "Podaj tylko jedno z pól: boardTermId, sectionId, projectId.",
+      prefix === undefined ? "boardTermId" : `${prefix}.boardTermId`,
     );
   }
 }
@@ -90,6 +95,7 @@ export const assignRoleCommand = defineCommand({
       throw new OperationError(
         "invalid",
         "Podaj datę początku zakończonej roli.",
+        "startedAt",
       );
     }
     await assertRoleStart(values.startedAt, values.boardTermId);

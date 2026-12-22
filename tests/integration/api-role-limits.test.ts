@@ -20,6 +20,10 @@ import {
   roleDefinitionPermissionGroup,
 } from "@/db/schema/roles";
 import { today } from "@/lib/api/commands/dates";
+import {
+  STALE_ROLES_MESSAGE,
+  roleRowsVersion,
+} from "@/lib/roles/assignment-version";
 import { UPCOMING_TERM_DENIED } from "@/lib/roles/messages";
 
 import { createTestMember, resetAccessTables } from "./access-helpers";
@@ -306,6 +310,47 @@ describe("sign-in data of a higher account", () => {
     });
   });
 
+  it("needs every grant of the person, not only a higher rank", async () => {
+    // Rank 1, but with a grant the manager (members + roles) doesn't hold.
+    const [group] = await db
+      .insert(permissionGroup)
+      .values({ name: `${GROUP} (projekty)` })
+      .returning();
+    await db.insert(permissionGrant).values({
+      permissionGroupId: group.id,
+      resource: "projects",
+      action: "write",
+    });
+    const [role] = await db
+      .insert(roleDefinition)
+      .values({ scope: "section", name: `${HELPER_ROLE} (projekty)` })
+      .returning();
+    await db
+      .insert(roleDefinitionPermissionGroup)
+      .values({ roleDefinitionId: role.id, permissionGroupId: group.id });
+    await db.insert(roleAssignment).values({
+      memberId: janId,
+      roleDefinitionId: role.id,
+      sectionId: sections.Backend,
+    });
+    try {
+      for (const body of [
+        { emails: [{ email: "intruz@example.com", kind: "login" }] },
+        { studentIndex: "999999" },
+        { githubUsername: "intruz" },
+      ]) {
+        const response = await editMember(managerSecret, janId, body);
+        expect(response.status).toBe(403);
+      }
+    } finally {
+      await db
+        .delete(roleAssignment)
+        .where(eq(roleAssignment.roleDefinitionId, role.id));
+      await db.delete(roleDefinition).where(eq(roleDefinition.id, role.id));
+      await db.delete(permissionGroup).where(eq(permissionGroup.id, group.id));
+    }
+  });
+
   it("leaves other edits and lower accounts alone", async () => {
     const other = await editMember(managerSecret, adminId, {
       emails: [
@@ -341,6 +386,25 @@ describe("member form and role IDs", () => {
     await updateMember(janId, {
       roleAssignments: [{ ...row, startedAt: "2026-01-02" }],
     });
+    const rows = await db.query.roleAssignment.findMany({
+      where: eq(roleAssignment.memberId, janId),
+    });
+    expect(rows.map(({ id }) => id)).toEqual([data.id]);
+  });
+
+  it("refuses a form opened before the roles changed", async () => {
+    const created = await assign(adminSecret, { boardTermId: activeTermId });
+    const { data } = (await created.json()) as {
+      data: { id: string; startedAt: string };
+    };
+    const stale = roleRowsVersion([]);
+    await expect(
+      updateMember(janId, {
+        bio: "Opis",
+        roleAssignments: [],
+        roleAssignmentsVersion: stale,
+      }),
+    ).rejects.toThrow(STALE_ROLES_MESSAGE);
     const rows = await db.query.roleAssignment.findMany({
       where: eq(roleAssignment.memberId, janId),
     });
