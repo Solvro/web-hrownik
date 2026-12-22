@@ -218,7 +218,7 @@ export async function prepareAddTeamMember(
   teamId: string,
   input: AddTeamMemberFormValues,
 ): Promise<PreparedTeamChange<TeamMemberRow>> {
-  const { joinedAt, ...values } = addTeamMemberSchema.parse(input);
+  const { joinedAt, leftAt, ...values } = addTeamMemberSchema.parse(input);
   const teamRow = await findTeam(teamId);
   assertCanManageProject(actor, teamRow.projectId);
   await assertMemberExists(values.memberId);
@@ -234,6 +234,7 @@ export async function prepareAddTeamMember(
           teamId,
           ...values,
           joinedAt: parseFormDate(joinedAt) ?? new Date(),
+          leftAt: parseFormDate(leftAt),
         });
       },
     },

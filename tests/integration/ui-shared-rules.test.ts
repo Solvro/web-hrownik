@@ -15,11 +15,8 @@ import { db } from "@/db";
 import { project, projectStatus, team } from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { projectEndDate } from "@/lib/project-dates";
-import {
-  STALE_FORM_MESSAGE,
-  STALE_ROLES_MESSAGE,
-  roleRowsVersion,
-} from "@/lib/roles/assignment-version";
+import { roleRowsVersion } from "@/lib/roles/assignment-version";
+import { STALE_FORM_MESSAGE, STALE_ROLES_MESSAGE } from "@/lib/roles/messages";
 
 import { createTestMember } from "./access-helpers";
 import {

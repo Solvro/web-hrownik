@@ -154,7 +154,7 @@ export const updateProjectCommand = defineCommand({
   name: "update_project",
   title: "Zmień projekt",
   description:
-    "Zmienia podane dane projektu. Pominięte pola, role, zespoły i repozytoria pozostają bez zmian. Zmiana statusu trafia do historii, zakończenie projektu ustawia datę końca, a po ponownym otwarciu nie jest zwracana. Ponowne zakończenie ustawia dzisiejszą datę; przywrócić wcześniejszą można tylko w aplikacji, cofając wpis w historii statusów. Link do raportu zostaje zapisany. Zakończenie może odebrać członkom dostępy na platformach.",
+    "Zmienia podane dane projektu. Pominięte pola, role, zespoły i repozytoria pozostają bez zmian. Zmiana statusu trafia do historii, zakończenie projektu ustawia datę końca, a po ponownym otwarciu nie jest zwracana (odczyt REST pokazuje zapisaną wartość, która liczy się tylko przy statusie completed). Ponowne otwarcie projektu bez daty rozpoczęcia ustawia ją na dzisiaj. Ponowne zakończenie ustawia dzisiejszą datę; przywrócić wcześniejszą można tylko w aplikacji, cofając wpis w historii statusów. Link do raportu zostaje zapisany. Zakończenie może odebrać członkom dostępy na platformach.",
   entityType: "project",
   idField: "projectId",
   input: z.strictObject({

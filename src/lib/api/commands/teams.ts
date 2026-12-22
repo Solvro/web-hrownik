@@ -1,6 +1,7 @@
 import * as z from "zod";
 
 import { toFormDate, toOptionalFormDate } from "@/lib/form-dates";
+import { OperationError } from "@/lib/operation-error";
 import type { TeamMemberRow, TeamRow } from "@/lib/projects/mutations";
 import {
   prepareAddTeamMember,
@@ -105,9 +106,20 @@ export const addTeamMemberCommand = defineCommand({
     joinedAt: dateInput(
       "Data dołączenia, najpóźniej dzisiejsza. Domyślnie dzisiaj.",
     ),
+    leftAt: dateInput(
+      "Data odejścia, tylko przy dopisywaniu zakończonego członkostwa do historii. Wymaga daty dołączenia.",
+    ),
   }),
   prepare: async (actor, { teamId, ...values }) => {
     assertStartNotInFuture(values.joinedAt, "joinedAt", JOINED_IN_FUTURE);
+    assertEndNotInFuture(values.leftAt, "leftAt", LEFT_IN_FUTURE);
+    if (values.leftAt !== undefined && values.joinedAt === undefined) {
+      throw new OperationError(
+        "invalid",
+        "Podaj datę dołączenia zakończonego członkostwa.",
+        "joinedAt",
+      );
+    }
     const { project, change } = await prepareAddTeamMember(actor, teamId, {
       joinedAt: today(),
       ...values,

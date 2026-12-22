@@ -13,11 +13,8 @@ import {
 import { OperationError } from "@/lib/operation-error";
 import { TEAM_NAME_TAKEN_MESSAGE } from "@/lib/projects/messages";
 import { syncRoleAssignments } from "@/lib/roles/assignment-rows";
-import {
-  STALE_FORM_MESSAGE,
-  STALE_ROLES_MESSAGE,
-  roleRowsVersion,
-} from "@/lib/roles/assignment-version";
+import { roleRowsVersion } from "@/lib/roles/assignment-version";
+import { STALE_FORM_MESSAGE, STALE_ROLES_MESSAGE } from "@/lib/roles/messages";
 import type {
   ProjectDetailsValues,
   ProjectFormValues,
@@ -95,9 +92,25 @@ export async function insertTeamMember(
     memberId: string;
     roleDefinitionId: string;
     joinedAt?: Date;
+    leftAt?: Date | null;
   },
 ): Promise<TeamMemberRow> {
-  await assertNotYetInTeam(tx, values);
+  const { joinedAt, leftAt } = values;
+  if (
+    joinedAt !== undefined &&
+    leftAt != null &&
+    toFormDate(leftAt) < toFormDate(joinedAt)
+  ) {
+    throw new OperationError(
+      "invalid",
+      "Data zakończenia nie może być wcześniejsza niż data dołączenia.",
+      "leftAt",
+    );
+  }
+  // A finished membership is history and may repeat an active one.
+  if (leftAt == null) {
+    await assertNotYetInTeam(tx, values);
+  }
   const [created] = await tx.insert(teamMember).values(values).returning();
   return created;
 }

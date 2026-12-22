@@ -10,10 +10,10 @@ import { setMemberHrNote } from "@/lib/member-hr-notes";
 import { OperationError } from "@/lib/operation-error";
 import { syncRoleAssignments } from "@/lib/roles/assignment-rows";
 import {
-  STALE_ROLES_MESSAGE,
   isMemberFormRole,
   roleRowsVersion,
 } from "@/lib/roles/assignment-version";
+import { STALE_ROLES_MESSAGE } from "@/lib/roles/messages";
 import type { MemberFormValues } from "@/lib/schemas/members";
 import { emptyToNull } from "@/lib/utils";
 

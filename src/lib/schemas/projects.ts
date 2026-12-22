@@ -18,7 +18,11 @@ const projectRoleFormSchema = z
   });
 
 export const projectFormSchema = z.object({
-  name: z.string().trim().min(2, "Podaj nazwę projektu").max(160),
+  name: z
+    .string()
+    .trim()
+    .min(2, "Podaj nazwę projektu, co najmniej 2 znaki")
+    .max(160),
   slug: z
     .string()
     .trim()
@@ -88,6 +92,8 @@ export const addTeamMemberSchema = z.object({
   roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
   /** Today when omitted. */
   joinedAt: optionalFormDateSchema,
+  /** For adding a past membership to the history. */
+  leftAt: optionalFormDateSchema,
 });
 
 export type AddTeamMemberFormValues = z.infer<typeof addTeamMemberSchema>;
