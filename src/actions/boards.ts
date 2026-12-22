@@ -10,6 +10,7 @@ import { OperationError } from "@/lib/operation-error";
 import { can, getMemberPermissions } from "@/lib/permissions";
 import {
   computeAuthority,
+  isPastTerm,
   isUpcomingTerm,
   snapshot,
   withRoleHierarchy,
@@ -106,9 +107,20 @@ export async function updateBoardTerm(
       const term = state.terms.find(({ id }) => id === boardTermId);
       return JSON.stringify([term?.startsAt, term?.endsAt]);
     };
+    // A term's state also depends on the active term's start, so moving one
+    // term's dates may turn another one from upcoming into past.
+    const states = (state: typeof before) =>
+      JSON.stringify(
+        state.terms.map(({ id }) => [
+          id,
+          isUpcomingTerm(state, id, now),
+          isPastTerm(state, id, now),
+        ]),
+      );
     const movesUpcoming =
       dates(before) !== dates(after) &&
-      (isUpcomingTerm(before, boardTermId, now) ||
+      (states(before) !== states(after) ||
+        isUpcomingTerm(before, boardTermId, now) ||
         isUpcomingTerm(after, boardTermId, now));
     if (
       movesUpcoming &&

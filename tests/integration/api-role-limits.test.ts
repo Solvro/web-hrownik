@@ -59,6 +59,13 @@ let upcomingTermId: string;
 let activeTermId: string;
 let helperRoleId: string;
 
+async function activeTermName() {
+  const term = await db.query.boardTerm.findFirst({
+    where: eq(boardTerm.id, activeTermId),
+  });
+  return term?.name;
+}
+
 /** A role below the board's top level that may manage people and roles. */
 async function reset() {
   await db.delete(apiKey);
@@ -240,6 +247,18 @@ describe("upcoming board terms", () => {
       where: eq(boardTerm.id, upcomingTermId),
     });
     expect(term?.startsAt).toEqual(new Date(2090, 0, 1));
+  });
+
+  it("doesn't let lower levels shift the active term past the next one", async () => {
+    session.memberId = managerId;
+    await expect(
+      updateBoardTerm(activeTermId, {
+        name: (await activeTermName()) ?? "",
+        startsAt: "2095-01-01",
+        endsAt: "",
+        description: "",
+      }),
+    ).rejects.toThrow(UPCOMING_TERM_DATES_DENIED);
   });
 
   it("lets lower levels fix the name of an upcoming term", async () => {

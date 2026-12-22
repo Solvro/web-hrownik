@@ -178,6 +178,7 @@ export const createMemberCommand = defineCommand({
           startedAt: dateInput("Data początku, domyślnie dzisiaj."),
         }),
       )
+      .max(50)
       .optional()
       .meta({ description: "Role w sekcjach lub zarządzie nadane od razu." }),
   }),
