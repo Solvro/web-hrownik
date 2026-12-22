@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { updateBoardTerm } from "@/actions/boards";
 import { updateMember } from "@/actions/members";
@@ -67,16 +67,21 @@ async function activeTermName() {
   return term?.name;
 }
 
-/** A role below the board's top level that may manage people and roles. */
-async function reset() {
-  await db.delete(apiKey);
-  await resetAccessTables();
-  sections = await resetMembersAndSections(["Backend"]);
+/** Other files share the database, so nothing of ours may stay behind. */
+async function removeFixtures() {
   for (const name of [MANAGER_ROLE, HELPER_ROLE]) {
     await db.delete(roleDefinition).where(eq(roleDefinition.name, name));
   }
   await db.delete(permissionGroup).where(eq(permissionGroup.name, GROUP));
   await db.delete(boardTerm).where(eq(boardTerm.name, UPCOMING_TERM));
+}
+
+/** A role below the board's top level that may manage people and roles. */
+async function reset() {
+  await db.delete(apiKey);
+  await resetAccessTables();
+  sections = await resetMembersAndSections(["Backend"]);
+  await removeFixtures();
 
   adminId = await getAdminMemberId();
   session.memberId = adminId;
@@ -152,6 +157,12 @@ async function readMember(secret: string, id: string) {
   };
   return data;
 }
+
+// eslint-disable-next-line vitest/require-top-level-describe -- once per file
+afterAll(async () => {
+  await resetMembersAndSections();
+  await removeFixtures();
+});
 
 describe("upcoming board terms", () => {
   beforeEach(reset);
