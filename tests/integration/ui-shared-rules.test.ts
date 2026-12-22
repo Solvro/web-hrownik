@@ -8,13 +8,17 @@ import {
   createProject,
   createTeam,
   deleteProjectStatusEntry,
+  removeTeamMember,
   updateProject,
+  updateTeamMemberDetails,
 } from "@/actions/projects";
 import { assignRole, endRoleAssignment } from "@/actions/roles";
 import { db } from "@/db";
-import { project, projectStatus, team } from "@/db/schema/projects";
+import { project, projectStatus, team, teamMember } from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
+import { toFormDate } from "@/lib/form-dates";
 import { projectEndDate } from "@/lib/project-dates";
+import { membershipVersion } from "@/lib/projects/membership-version";
 import { roleRowsVersion } from "@/lib/roles/assignment-version";
 import { STALE_FORM_MESSAGE, STALE_ROLES_MESSAGE } from "@/lib/roles/messages";
 
@@ -158,6 +162,39 @@ describe("shared rules in server actions", () => {
       where: and(eq(team.projectId, projectId), eq(team.name, "Frontend")),
     });
     expect(teams).toHaveLength(1);
+  });
+
+  it("doesn't bring back a membership ended while its row was open", async () => {
+    const teamRole = await roleId("project_team");
+    const [shown] = await db
+      .insert(teamMember)
+      .values({ teamId, memberId: janId, roleDefinitionId: teamRole })
+      .returning();
+    await removeTeamMember(shown.id);
+    const form = {
+      roleDefinitionId: teamRole,
+      joinedAt: toFormDate(shown.joinedAt),
+      leftAt: "",
+    };
+    await expect(
+      updateTeamMemberDetails(shown.id, {
+        ...form,
+        loadedVersion: membershipVersion(shown),
+      }),
+    ).rejects.toThrow(STALE_FORM_MESSAGE);
+    await expect(removeTeamMember(shown.id)).rejects.toThrow(
+      "To członkostwo w zespole jest już zakończone.",
+    );
+
+    const ended = await db.query.teamMember.findFirst({
+      where: eq(teamMember.id, shown.id),
+    });
+    expect(ended?.leftAt).not.toBeNull();
+    // A row that shows the ended membership may still resume it.
+    await updateTeamMemberDetails(shown.id, {
+      ...form,
+      loadedVersion: ended === undefined ? "" : membershipVersion(ended),
+    });
   });
 
   it("ends and reopens a project the same way as the API", async () => {

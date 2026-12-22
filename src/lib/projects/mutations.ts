@@ -228,10 +228,17 @@ export async function leaveTeam(
   tx: Transaction,
   teamMemberId: string,
 ): Promise<void> {
-  await tx
+  const left = await tx
     .update(teamMember)
     .set({ leftAt: new Date() })
-    .where(eq(teamMember.id, teamMemberId));
+    .where(and(eq(teamMember.id, teamMemberId), isNull(teamMember.leftAt)))
+    .returning({ id: teamMember.id });
+  if (left.length === 0) {
+    throw new OperationError(
+      "conflict",
+      "To członkostwo w zespole jest już zakończone.",
+    );
+  }
 }
 
 /** Deletes the team together with its access rules. */

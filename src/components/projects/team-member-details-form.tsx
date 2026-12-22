@@ -34,6 +34,7 @@ export function TeamMemberDetailsForm({
   roleDefinitionId,
   joinedAt,
   leftAt,
+  loadedVersion,
   projectStartedAt,
   projectEndedAt,
   firstCommitDate,
@@ -46,6 +47,8 @@ export function TeamMemberDetailsForm({
   roleDefinitionId: string;
   joinedAt: string;
   leftAt: string;
+  /** `membershipVersion` of the shown row. */
+  loadedVersion: string;
   projectStartedAt?: string;
   projectEndedAt?: string;
   firstCommitDate?: string;
@@ -58,6 +61,7 @@ export function TeamMemberDetailsForm({
       roleDefinitionId,
       joinedAt,
       leftAt,
+      loadedVersion,
     },
   });
 
@@ -66,8 +70,9 @@ export function TeamMemberDetailsForm({
       roleDefinitionId,
       joinedAt,
       leftAt,
+      loadedVersion,
     });
-  }, [form, joinedAt, leftAt, roleDefinitionId]);
+  }, [form, joinedAt, leftAt, loadedVersion, roleDefinitionId]);
 
   async function submit(values: TeamMemberDetailsFormValues) {
     const saved = await onSubmit(values);

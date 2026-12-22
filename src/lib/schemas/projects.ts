@@ -102,6 +102,8 @@ export const teamMemberFieldsSchema = z.object({
   roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
   joinedAt: z.string().trim().pipe(z.iso.date()),
   leftAt: optionalFormDateSchema,
+  /** App form only: the membership it was opened with (`membershipVersion`). */
+  loadedVersion: z.string().trim().optional(),
 });
 
 export const teamMemberDetailsSchema = teamMemberFieldsSchema.refine(

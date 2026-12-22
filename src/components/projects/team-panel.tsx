@@ -45,6 +45,7 @@ import {
 import type { TeamGithubChip } from "@/lib/access/github-teams-view";
 import type { AccessTargetRow } from "@/lib/access/views";
 import { CLUB_TIME_ZONE, toClubFormDate } from "@/lib/form-dates";
+import { membershipVersion } from "@/lib/projects/membership-version";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import {
@@ -321,6 +322,7 @@ export function TeamPanel({
                           ? ""
                           : toClubFormDate(memberRow.leftAt)
                       }
+                      loadedVersion={membershipVersion(memberRow)}
                       projectStartedAt={projectStartedAt}
                       projectEndedAt={projectEndedAt}
                       firstCommitDate={firstCommitDate}

@@ -15,6 +15,7 @@ import {
   computeAuthority,
   snapshot,
 } from "@/lib/roles/hierarchy";
+import { STALE_FORM_MESSAGE } from "@/lib/roles/messages";
 import type {
   AddTeamMemberFormValues,
   TeamFormInput,
@@ -28,6 +29,7 @@ import {
 } from "@/lib/schemas/projects";
 
 import { assertCanManageProject } from "./authorize";
+import { membershipVersion } from "./membership-version";
 import type { TeamMemberRow, TeamRow } from "./mutations";
 import {
   assertTeamNameFree,
@@ -260,6 +262,19 @@ export async function prepareAssignProjectMemberToTeam(
   };
 }
 
+async function assertMembershipUnchanged(
+  tx: Transaction,
+  teamMemberId: string,
+  loadedVersion: string,
+): Promise<void> {
+  const current = await tx.query.teamMember.findFirst({
+    where: eq(teamMember.id, teamMemberId),
+  });
+  if (current !== undefined && membershipVersion(current) !== loadedVersion) {
+    throw new OperationError("conflict", STALE_FORM_MESSAGE);
+  }
+}
+
 /** Changes only the given fields; a blank `leftAt` resumes the membership. */
 export async function prepareUpdateTeamMember(
   actor: Actor,
@@ -276,7 +291,10 @@ export async function prepareUpdateTeamMember(
       origin: "team.member.update",
       memberIds: [membership.memberId],
       mutate: async (tx) => {
-        const { roleDefinitionId } = values;
+        const { roleDefinitionId, loadedVersion } = values;
+        if (loadedVersion !== undefined) {
+          await assertMembershipUnchanged(tx, teamMemberId, loadedVersion);
+        }
         // An unchanged role isn't checked, so older rows can still be ended.
         if (
           roleDefinitionId !== undefined &&
