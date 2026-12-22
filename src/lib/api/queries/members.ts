@@ -27,6 +27,7 @@ import { toFormDate, toOptionalFormDate } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
 import { memberStatusOptions } from "@/lib/schemas/members";
 
+import { boardTermStates } from "./boards";
 import type { Reader } from "./shared";
 import {
   canReadPrivateMemberData,
@@ -274,13 +275,20 @@ export async function getMember(
   }
 
   const { roleAssignments, teamMemberships, ...fields } = profile;
+  const termStates = await boardTermStates();
   return {
     ...fields,
     ...(isPrivate ? await loadPrivateMemberData(memberId) : {}),
     roleAssignments: roleAssignments.map((assignment) => ({
       roleAssignmentId: assignment.id,
       role: assignment.roleDefinition,
-      boardTerm: assignment.boardTerm,
+      boardTerm:
+        assignment.boardTerm === null
+          ? null
+          : {
+              ...assignment.boardTerm,
+              state: termStates.get(assignment.boardTerm.id) ?? "past",
+            },
       section: assignment.section,
       project: assignment.project,
       startedAt: toFormDate(assignment.startedAt),
