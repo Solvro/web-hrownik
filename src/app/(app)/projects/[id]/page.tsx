@@ -118,19 +118,30 @@ export default async function ProjectPage({
   const unassignedActivityMembers = [...unassignedActivityMemberById.values()];
 
   const now = Date.now();
+  const rankingOptions = {
+    includeExternal: projectRow.leaderboardIncludeExternal,
+    includeBots: projectRow.leaderboardIncludeBots,
+  };
   const [weeklyRanking, monthlyRanking, allTimeRanking, dailyActivity] =
     await Promise.all([
       getContributorRanking(
         projectId,
         new Date(now - 7 * DAY_MS),
         projectRow.leaderboardLimit,
+        rankingOptions,
       ),
       getContributorRanking(
         projectId,
         new Date(now - 30 * DAY_MS),
         projectRow.leaderboardLimit,
+        rankingOptions,
       ),
-      getContributorRanking(projectId, undefined, projectRow.leaderboardLimit),
+      getContributorRanking(
+        projectId,
+        undefined,
+        projectRow.leaderboardLimit,
+        rankingOptions,
+      ),
       getProjectDailyActivity(projectId),
     ]);
 
