@@ -35,6 +35,8 @@ export const appNavItems: {
   label: string;
   icon: ComponentType<ComponentProps<"svg">>;
   requiredGrant?: { resource: PermissionResourceKey; action: string };
+  /** Another grant that opens the item as well. */
+  orGrant?: { resource: PermissionResourceKey; action: string };
 }[] = [
   { href: "/members", label: "Członkowie", icon: Users },
   {
@@ -51,6 +53,7 @@ export const appNavItems: {
     label: "Budżet",
     icon: Wallet,
     requiredGrant: { resource: "finances", action: "read" },
+    orGrant: { resource: "finances", action: "write" },
   },
   {
     href: "/settings/roles",

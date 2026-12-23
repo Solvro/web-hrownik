@@ -49,6 +49,8 @@ export interface BudgetEntryListItem {
   plannedAt: string | null;
   occurredAt: string | null;
   documentUrl: string | null;
+  approvedAt: Date | null;
+  version: number;
   categoryName: string;
   canEdit: boolean;
   canDelete: boolean;
@@ -99,6 +101,11 @@ function useUrlFilters() {
 function EntryMeta({ entry }: { entry: BudgetEntryListItem }) {
   return (
     <>
+      {entry.approvedAt === null ? null : (
+        <p className="text-muted-foreground text-xs">
+          Zaakceptowano {entry.approvedAt.toLocaleDateString("pl-PL")}
+        </p>
+      )}
       <p
         className={cn(
           "text-xs",
@@ -148,7 +155,7 @@ function EntryActions({ entry }: { entry: BudgetEntryListItem }) {
           size="sm"
           ariaLabel={`Usuń pozycję: ${entry.title}`}
           hasAccessProviders={false}
-          action={async () => deleteBudgetEntry(entry.id)}
+          action={async () => deleteBudgetEntry(entry.id, entry.version)}
           confirmMessage={`Na pewno usunąć pozycję "${entry.title}"? Tej operacji nie można cofnąć.`}
         >
           Usuń

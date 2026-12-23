@@ -239,6 +239,13 @@
       "when": 1798002067002,
       "tag": "0033_project_closing",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798003943606,
+      "tag": "0034_finances_budgets",
+      "breakpoints": true
     }
   ]
 }

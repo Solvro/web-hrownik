@@ -104,8 +104,10 @@ export function AppSidebar({
     (item) =>
       item.requiredGrant !== undefined &&
       !integrationHrefs.has(item.href) &&
-      grants.has(
-        grantKey(item.requiredGrant.resource, item.requiredGrant.action),
+      [item.requiredGrant, item.orGrant].some(
+        (grant) =>
+          grant !== undefined &&
+          grants.has(grantKey(grant.resource, grant.action)),
       ),
   );
 

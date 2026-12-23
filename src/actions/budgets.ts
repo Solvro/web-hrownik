@@ -68,9 +68,9 @@ export async function updateBudgetEntry(
   redirect(await budgetPath(target));
 }
 
-export async function deleteBudgetEntry(entryId: string) {
+export async function deleteBudgetEntry(entryId: string, version: number) {
   const actor = await requireCurrentActor();
-  await deleteEntryOperation(actor, entryId);
+  await deleteEntryOperation(actor, entryId, version);
   revalidateBudgets();
 }
 

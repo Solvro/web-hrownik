@@ -48,6 +48,7 @@ export function BudgetEntryForm({
   categories,
   statuses,
   actualsOnly,
+  approvedAt,
   defaultValues,
   cancelHref,
 }: {
@@ -59,6 +60,8 @@ export function BudgetEntryForm({
   statuses: BudgetEntryStatus[];
   /** An approved entry: only the actual amount, day and document change. */
   actualsOnly: boolean;
+  /** When finance approved the entry, if it did. */
+  approvedAt?: Date | null;
   defaultValues: BudgetEntryFormValues;
   cancelHref: string;
 }) {
@@ -107,9 +110,13 @@ export function BudgetEntryForm({
         <FieldGroup>
           {actualsOnly ? (
             <p className="bg-muted text-muted-foreground rounded-lg p-3 text-sm">
-              Ta pozycja jest już zaakceptowana. Możesz tylko dopisać, ile
-              naprawdę wydano lub wpłynęło, kiedy i dokument. Po zapisaniu
-              pozycja będzie poniesiona.
+              Ta pozycja została zaakceptowana
+              {approvedAt === null || approvedAt === undefined
+                ? ""
+                : ` ${approvedAt.toLocaleDateString("pl-PL")}`}{" "}
+              przez zarząd lub osobę od finansów, więc pozostałe pola są
+              zablokowane. Możesz tylko dopisać albo poprawić, ile naprawdę
+              wydano lub wpłynęło, kiedy to było i dokument.
             </p>
           ) : null}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

@@ -60,11 +60,8 @@ export const budgetEntryFormSchema = z
     } else if (values.plannedAmount === "") {
       missing("plannedAmount", "Podaj planowaną kwotę");
     }
-    if (
-      (values.plannedAt ?? "") === "" &&
-      (values.occurredAt ?? "") === "" &&
-      !statusNeedsActuals(values.status)
-    ) {
+    // The actual day is hidden for a plan, so it can't stand in for the planned one.
+    if ((values.plannedAt ?? "") === "" && !statusNeedsActuals(values.status)) {
       missing("plannedAt", "Podaj planowaną datę");
     }
   });

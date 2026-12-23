@@ -15,6 +15,7 @@ import {
   createOrganizationBudget,
   deleteBudgetCategory,
   deleteBudgetEntry,
+  listBudgetCategoriesFor,
   loadBudgetComparison,
   loadBudgetEntry,
   loadEntriesForExport,
@@ -181,7 +182,7 @@ describe("budgets", () => {
           entry(),
         ),
         updateBudgetEntry(reader, created.id, { ...entry(), version: 1 }),
-        deleteBudgetEntry(reader, created.id),
+        deleteBudgetEntry(reader, created.id, created.version),
         createBudgetCategory(reader, { name: "Nowa", type: "income" }),
         createOrganizationBudget(reader, 2026),
       ]);
@@ -208,7 +209,7 @@ describe("budgets", () => {
         createBudgetEntry(leadB, target, entry()),
         loadBudgetEntry(leadB, created.id),
         updateBudgetEntry(leadB, created.id, { ...entry(), version: 1 }),
-        deleteBudgetEntry(leadB, created.id),
+        deleteBudgetEntry(leadB, created.id, created.version),
         loadEntriesForExport(leadB, target, {}),
       ]);
       expect(await db.$count(budgetEntry)).toBe(1);
@@ -263,7 +264,7 @@ describe("budgets", () => {
       expect(updated.title).toBe("Hosting premium");
       expect(updated.plannedAmount).toBe(25_050);
       expect(updated.version).toBe(2);
-      await deleteBudgetEntry(leadA, created.id);
+      await deleteBudgetEntry(leadA, created.id, updated.version);
       expect(await db.$count(budgetEntry)).toBe(0);
     });
 
@@ -273,7 +274,9 @@ describe("budgets", () => {
         target(),
         entry({ status: "approved" }),
       );
-      await expectForbidden([deleteBudgetEntry(leadA, created.id)]);
+      await expectForbidden([
+        deleteBudgetEntry(leadA, created.id, created.version),
+      ]);
       const attempt = await updateBudgetEntry(leadA, created.id, {
         ...entry({
           title: "Zmieniony tytuł",
@@ -323,7 +326,7 @@ describe("budgets", () => {
             ...entry({ title: "Inaczej" }),
             version: created.version,
           }),
-          deleteBudgetEntry(leadA, created.id),
+          deleteBudgetEntry(leadA, created.id, created.version),
         ]);
       },
     );
@@ -341,11 +344,205 @@ describe("budgets", () => {
       expect(settled.status).toBe("settled");
       expect(settled.updatedByMemberId).toBe(admin.permissions.memberId);
       expect(settled.createdByMemberId).toBe(leadA.permissions.memberId);
-      await deleteBudgetEntry(admin, created.id);
+      await deleteBudgetEntry(admin, created.id, settled.version);
+    });
+  });
+
+  describe("approval can't be undone by a lead", () => {
+    const target = () => ({ scope: "project", projectId: projectA }) as const;
+
+    async function approvedAndIncurred() {
+      const approved = await createBudgetEntry(
+        admin,
+        target(),
+        entry({ status: "approved", plannedAmount: "100" }),
+      );
+      const { entry: incurred } = await updateBudgetEntry(leadA, approved.id, {
+        ...entry({
+          status: "incurred",
+          actualAmount: "90",
+          occurredAt: "2026-03-05",
+        }),
+        version: approved.version,
+      });
+      return incurred;
+    }
+
+    it("keeps the plan locked after the lead reported the actuals", async () => {
+      const incurred = await approvedAndIncurred();
+      expect(incurred.status).toBe("incurred");
+      expect(incurred.approvedAt).not.toBeNull();
+      // The second save: raise the plan and go back to planned.
+      const { entry: second } = await updateBudgetEntry(leadA, incurred.id, {
+        ...entry({
+          status: "planned",
+          title: "Przepisana pozycja",
+          plannedAmount: "10000",
+          actualAmount: "95,50",
+          occurredAt: "2026-03-06",
+          documentUrl: "https://drive.google.com/file/d/2",
+        }),
+        version: incurred.version,
+      });
+      expect(second).toMatchObject({
+        status: "incurred",
+        title: "Hosting",
+        plannedAmount: 10_000,
+        actualAmount: 9550,
+        occurredAt: "2026-03-06",
+        documentUrl: "https://drive.google.com/file/d/2",
+      });
+      expect(second.approvedAt).toEqual(incurred.approvedAt);
+      const view = await loadBudgetEntry(leadA, incurred.id);
+      expect(view.rights).toMatchObject({
+        canEdit: true,
+        canDelete: false,
+        actualsOnly: true,
+        statuses: ["incurred"],
+      });
+      await expectForbidden([
+        deleteBudgetEntry(leadA, incurred.id, second.version),
+      ]);
+      expect(await db.$count(budgetEntry)).toBe(1);
+    });
+
+    it("sets approved_at when finance approves or settles, clears it for planned and rejected", async () => {
+      const created = await createBudgetEntry(leadA, target(), entry());
+      expect(created.approvedAt).toBeNull();
+      const save = async (
+        current: { id: string; version: number },
+        values: Partial<BudgetEntryFormValues>,
+      ) =>
+        (
+          await updateBudgetEntry(admin, current.id, {
+            ...entry(values),
+            version: current.version,
+          })
+        ).entry;
+      const approved = await save(created, { status: "approved" });
+      expect(approved.approvedAt).not.toBeNull();
+      const incurred = await save(approved, {
+        status: "incurred",
+        actualAmount: "80",
+        occurredAt: "2026-03-05",
+      });
+      expect(incurred.approvedAt).toEqual(approved.approvedAt);
+      const rejected = await save(incurred, { status: "rejected" });
+      expect(rejected.approvedAt).toBeNull();
+      const planned = await save(rejected, { status: "planned" });
+      expect(planned.approvedAt).toBeNull();
+      const settled = await save(planned, {
+        status: "settled",
+        actualAmount: "80",
+        occurredAt: "2026-03-05",
+      });
+      expect(settled.approvedAt).not.toBeNull();
+      const backToPlan = await save(settled, { status: "planned" });
+      expect(backToPlan.approvedAt).toBeNull();
+      const direct = await createBudgetEntry(
+        admin,
+        target(),
+        entry({
+          status: "settled",
+          actualAmount: "5",
+          occurredAt: "2026-03-05",
+        }),
+      );
+      expect(direct.approvedAt).not.toBeNull();
+      const unapproved = await createBudgetEntry(
+        admin,
+        target(),
+        entry({
+          status: "incurred",
+          actualAmount: "5",
+          occurredAt: "2026-03-05",
+        }),
+      );
+      expect(unapproved.approvedAt).toBeNull();
+    });
+
+    it("still lets a lead rework an incurred entry nobody approved", async () => {
+      const created = await createBudgetEntry(
+        leadA,
+        target(),
+        entry({
+          status: "incurred",
+          actualAmount: "5",
+          occurredAt: "2026-03-05",
+        }),
+      );
+      const { entry: replanned } = await updateBudgetEntry(leadA, created.id, {
+        ...entry({ status: "planned", plannedAmount: "7" }),
+        version: created.version,
+      });
+      expect(replanned).toMatchObject({
+        status: "planned",
+        plannedAmount: 700,
+      });
+      await deleteBudgetEntry(leadA, created.id, replanned.version);
+    });
+  });
+
+  describe("hidden fields", () => {
+    it("asks for the planned day of a plan even if an actual day is filled in", async () => {
+      const target = { scope: "project", projectId: projectA } as const;
+      const error = await createBudgetEntry(
+        admin,
+        target,
+        entry({ plannedAt: "", occurredAt: "2026-03-05", actualAmount: "9" }),
+      ).catch((error_: unknown) => error_);
+      expect(error).toBeInstanceOf(Error);
+      expect(JSON.stringify((error as { issues?: unknown }).issues)).toContain(
+        "plannedAt",
+      );
+      expect(await db.$count(budgetEntry)).toBe(0);
     });
   });
 
   describe("saving", () => {
+    it("refuses to delete an entry changed since the list was shown", async () => {
+      const target = { scope: "project", projectId: projectA } as const;
+      const created = await createBudgetEntry(admin, target, entry());
+      await updateBudgetEntry(admin, created.id, {
+        ...entry({ title: "Zmieniona" }),
+        version: created.version,
+      });
+      for (const actor of [admin, leadA]) {
+        const error = await refusal(
+          deleteBudgetEntry(actor, created.id, created.version),
+        );
+        expect(error.code).toBe("conflict");
+        expect(error.message).toBe(STALE_FORM_MESSAGE);
+      }
+      expect(await db.$count(budgetEntry)).toBe(1);
+    });
+
+    it("gives forms and lists category names only, never usage counts", async () => {
+      await createBudgetEntry(
+        admin,
+        { scope: "project", projectId: projectB },
+        entry(),
+      );
+      const leadView = await loadProjectBudget(leadA, projectA);
+      expect(leadView.categories.length).toBeGreaterThan(0);
+      for (const category of leadView.categories) {
+        expect(Object.keys(category).toSorted()).toEqual([
+          "id",
+          "name",
+          "type",
+        ]);
+      }
+      const organization = await loadOrganizationBudget(reader, 2026);
+      expect(Object.keys(organization.categories[0]).toSorted()).toEqual([
+        "id",
+        "name",
+        "type",
+      ]);
+      const managed = await listBudgetCategoriesFor(admin);
+      expect(managed.some((category) => category.uses > 0)).toBe(true);
+      await expectForbidden([listBudgetCategoriesFor(leadA)]);
+    });
+
     it("refuses a save from a form opened before another save", async () => {
       const target = { scope: "project", projectId: projectA } as const;
       const created = await createBudgetEntry(admin, target, entry());
@@ -370,7 +567,7 @@ describe("budgets", () => {
     it("reports a conflict for an entry deleted meanwhile", async () => {
       const target = { scope: "project", projectId: projectA } as const;
       const created = await createBudgetEntry(admin, target, entry());
-      await deleteBudgetEntry(admin, created.id);
+      await deleteBudgetEntry(admin, created.id, created.version);
       expect(
         (
           await refusal(

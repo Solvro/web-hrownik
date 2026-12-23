@@ -54,6 +54,8 @@ const none: EntryRights = {
 export function entryRights(
   access: EntryAccess,
   status: BudgetEntryStatus,
+  /** Whether finance has approved the entry (`approved_at`), also once it is incurred. */
+  approved = false,
 ): EntryRights {
   if (access.finance) {
     return {
@@ -66,7 +68,10 @@ export function entryRights(
   if (!access.lead) {
     return none;
   }
-  if (status === "planned" || status === "incurred") {
+  // An approved plan can't be rewritten by changing it back and forth.
+  const approvedByFinance =
+    status === "approved" || (approved && status === "incurred");
+  if (!approvedByFinance && (status === "planned" || status === "incurred")) {
     return {
       canEdit: true,
       canDelete: true,
@@ -74,7 +79,7 @@ export function entryRights(
       statuses: ["planned", "incurred"],
     };
   }
-  if (status === "approved") {
+  if (approvedByFinance) {
     return {
       canEdit: true,
       canDelete: false,
@@ -95,6 +100,22 @@ export function creatableStatuses(access: EntryAccess): BudgetEntryStatus[] {
 
 export const statusExplanation =
   "Kierownik projektu może zapisać pozycję jako planowaną albo poniesioną. Zaakceptować, rozliczyć lub odrzucić ją może tylko zarząd albo osoba od finansów. Zaakceptowanej pozycji kierownik może już tylko dopisać rzeczywistą kwotę, datę i dokument.";
+
+/**
+ * What `approved_at` becomes when finance saves an entry with `status`:
+ * approving (or settling straight away) sets it, planning or rejecting clears
+ * it, and marking it incurred leaves it as it was.
+ */
+export function nextApprovedAt(
+  status: BudgetEntryStatus,
+  current: Date | null,
+  now: Date,
+): Date | null {
+  if (status === "approved" || status === "settled") {
+    return current ?? now;
+  }
+  return status === "incurred" ? current : null;
+}
 
 /** Planned, approved and rejected entries need a plan; incurred and settled ones the real amount and day. */
 export function statusNeedsActuals(status: BudgetEntryStatus): boolean {

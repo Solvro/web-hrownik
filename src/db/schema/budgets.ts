@@ -78,6 +78,9 @@ export const budgetEntry = pgTable(
     plannedAt: date("planned_at", { mode: "string" }),
     occurredAt: date("occurred_at", { mode: "string" }),
     documentUrl: text("document_url"),
+    // Set when finance approves the entry, cleared when it goes back to
+    // planned or rejected. A lead can't rewrite an approved entry's plan.
+    approvedAt: timestamp("approved_at"),
     // Bumped on every save, so a form opened before it can't overwrite it.
     version: integer("version").notNull().default(1),
     createdByMemberId: text("created_by_member_id").references(

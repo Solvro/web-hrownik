@@ -824,7 +824,7 @@ Zakres:
 - Wpisy mają kategorię, opis, status i opcjonalny link (https) do faktury, potwierdzenia lub dokumentu na Drive.
 - Widoki pokazują podsumowania liczone w SQL: planowane wpływy i wydatki, rzeczywiste wpływy i wydatki, różnicę względem planu, dostępne środki i nierozliczone pozycje. Odrzucone pozycje nigdy się nie liczą.
 
-Model danych (`src/db/schema/budgets.ts`, migracja `0031_finances_budgets`):
+Model danych (`src/db/schema/budgets.ts`, migracja `0034_finances_budgets`):
 
 ```
 budget
@@ -849,6 +849,7 @@ budget_entry
   planned_amount, actual_amount          -- bigint, grosze; null = brak
   planned_at, occurred_at                -- date (YYYY-MM-DD, bez strefy)
   document_url (nullable, https)
+  approved_at (nullable)                 -- ustawia serwer, gdy finanse akceptują (też od razu rozliczają); czyści powrót do planned/rejected
   version                                -- rośnie przy każdym zapisie (ochrona przed nieaktualnym formularzem)
   created_by_member_id, updated_by_member_id -> member.id (set null)
   created_at, updated_at
@@ -868,7 +869,7 @@ Uprawnienia (nowy zasób `finances`: `read`, `write`, etykieta „Finanse”; gr
 
 - Budżet koła widzi i zmienia tylko `finances:read` / `finances:write` (widok: `read` lub `write`).
 - Budżet projektu widzą jego kierownicy (`canManageProject`) i `finances:read`; inni członkowie nie widzą nic, także sum ani tytułów. Pozycje dodaje i zmienia kierownik swojego projektu albo `finances:write`.
-- Reguły statusów (`src/lib/budgets/rules.ts`): kierownik zapisuje pozycję jako `planned` lub `incurred`. `approved`, `settled`, `rejected` ustawia tylko `finances:write`. Kierownik nie edytuje i nie usuwa pozycji `approved`, `settled` ani `rejected`, z jednym wyjątkiem: do `approved` może dopisać rzeczywistą kwotę, datę i dokument, co zmienia ją na `incurred`. Reszta pól takiej pozycji zostaje bez zmian po stronie serwera.
+- Reguły statusów (`src/lib/budgets/rules.ts`): kierownik zapisuje pozycję jako `planned` lub `incurred`. `approved`, `settled`, `rejected` ustawia tylko `finances:write`. Kierownik nie edytuje i nie usuwa pozycji `approved`, `settled` ani `rejected`, z jednym wyjątkiem: do `approved` może dopisać rzeczywistą kwotę, datę i dokument, co zmienia ją na `incurred`. Pozycja `incurred` z `approved_at` zostaje zablokowana tak samo: kierownik poprawia tylko kwotę rzeczywistą, datę realizacji i dokument, bez zmiany reszty pól, powrotu do `planned` i usunięcia (reszta pól zostaje bez zmian po stronie serwera; formularz pokazuje je jako zablokowane, a lista i formularz informują o dacie akceptacji). Usunięcie pozycji wymaga aktualnej wersji z listy.
 - Każda operacja (odczyt i zapis) sprawdza uprawnienia na serwerze: `src/lib/budgets/operations.ts`.
 
 Przyjęte wartości domyślne (docs zostawiały je otwarte; łatwo je zmienić):
@@ -885,7 +886,7 @@ Przyjęte wartości domyślne (docs zostawiały je otwarte; łatwo je zmienić):
 - Ochrona przed nieaktualnym formularzem: pole `version` pozycji; zapis z przestarzałą wersją kończy się komunikatem „Dane zmieniły się od otwarcia formularza…”.
 - Usuwanie projektu: blokowane, dopóki jego budżet ma pozycje inne niż `planned`/`rejected`; w przeciwnym razie budżet znika razem z projektem (kaskada). Okno potwierdzenia na stronie projektu opisuje obie sytuacje.
 - Kierownik jest rozpoznawany przez `canManageProject`, więc osoba z `projects:write` bez `finances:*` też widzi budżety projektów i ma prawa kierownika.
-- Pozycja nawigacji „Budżet” tylko dla `finances:read`.
+- Pozycja nawigacji „Budżet” dla `finances:read` albo `finances:write`. Listy i formularze dostają tylko nazwy kategorii; liczniki użycia (z wszystkich budżetów) widzi wyłącznie menedżer kategorii.
 
 Zostaje otwarte:
 

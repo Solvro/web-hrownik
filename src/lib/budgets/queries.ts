@@ -251,6 +251,8 @@ export async function listBudgetEntries(
       plannedAt: budgetEntry.plannedAt,
       occurredAt: budgetEntry.occurredAt,
       documentUrl: budgetEntry.documentUrl,
+      approvedAt: budgetEntry.approvedAt,
+      version: budgetEntry.version,
       categoryId: budgetEntry.categoryId,
       categoryName: budgetCategory.name,
     })
@@ -291,7 +293,20 @@ export async function findBudgetEntry(entryId: string) {
   return rows.at(0);
 }
 
+/** What a list or a form needs. Usage counts span every budget: see `listBudgetCategoriesWithUses`. */
 export async function listBudgetCategories() {
+  return db
+    .select({
+      id: budgetCategory.id,
+      name: budgetCategory.name,
+      type: budgetCategory.type,
+    })
+    .from(budgetCategory)
+    .orderBy(asc(budgetCategory.type), asc(budgetCategory.name));
+}
+
+/** For the category manager only: counts entries of all budgets. */
+export async function listBudgetCategoriesWithUses() {
   return db
     .select({
       id: budgetCategory.id,

@@ -43,11 +43,17 @@ import {
   findOrganizationBudget,
   findProjectBudget,
   listBudgetCategories,
+  listBudgetCategoriesWithUses,
   listBudgetEntries,
   listBudgetYears,
   summarizeBudget,
 } from "./queries";
-import { creatableStatuses, entryRights, statusNeedsActuals } from "./rules";
+import {
+  creatableStatuses,
+  entryRights,
+  nextApprovedAt,
+  statusNeedsActuals,
+} from "./rules";
 
 function assertFinanceView(actor: Actor) {
   if (!canViewFinances(actor.permissions)) {
@@ -156,7 +162,11 @@ export async function loadBudgetEntry(actor: Actor, entryId: string) {
     ...found,
     target,
     access,
-    rights: entryRights(access, found.entry.status),
+    rights: entryRights(
+      access,
+      found.entry.status,
+      found.entry.approvedAt !== null,
+    ),
     categories: await listBudgetCategories(),
   };
 }
@@ -171,7 +181,14 @@ function targetOf(found: {
     : { scope: "organization", year: found.fiscalYear ?? 0 };
 }
 
+/** For the category manager, with how often each category is used. */
 export async function listBudgetCategoriesFor(actor: Actor) {
+  assertFinanceWrite(actor);
+  return listBudgetCategoriesWithUses();
+}
+
+/** Names only, for the form of someone who may write to the club budget. */
+export async function listCategoryOptionsFor(actor: Actor) {
   assertFinanceWrite(actor);
   return listBudgetCategories();
 }
@@ -333,6 +350,9 @@ export async function createBudgetEntry(
       .insert(budgetEntry)
       .values({
         ...entryColumns(values),
+        approvedAt: access.finance
+          ? nextApprovedAt(values.status, null, new Date())
+          : null,
         budgetId: owner.id,
         createdByMemberId: actor.permissions.memberId,
         updatedByMemberId: actor.permissions.memberId,
@@ -353,7 +373,11 @@ export async function updateBudgetEntry(
   }
   const access = targetAccess(actor, targetOf(found));
   assertCanView(access);
-  const rights = entryRights(access, found.entry.status);
+  const rights = entryRights(
+    access,
+    found.entry.status,
+    found.entry.approvedAt !== null,
+  );
   if (!rights.canEdit) {
     throw new OperationError("forbidden", ENTRY_LOCKED);
   }
@@ -381,6 +405,10 @@ export async function updateBudgetEntry(
     .update(budgetEntry)
     .set({
       ...entryColumns(values),
+      // Only finance decides approval; a lead's save leaves it as it was.
+      approvedAt: access.finance
+        ? nextApprovedAt(values.status, found.entry.approvedAt, new Date())
+        : undefined,
       version: sql`${budgetEntry.version} + 1`,
       updatedByMemberId: actor.permissions.memberId,
       updatedAt: new Date(),
@@ -400,25 +428,31 @@ export async function updateBudgetEntry(
   return { entry: updated, target: targetOf(found) };
 }
 
-export async function deleteBudgetEntry(actor: Actor, entryId: string) {
+/** `version` is the one the list showed, so a changed entry isn't deleted blindly. */
+export async function deleteBudgetEntry(
+  actor: Actor,
+  entryId: string,
+  version: number,
+) {
   const found = await findBudgetEntry(entryId);
   if (found === undefined) {
     throw new OperationError("not_found", "Nie znaleziono pozycji budżetu.");
   }
   const access = targetAccess(actor, targetOf(found));
   assertCanView(access);
-  if (!entryRights(access, found.entry.status).canDelete) {
+  if (
+    !entryRights(access, found.entry.status, found.entry.approvedAt !== null)
+      .canDelete
+  ) {
     throw new OperationError("forbidden", ENTRY_LOCKED);
   }
-  // The status is part of the condition: it may have been decided meanwhile.
+  if (found.entry.version !== version) {
+    throw new OperationError("conflict", STALE_FORM_MESSAGE);
+  }
+  // The version is part of the condition: it may have changed meanwhile.
   const deleted = await db
     .delete(budgetEntry)
-    .where(
-      and(
-        eq(budgetEntry.id, entryId),
-        eq(budgetEntry.status, found.entry.status),
-      ),
-    )
+    .where(and(eq(budgetEntry.id, entryId), eq(budgetEntry.version, version)))
     .returning({ id: budgetEntry.id });
   if (deleted.length === 0) {
     throw new OperationError("conflict", STALE_FORM_MESSAGE);

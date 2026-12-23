@@ -3,7 +3,7 @@ import { organizationBudgetAccess } from "@/lib/budgets/access";
 import { emptyEntryValues } from "@/lib/budgets/defaults";
 import { parseBudgetYear } from "@/lib/budgets/filters";
 import { FINANCE_WRITE_DENIED } from "@/lib/budgets/messages";
-import { listBudgetCategoriesFor } from "@/lib/budgets/operations";
+import { listCategoryOptionsFor } from "@/lib/budgets/operations";
 import { readOrRefuse } from "@/lib/budgets/page-guard";
 import { creatableStatuses } from "@/lib/budgets/rules";
 import { requireCurrentActor } from "@/lib/current-actor";
@@ -16,7 +16,7 @@ export default async function NewBudgetEntryPage({
   const year = parseBudgetYear(await searchParams);
   const actor = await requireCurrentActor();
   const categories = await readOrRefuse(async () =>
-    listBudgetCategoriesFor(actor),
+    listCategoryOptionsFor(actor),
   );
   if (categories === null) {
     return <p className="text-muted-foreground">{FINANCE_WRITE_DENIED}</p>;

@@ -64,6 +64,7 @@ export default async function EditBudgetEntryPage({
         categories={categories}
         statuses={rights.statuses}
         actualsOnly={rights.actualsOnly}
+        approvedAt={entry.approvedAt}
         cancelHref={budgetHref}
         defaultValues={{
           type: entry.type,

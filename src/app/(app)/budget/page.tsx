@@ -78,7 +78,7 @@ export default async function BudgetPage({
             <EmptyDescription>
               {access.finance
                 ? "Utwórz go, żeby zacząć planować wpływy i wydatki koła."
-                : "Zarząd albo osoba od finansów jeszcze go nie utworzyła."}
+                : "Budżet na ten rok nie został jeszcze utworzony."}
             </EmptyDescription>
           </EmptyHeader>
           {access.finance ? (

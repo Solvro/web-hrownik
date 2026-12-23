@@ -6,6 +6,7 @@ import {
   creatableStatuses,
   entryRights,
   entryYear,
+  nextApprovedAt,
 } from "@/lib/budgets/rules";
 import { csvCell, neutralizeSpreadsheetFormula, toCsv } from "@/lib/csv";
 import { budgetEntryFormSchema } from "@/lib/schemas/budgets";
@@ -63,6 +64,33 @@ describe("entryRights", () => {
   });
 });
 
+describe("entryRights for an approved entry", () => {
+  it("locks an incurred entry once finance approved it", () => {
+    expect(entryRights(lead, "incurred", true)).toEqual({
+      canEdit: true,
+      canDelete: false,
+      actualsOnly: true,
+      statuses: ["incurred"],
+    });
+    expect(entryRights(lead, "incurred", false).canDelete).toBe(true);
+    expect(entryRights(finance, "incurred", true).actualsOnly).toBe(false);
+  });
+});
+
+describe("nextApprovedAt", () => {
+  const before = new Date("2026-01-01");
+  const now = new Date("2026-02-01");
+  it("sets, keeps and clears approval", () => {
+    expect(nextApprovedAt("approved", null, now)).toBe(now);
+    expect(nextApprovedAt("settled", null, now)).toBe(now);
+    expect(nextApprovedAt("approved", before, now)).toBe(before);
+    expect(nextApprovedAt("incurred", before, now)).toBe(before);
+    expect(nextApprovedAt("incurred", null, now)).toBeNull();
+    expect(nextApprovedAt("planned", before, now)).toBeNull();
+    expect(nextApprovedAt("rejected", before, now)).toBeNull();
+  });
+});
+
 describe("entryYear", () => {
   it("counts to the day it happened, else the planned day", () => {
     expect(
@@ -100,6 +128,18 @@ describe("budgetEntryFormSchema", () => {
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path[0])).toEqual([
       "plannedAmount",
+      "plannedAt",
+    ]);
+  });
+
+  it("wants the planned day of a plan even with an actual day filled in", () => {
+    const result = budgetEntryFormSchema.safeParse({
+      ...valid,
+      plannedAt: "",
+      occurredAt: "2026-03-02",
+      actualAmount: "10",
+    });
+    expect(result.error?.issues.map((issue) => issue.path[0])).toEqual([
       "plannedAt",
     ]);
   });
