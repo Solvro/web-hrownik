@@ -27,7 +27,7 @@ describe("member activity page query", () => {
     ] as const) {
       const [proj] = await db
         .insert(project)
-        .values({ name: name, slug: `activity-page-${name}` })
+        .values({ name, slug: `activity-page-${name}` })
         .returning();
       projectIds.push(proj.id);
       const [repo] = await db
@@ -76,7 +76,9 @@ describe("member activity page query", () => {
       pageSize: 3,
     });
     expect(beta.total).toBe(2);
-    expect(beta.events.every((e) => e.projectId === projectIds[1])).toBe(true);
+    expect(
+      beta.events.every((event) => event.projectId === projectIds[1]),
+    ).toBe(true);
   });
 
   it("lists only projects the member has activity in", async () => {

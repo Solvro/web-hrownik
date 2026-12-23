@@ -56,8 +56,8 @@ describe("getContributorRanking filters", () => {
       .returning();
     memberIds = members.map((m) => m.id);
 
-    await insertEvents("JanK", memberIds[0] as string, 2, "jan");
-    await insertEvents("AnnaZ", memberIds[1] as string, 1, "anna");
+    await insertEvents("JanK", memberIds[0], 2, "jan");
+    await insertEvents("AnnaZ", memberIds[1], 1, "anna");
     await insertEvents("abbott", null, 5, "abbott");
     await insertEvents("dependabot[bot]", null, 4, "bot");
     await insertEvents("zeta", null, 3, "zeta");
@@ -65,8 +65,8 @@ describe("getContributorRanking filters", () => {
 
   afterEach(async () => {
     await db.delete(project).where(eq(project.id, projectId));
-    await db.delete(member).where(eq(member.id, memberIds[0] as string));
-    await db.delete(member).where(eq(member.id, memberIds[1] as string));
+    await db.delete(member).where(eq(member.id, memberIds[0]));
+    await db.delete(member).where(eq(member.id, memberIds[1]));
   });
 
   it("applies external/bot filters before the limit", async () => {
@@ -102,15 +102,13 @@ describe("getContributorRanking filters", () => {
   });
 
   it("drops unattributed login-less rows but keeps member ones", async () => {
-    await insertEvents(null, memberIds[0] as string, 1, "jan-null");
+    await insertEvents(null, memberIds[0], 1, "jan-null");
     await insertEvents(null, null, 3, "null-null");
     const ranking = await getContributorRanking(projectId, undefined, 10, {
       includeExternal: false,
       includeBots: false,
     });
-    const jan = ranking.find(
-      (entry) => entry.memberId === (memberIds[0] as string),
-    );
+    const jan = ranking.find((entry) => entry.memberId === memberIds[0]);
     expect(jan?.eventCount).toBe(3);
     expect(
       ranking.some(
