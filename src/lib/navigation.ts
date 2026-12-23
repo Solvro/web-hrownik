@@ -72,6 +72,7 @@ const integrationPages: Record<string, string> = {
 for (const [provider, label] of [
   ["github", "GitHub"],
   ["discord", "Discord"],
+  ["google-drive", "Dysk Google"],
 ]) {
   const href = `/settings/${provider}`;
   const parent = { href, label };

@@ -34,6 +34,7 @@ import { computeDelegations, explainDelegation } from "./authorization";
 import { isRootTarget, targetKey } from "./catalog";
 import { groupDashboardDiscrepancies } from "./dashboard";
 import type { DashboardAccessGroup } from "./dashboard";
+import { formatHandle, levelLabel } from "./describe";
 import { getVisibleDiscrepancies } from "./discrepancies";
 import { computeExpectedAccess } from "./expected";
 import { loadMemberFacts } from "./facts";
@@ -525,15 +526,20 @@ export async function listAccessTargets(
     .from(accessTarget)
     .where(eq(accessTarget.provider, provider))
     .orderBy(asc(accessTarget.label));
-  return rows.map((row) => ({
-    id: row.id,
-    kind: row.kind,
-    externalId: row.externalId,
-    label: row.label,
-    manageable: row.manageable,
-    delegationDisabled: row.delegationDisabled,
-    deleted: row.deletedAt !== null,
-  }));
+  return (
+    rows
+      // A drive removed from HRownik is gone from the pickers, not „missing".
+      .filter((row) => row.kind !== "drive" || row.deletedAt === null)
+      .map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        externalId: row.externalId,
+        label: row.label,
+        manageable: row.manageable,
+        delegationDisabled: row.delegationDisabled,
+        deleted: row.deletedAt !== null,
+      }))
+  );
 }
 
 export interface ExternalAccountException {
@@ -631,6 +637,7 @@ export async function listExternalAccounts(
       accountId: externalMembership.externalAccountId,
       label: accessTarget.label,
       kind: externalMembership.targetKind,
+      level: externalMembership.accessLevel,
     })
     .from(externalMembership)
     .innerJoin(
@@ -644,14 +651,20 @@ export async function listExternalAccounts(
     .where(
       and(
         eq(externalMembership.provider, provider),
-        inArray(externalMembership.targetKind, ["github_team", "discord_role"]),
+        inArray(externalMembership.targetKind, [
+          "github_team",
+          "discord_role",
+          "drive",
+        ]),
       ),
     );
   const teamsByAccount = new Map<string, string[]>();
   for (const row of held) {
     teamsByAccount.set(row.accountId, [
       ...(teamsByAccount.get(row.accountId) ?? []),
-      row.label,
+      row.kind === "drive"
+        ? `${row.label} (${levelLabel(row.level)})`
+        : row.label,
     ]);
   }
   const byAccount = new Map(
@@ -659,7 +672,14 @@ export async function listExternalAccounts(
       .filter(({ kind }) => kind === "unknown_account")
       .map((discrepancy) => [discrepancy.account?.accountId, discrepancy]),
   );
-  return accounts.map((account) => ({
+  // A Google address that is on no drive is only a note about someone.
+  const listed = accounts.filter(
+    (account) =>
+      provider !== "google_drive" ||
+      account.disposition === "ignored" ||
+      teamsByAccount.has(account.id),
+  );
+  return listed.map((account) => ({
     id: account.id,
     handle: account.handle,
     displayName: account.displayName,
@@ -732,7 +752,7 @@ export async function listAccessExceptions(
         ? (row.member?.fullName ??
           (row.account?.handle === null || row.account?.handle === undefined
             ? (row.account?.externalId ?? "—")
-            : `@${row.account.handle}`))
+            : formatHandle(row.account.handle)))
         : `zespół ${labels[targetKey({ provider, kind: "github_team", id: row.granteeTargetId })] ?? row.granteeTargetId}`,
     reason: row.reason,
     expiresAt: row.expiresAt,
@@ -796,7 +816,7 @@ export async function listAccessEvents(
           ? null
           : account.handle === null
             ? account.externalId
-            : `@${account.handle}`;
+            : formatHandle(account.handle);
       return {
         id: row.id,
         provider: row.provider,
@@ -873,7 +893,7 @@ export async function listOpenOperations(
       targetLabel: labels[targetKey(target)] ?? row.targetId,
       subject: formatSubject(
         row.payload.memberName,
-        handle === null ? null : `@${handle}`,
+        handle === null ? null : formatHandle(handle),
       ),
       status: row.status === "failed" ? "failed" : "pending",
       attempts: row.attempts,

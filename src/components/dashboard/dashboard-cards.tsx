@@ -1,7 +1,7 @@
 import { ArrowRight, CircleCheck, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 
-import { DashboardCardLink } from "@/components/dashboard/dashboard-card-link";
 import {
   Card,
   CardContent,
@@ -16,7 +16,6 @@ import { cn } from "@/lib/utils";
 export interface DashboardCardItem {
   href: string;
   label: string;
-  comingSoonMessage?: string;
   /** A lucide icon or a platform icon from `social-icons`. */
   icon: ComponentType<ComponentProps<"svg">>;
   summary?: { value: number | string; description: ReactNode };
@@ -148,14 +147,12 @@ function DashboardCard({
   label,
   icon: Icon,
   summary,
-  comingSoonMessage,
 }: DashboardCardItem) {
   const hasSummary = summary !== undefined;
 
   return (
-    <DashboardCardLink
+    <Link
       href={href}
-      comingSoonMessage={comingSoonMessage}
       className={cn(
         "group block w-full min-w-0 rounded-2xl text-left focus-visible:outline-none",
         hasSummary
@@ -228,6 +225,6 @@ function DashboardCard({
           </CardContent>
         )}
       </Card>
-    </DashboardCardLink>
+    </Link>
   );
 }

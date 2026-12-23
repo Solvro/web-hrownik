@@ -69,7 +69,7 @@ Resolve any returned registrations deliberately before migrating; unlinking a re
 
 Legacy registrations also reserve their stored name until an ID is recovered, so they cannot be registered again from the repository picker. Permission scans and changes resolve the current repository name by GitHub ID before using name-based API endpoints. Recovery of a legacy ID is conditional: a stale webhook or activity sync cannot overwrite an ID recovered by another request.
 
-## Integrations (Discord and GitHub)
+## Integrations (Discord, GitHub and Google Drive)
 
 Integrations are optional: a provider whose variables are missing is simply disabled. Scans never change a platform. Access changes are always shown as a diff and applied only after confirmation.
 
@@ -84,6 +84,7 @@ Integrations are optional: a provider whose variables are missing is simply disa
 | `GITHUB_WEBHOOK_SECRET`                                              | Verifies webhook deliveries.                                |
 | `GITHUB_REPORTS_REPOSITORY`, `GITHUB_REPORTS_PROJECT_NUMBER`         | Optional: tasks for the reports of completed projects.      |
 | `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`                   | OAuth, so members can link their own GitHub account.        |
+| `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | Service account that manages members of the shared drives.  |
 
 A project that isn't public gets a task without its name (generic title, link by id) unless `GITHUB_REPORTS_REPOSITORY` is private.
 
@@ -97,6 +98,16 @@ Enable the **Server Members** privileged intent. Permissions: View Channels, Cre
 - Repository permissions: Administration (read and write, for team repository permissions), Contents (read and write, to publish team sections and to dispatch the docs build), Pull requests (read and write, for protected default branches), Issues and Metadata (read). `GITHUB_REPORTS_REPOSITORY` additionally needs Issues (read and write). GitHub's Administration write permission also allows deleting repositories. HRownik never does that; it needs the permission only to set team permissions.
 - Webhook URL `<NEXT_PUBLIC_APP_URL>/api/v1/webhooks/github` with the secret from `GITHUB_WEBHOOK_SECRET`. Subscribe to: organization, membership, team, member, repository, installation, installation_repositories, push, pull_request and issues.
 - Callback URL (user authorization): `<NEXT_PUBLIC_APP_URL>/api/v1/github/oauth/callback`.
+
+### Google Drive
+
+1. In [Google Cloud Console](https://console.cloud.google.com/) create (or pick) a project and enable the **Google Drive API**.
+2. Create a service account in **IAM & Admin → Service Accounts**. It needs no IAM roles and no domain-wide delegation. Create a JSON key for it.
+3. Set `GOOGLE_SERVICE_ACCOUNT_EMAIL` to the key's `client_email` and `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` to its `private_key` (on one line, with the literal `\n` sequences).
+4. Add that address to each shared drive as **Manager**. The drive's settings, or the Workspace admin's, must allow it to add people from outside the organization.
+5. In HRownik open **Dysk Google**, paste the drive's link, add the suggested rule under **Reguły dostępu** and run a scan.
+
+HRownik identifies people by e-mail: the `@student.pwr.edu.pl` address from the member profile, or another one the board sets there. It never removes or downgrades drive managers or its own account, and never changes group, domain or link sharing.
 
 ### Publishing data
 
@@ -143,7 +154,7 @@ curl -X POST -H "Authorization: Bearer $CRON_SECRET" "$NEXT_PUBLIC_APP_URL/api/v
 
 1. Deploy with the variables above and run the migrations.
 2. Run the first scan (`access-scan`).
-3. Review the discovered accounts, proposed mappings and rules in the integration settings before applying anything. Nothing is changed on Discord or GitHub until you confirm a diff.
+3. Review the discovered accounts, proposed mappings and rules in the integration settings before applying anything. Nothing is changed on Discord, GitHub or Google Drive until you confirm a diff.
 
 ## API and MCP
 
@@ -174,7 +185,7 @@ Edits need the IDs of existing assignments. Read them with `include`, e.g. `GET 
 
 An edit changes only the fields you send; `null` clears a field. `emails` replaces the whole list; `GET /members/:id` shows it to keys that may edit it. A project's `endedAt` from REST reads only counts while its `status` is `completed` (a reopened project keeps the date of its last completion). Writes take days (`YYYY-MM-DD`, Europe/Warsaw); REST reads return timestamps, so convert them to Europe/Warsaw before taking the day. Run the server with `TZ=Europe/Warsaw` so stored days match. A role works as soon as it is saved, so start and end dates can't be in the future, except for roles in an upcoming board term. Such a role can be withdrawn before it starts by sending only an end date of today.
 
-A change that affects Discord or GitHub answers `428` and saves nothing. The response lists the platform changes. Repeat the same request with a decision for each platform:
+A change that affects Discord, GitHub or Google Drive answers `428` and saves nothing. The response lists the platform changes. Repeat the same request with a decision for each platform:
 
 ```json
 {

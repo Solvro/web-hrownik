@@ -54,7 +54,7 @@ import {
 import {
   computeFindings,
   isExecutable,
-  planUnknownAccountRemoval,
+  planUnknownAccountRemovals,
 } from "@/lib/access/plan";
 import { findRepoMismatch } from "@/lib/access/providers/github-repos";
 import { getAccessProvider } from "@/lib/access/providers/registry";
@@ -200,12 +200,8 @@ async function suggestedOperations(
     const account = context.accounts.find(
       ({ id }) => id === identity.accountId,
     );
-    const removal =
-      account?.memberId === null
-        ? planUnknownAccountRemoval(context, account)
-        : null;
-    if (removal !== null) {
-      operations.push(removal);
+    if (account?.memberId === null) {
+      operations.push(...planUnknownAccountRemovals(context, account));
     }
   }
   // Provider-specific discrepancies (e.g. GitHub repo permissions) carry

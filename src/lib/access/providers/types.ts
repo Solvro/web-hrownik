@@ -228,6 +228,15 @@ export interface AccessProvider {
    */
   targetHasElevatedPermissions?: (target: TargetState) => boolean;
   /**
+   * Links default accounts to members who have none, when the platform's
+   * identity follows from member data (a student e-mail). Database only:
+   * it runs inside previewed mutations and full scans.
+   */
+  ensureIdentities?: (
+    executor: DatabaseExecutor,
+    memberIds: readonly string[] | "all",
+  ) => Promise<void>;
+  /**
    * Stores `ScanResult.extra` (e.g. GitHub team → repo permissions) inside
    * the transaction that publishes the snapshot.
    */

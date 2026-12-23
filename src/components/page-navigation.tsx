@@ -162,7 +162,7 @@ export function AppNavigation({
   // Project leads can access discrepancies, but not the integration overview.
   const items =
     !canViewIntegrationOverview &&
-    /^\/settings\/(?:github|discord)\//.test(pathname)
+    /^\/settings\/(?:github|discord|google-drive)\//.test(pathname)
       ? routeItems?.slice(1)
       : routeItems;
   return items === undefined ? null : <PageNavigation items={items} />;

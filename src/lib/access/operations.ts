@@ -189,6 +189,10 @@ async function planChange<T>(
   const factsBefore = await loadMemberFacts(tx, existingIds);
   const rulesBefore = await loadAccessRules(tx);
   const reposBefore = await loadRepoLabels(tx);
+  // Before the mutation, so that members it doesn't affect show no changes.
+  for (const provider of providers) {
+    await provider.ensureIdentities?.(tx, existingIds);
+  }
   const snapshotsBefore = new Map<AccessProviderKey, ProviderSnapshot>();
   for (const provider of providers) {
     snapshotsBefore.set(
@@ -211,10 +215,13 @@ async function planChange<T>(
   const result = await guardRoleHierarchy(tx, actorMemberId, mutate);
 
   const createdIds = scope.createdMemberIds?.(result) ?? [];
-  const factsAfter = await loadMemberFacts(
-    tx,
-    existingIds === "all" ? "all" : [...existingIds, ...createdIds],
-  );
+  const affectedIds =
+    existingIds === "all" ? "all" : [...existingIds, ...createdIds];
+  // Again, for created members and changed e-mails.
+  for (const provider of providers) {
+    await provider.ensureIdentities?.(tx, affectedIds);
+  }
+  const factsAfter = await loadMemberFacts(tx, affectedIds);
   // Deleted members only appear before, created ones only after.
   const memberIds = [
     ...new Set([...factsBefore, ...factsAfter].map(({ memberId }) => memberId)),

@@ -1,5 +1,6 @@
 import { discordProvider } from "./discord";
 import { githubAccessProvider } from "./github";
+import { googleDriveProvider } from "./google-drive";
 import type { AccessProvider } from "./types";
 
 /**
@@ -10,4 +11,5 @@ import type { AccessProvider } from "./types";
 export const builtInProviders: AccessProvider[] = [
   discordProvider,
   githubAccessProvider,
+  googleDriveProvider,
 ];

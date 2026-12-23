@@ -699,30 +699,33 @@ Konfiguracja wykorzystuje `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG
 - obsługa zdarzeń `organization`, `membership`, `team`, `member`, `repository`, `installation*` w `src/app/api/v1/webhooks/github/route.ts` (rozbitym na handlery w `src/lib/integrations/github-webhooks/`),
 - `src/app/(app)/settings/github/{accounts,teams,discrepancies,exceptions,history}/page.tsx`, komponenty w `src/components/github/` i wspólne w `src/components/access/`.
 
-## Faza 7 — Dysk Google: dysk współdzielony i rozbieżności
+## Faza 7 — Dysk Google: dysk współdzielony i rozbieżności ✅ zrobione
+
+Provider `google_drive` na wspólnym mechanizmie dostępów (bez migracji bazy — dyski to wiersze `access_target` rodzaju `drive`). Instrukcja dla właściciela jest w README („Google Drive").
 
 ### Konfiguracja
 
-- Konto serwisowe Google Cloud z włączonym Drive API; env `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`. Biblioteka: `@googleapis/drive` + `google-auth-library`.
-- **Bez domain-wide delegation**: konto serwisowe dodawane jako „Menedżer" dysku współdzielonego koła (i ewentualnych kolejnych dysków). `/settings/google-drive` pokazuje adres konta serwisowego z „Kopiuj" i instrukcją; `getHealth()` sprawdza dostęp (`drives.get`).
-- HRownik nie tworzy dysków — rejestruje istniejące przez wklejenie linku (ID z URL-a, nazwa → `target_label`).
+- Konto serwisowe Google Cloud z włączonym Drive API; env `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` (może być w jednej linii z `\n`). Biblioteka: `@googleapis/drive` + `google-auth-library`. Bez tych zmiennych integracja jest wyłączona i niewidoczna.
+- **Bez domain-wide delegation**: konto serwisowe dodawane jako „Menedżer" każdego dysku. `/settings/google-drive` pokazuje adres konta z „Kopiuj" i instrukcją; `getHealth()` sprawdza logowanie i każdy dysk (`drives.get`).
+- HRownik nie tworzy dysków — rejestruje istniejące po wklejeniu linku lub ID i sprawdzeniu, że jest ich Menedżerem. „Usuń z HRownika" kasuje reguły, wyjątki i zapamiętany stan tego dysku; na samym dysku nic się nie zmienia.
 
-### Konto studenckie jako tożsamość (issue #11)
+### Tożsamość (issue #11)
 
-- Domyślna tożsamość Google = **adres studencki** członka (`@student.pwr.edu.pl`) z `member_email` (z logowania USOS, z importu Eventownika); gdy go brak, a znany jest indeks — propozycja `<indeks>@student.pwr.edu.pl` do zatwierdzenia (rozbieżność `missing_identity` z akcją „Użyj adresu studenckiego").
-- Zarząd może wskazać inny adres (np. dla doktorantów / absolwentów — członków honorowych); „Połącz Google" (OAuth) jako opcja dla członka.
+- Tożsamość to adres e-mail konta Google (małymi literami). Domyślnie HRownik sam wiąże z członkiem konto, które już jest na dysku pod jednym z jego e-maili, a w braku takiego — jego adres `@student.pwr.edu.pl` z `member_email`. Adresu odłączonego przez zarząd nie wiąże ponownie.
+- Gdy członek nie ma adresu studenckiego, a ma numer indeksu, rozbieżność `missing_identity` proponuje `<indeks>@student.pwr.edu.pl` — zatwierdza zarząd (indeks członek edytuje sam, więc nie wiążemy go automatycznie).
+- Zarząd może ustawić inny adres na profilu członka („Dostępy"); stary traci dostęp po zatwierdzeniu diffu.
 
-### Dysk współdzielony (issue #11)
+### Dyski i dostępy
 
-- Reguła: `member_status ≠ inactive` → `drive` (dysk współdzielony koła), poziom domyślny `writer` (konfigurowalny).
-- Skan: `permissions.list` (`supportsAllDrives: true`) → `external_membership` z `permissionId` w `external_ref`; adresy bez członka → `unknown_account` (konta organizacyjne/goście → „Ignoruj").
-- Akcje: „Dodaj do dysku" (`permissions.create`, `sendNotificationEmail: true`), „Usuń z dysku" (`permissions.delete` po `permissionId`), „Zmień poziom" (`permissions.update`).
-- Rozszerzenie (po zakresie issue): kolejne dyski/foldery z regułami dla projektów, sekcji, zarządu; istniejące `project.drive_folder_url` podpowiada regułę na stronie projektu (karta „Dysk").
+- Domyślna reguła dla każdego dysku (propozycja na `/settings/google-drive/mappings`, jak na innych platformach): status `new`, `active` lub `honorary` → `writer`. Można ją zmienić albo dodać inne reguły (`reader`, `commenter`, `writer`, `fileOrganizer`, `organizer`); `organizer` zatwierdza zawsze zarząd.
+- Skan czyta wszystkie strony `permissions.list` każdego dysku; błąd jednego dysku unieważnia cały skan i zostaje poprzedni stan.
+- Akcje: dodanie (z powiadomieniem e-mail od Google), usunięcie i zmiana poziomu, zawsze po zatwierdzonym diffie, z ponownym odczytem przed wykonaniem.
+- HRownik nigdy nie usuwa ani nie obniża menedżerów dysku (`organizer`) i własnego konta. Dostęp grup, domen i „każdy z linkiem" tylko pokazuje.
 
-### Pliki
+### Poza zakresem (na później)
 
-- `src/lib/integrations/google-drive.ts` (`getDriveClient`, `getDriveResource`, `listPermissions`, `createPermission`, `updatePermission`, `deletePermission`),
-- `src/lib/access/providers/google-drive.ts`, `src/app/(app)/settings/google-drive/page.tsx`.
+- „Połącz Google" (OAuth) do samodzielnego ustawienia adresu przez członka.
+- Foldery i uprawnienia do pojedynczych plików; podpowiadanie reguł z `project.drive_folder_url`.
 - Jeśli „grupka" z onboardingu okaże się Grupą Google, może zostać kolejną platformą w tym samym mechanizmie (wymaga Workspace + Admin SDK).
 
 ## Faza 8 — Publikowanie danych HRownika (README, `.github`, strona, docs)
@@ -998,7 +1001,6 @@ Do zbadania przed planowaniem szczegółów:
 - Jaki jest faktyczny cel „grupki" w onboardingu?
 - Jakie tech-stacki/template-repo mają być dostępne przy tworzeniu nowego projektu (Faza 9)?
 - Bezpośrednie API Eventownika (Faza 4.2) — wymaga kluczy API/webhooków po stronie Eventownika.
-- Jaki domyślny poziom dostępu do dysku współdzielonego koła (`writer` / `fileOrganizer`) i czy członkowie honorowi mają go zachować (Faza 7)?
 - Jakie dane ma zawierać `.github-private` (pełna lista członków? kontakty?) i kto z zespołu ma trafiać do sekcji README — wszyscy czy tylko osoby z `show_on_website` (Faza 8)?
 - Gdzie przechowywać zdjęcia członków po odejściu od Directusa (Faza 8)?
 - Czy Coolify pozwala zarządzać członkami zespołów przez API, czy lepiej oprzeć dostęp o Solvro Auth (Faza 12)?

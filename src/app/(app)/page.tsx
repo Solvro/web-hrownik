@@ -2,7 +2,6 @@ import { inArray } from "drizzle-orm";
 
 import {
   appNavItems,
-  googleDrivePlaceholder,
   integrationSettingsHref,
 } from "@/components/app-nav-items";
 import type { DashboardCardItem } from "@/components/dashboard/dashboard-cards";
@@ -114,16 +113,6 @@ export default async function DashboardPage() {
       };
     },
   );
-  if (can(permissions, "integrations", "read")) {
-    integrations.push({
-      ...googleDrivePlaceholder,
-      icon: GoogleDriveIcon,
-      summary: {
-        value: "Wkrótce",
-        description: "Integracja z Dyskiem Google",
-      },
-    });
-  }
   const integrationHrefs = new Set(
     accessSummary.map(({ key }) => integrationSettingsHref(key)),
   );

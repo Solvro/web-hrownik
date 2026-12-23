@@ -1,5 +1,11 @@
 import * as z from "zod";
 
+/** The history page of a platform. */
+export function historyHref(provider: string) {
+  // Route segments use dashes: `google_drive` lives at `google-drive`.
+  return `/settings/${provider.replaceAll("_", "-")}/history`;
+}
+
 /** The person filter of the history pages (`?osoba=`); anything but an id is ignored. */
 export function parseHistoryPerson(value?: string) {
   const parsed = z.uuid().safeParse(value);
@@ -7,5 +13,5 @@ export function parseHistoryPerson(value?: string) {
 }
 
 export function memberHistoryHref(provider: string, memberId: string) {
-  return `/settings/${provider}/history?osoba=${memberId}`;
+  return `${historyHref(provider)}?osoba=${memberId}`;
 }

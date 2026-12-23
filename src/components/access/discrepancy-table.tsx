@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { KeepRepoPermissionDialog } from "@/components/access/keep-repo-permission-dialog";
 import { OperationIcon } from "@/components/access/operation-icon";
 import { GitHubRepoLink } from "@/components/github-repo-link";
+import { UseProposedAddressButton } from "@/components/google-drive/google-address";
 import { ListFilters } from "@/components/list-filters";
 import { ListPagination } from "@/components/list-pagination";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -118,6 +119,25 @@ function keepRepoProps(discrepancy: Discrepancy) {
     : null;
 }
 
+const WRAPPING_BUTTON =
+  "md:h-auto md:min-h-8 md:max-w-full md:shrink md:text-left md:whitespace-normal";
+
+/**
+ * Without a Google address nothing can run yet; the row offers to confirm
+ * the proposed one instead.
+ */
+function operationsOf(discrepancy: Discrepancy) {
+  return discrepancy.provider === "google_drive" &&
+    discrepancy.kind === "missing_identity"
+    ? []
+    : discrepancy.operations;
+}
+
+function proposedAddress(discrepancy: Discrepancy): string | null {
+  const address = discrepancy.details?.proposedIdentity;
+  return typeof address === "string" ? address : null;
+}
+
 /**
  * Discrepancies between expected and actual access, with filters, multi
  * selection and „Wykonaj sugerowane" (the first suggested operation of
@@ -128,6 +148,7 @@ export function DiscrepancyTable({
   labels,
   canApply,
   canConfigure = false,
+  canLink = false,
   showMember = true,
   initialArea = null,
 }: {
@@ -136,6 +157,8 @@ export function DiscrepancyTable({
   canApply: boolean;
   /** May add exceptions („Zostaw"). */
   canConfigure?: boolean;
+  /** Whether proposed account addresses may be confirmed (the board). */
+  canLink?: boolean;
   showMember?: boolean;
   /** Preselected GitHub area, from the overview's links. */
   initialArea?: DiscrepancyArea | null;
@@ -177,7 +200,8 @@ export function DiscrepancyTable({
   const kinds = [...new Set(discrepancies.map((row) => row.kind))];
   const { rows, pagination, setPage } = useListPagination(filtered);
   const selectable = rows.filter(
-    (row) => row.operations.length > 0 && !isInviteRefused(row.operations[0]),
+    (row) =>
+      operationsOf(row).length > 0 && !isInviteRefused(row.operations[0]),
   );
   const selectedRows = selectable.filter((row) => selected.has(row.key));
 
@@ -253,7 +277,7 @@ export function DiscrepancyTable({
             type="button"
             disabled={pending || selectedRows.length === 0}
             onClick={() => {
-              void apply(selectedRows.map((row) => row.operations[0])).then(
+              void apply(selectedRows.map((row) => operationsOf(row)[0])).then(
                 (applied) => {
                   if (applied) {
                     setSelected(new Set());
@@ -267,7 +291,8 @@ export function DiscrepancyTable({
           </Button>
         ) : null}
       </ListFilters>
-      <Table>
+      {/* Wraps on wider screens, so that the actions stay in view. */}
+      <Table className="md:[&_td]:whitespace-normal">
         <TableHeader>
           <TableRow>
             {canApply ? (
@@ -307,7 +332,7 @@ export function DiscrepancyTable({
               <TableRow key={discrepancy.key}>
                 {canApply ? (
                   <TableCell>
-                    {discrepancy.operations.length === 0 ||
+                    {operationsOf(discrepancy).length === 0 ||
                     isInviteRefused(discrepancy.operations[0]) ? null : (
                       <Checkbox
                         aria-label="Zaznacz"
@@ -372,7 +397,7 @@ export function DiscrepancyTable({
                 <TableCell className="text-sm">
                   {actualText(discrepancy)}
                 </TableCell>
-                <TableCell className="text-muted-foreground min-w-56 text-xs whitespace-normal">
+                <TableCell className="text-muted-foreground min-w-32 text-xs whitespace-normal">
                   <p>{reasonText(discrepancy)}</p>
                   {discrepancy.candidates.length === 0 ? null : (
                     <p>
@@ -386,12 +411,22 @@ export function DiscrepancyTable({
                 {canApply ? (
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
-                      {discrepancy.operations.map((operation, index) => (
+                      {canLink &&
+                      discrepancy.memberId !== null &&
+                      proposedAddress(discrepancy) !== null ? (
+                        <UseProposedAddressButton
+                          memberId={discrepancy.memberId}
+                          address={proposedAddress(discrepancy) ?? ""}
+                          className={WRAPPING_BUTTON}
+                        />
+                      ) : null}
+                      {operationsOf(discrepancy).map((operation, index) => (
                         <Button
                           // eslint-disable-next-line react/no-array-index-key
                           key={index}
                           type="button"
                           size="sm"
+                          className={WRAPPING_BUTTON}
                           variant={
                             isDestructiveOperation(operation)
                               ? "destructive"
