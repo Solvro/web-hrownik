@@ -1,5 +1,5 @@
 import { asc, desc, eq } from "drizzle-orm";
-import { FileWarning, Pencil } from "lucide-react";
+import { FileWarning, Pencil, Wallet } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
@@ -24,6 +24,11 @@ import { knowledgeArticle } from "@/db/schema/knowledge";
 import { project } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
 import { listIntegrationProviders } from "@/lib/access/views";
+import { projectBudgetAccess } from "@/lib/budgets/access";
+import {
+  countProjectBudgetCommitments,
+  findProjectBudget,
+} from "@/lib/budgets/queries";
 import { getCurrentMember } from "@/lib/current-member";
 import { toOptionalFormDate } from "@/lib/form-dates";
 import {
@@ -98,6 +103,17 @@ export default async function ProjectPage({
         eq(knowledgeArticle.projectId, projectId),
       )
     : 0;
+  const canSeeBudget =
+    permissions !== null && projectBudgetAccess(permissions, projectId).canView;
+  // Only what the viewer may see of the budget is mentioned before deleting.
+  const budgetDeletionNote =
+    canWriteProjects &&
+    canSeeBudget &&
+    (await findProjectBudget(projectId)) !== undefined
+      ? (await countProjectBudgetCommitments(projectId)) > 0
+        ? " Budżet projektu ma pozycje zaakceptowane, poniesione lub rozliczone, więc projektu nie da się usunąć, dopóki ich nie usuniesz albo nie odrzucisz."
+        : " Razem z projektem zniknie jego budżet (planowane i odrzucone pozycje)."
+      : "";
   const projectRoleDefinitions = await db.query.roleDefinition.findMany({
     where: eq(roleDefinition.scope, "project_team"),
     orderBy: asc(roleDefinition.name),
@@ -254,6 +270,14 @@ export default async function ProjectPage({
           </p>
         </div>
         <div className="flex flex-col gap-2 min-[360px]:flex-row sm:flex-row">
+          {canSeeBudget ? (
+            <Button asChild variant="outline">
+              <Link href={`/projects/${projectRow.slug}/budget`}>
+                <Wallet />
+                Budżet
+              </Link>
+            </Button>
+          ) : null}
           {canManage ? (
             <Button asChild variant="outline">
               <Link
@@ -270,7 +294,7 @@ export default async function ProjectPage({
               action={deleteProject.bind(null, projectId)}
               preview={previewDeleteProject.bind(null, projectId)}
               hasAccessProviders={hasAccessProviders}
-              confirmMessage={`Na pewno usunąć projekt "${projectRow.name}"? ${articleCount === 0 ? "" : `Razem z nim usuniesz z bazy wiedzy ${declineNumeric(articleCount, "artykuł")}. `}Tej operacji nie można cofnąć.`}
+              confirmMessage={`Na pewno usunąć projekt "${projectRow.name}"? ${articleCount === 0 ? "" : `Razem z nim usuniesz z bazy wiedzy ${declineNumeric(articleCount, "artykuł")}. `}Tej operacji nie można cofnąć.${budgetDeletionNote}`}
             >
               Usuń projekt
             </DeleteButton>

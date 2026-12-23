@@ -133,6 +133,8 @@ export function AppNavigation({
       "github",
       "access",
       "type",
+      "category",
+      "year",
       "project",
       "startDate",
       "endDate",
