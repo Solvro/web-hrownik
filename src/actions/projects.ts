@@ -18,6 +18,7 @@ import {
 import type { CommittedWithRedirect } from "@/lib/access/redirect";
 import { redirectUnlessResultsMatter } from "@/lib/access/redirect";
 import { getCurrentMember } from "@/lib/current-member";
+import { parseFormDate } from "@/lib/form-dates";
 import { repositorySelectionId } from "@/lib/github-repository-id";
 import { syncRepositories } from "@/lib/integrations/github-activity";
 import type { SyncResult } from "@/lib/integrations/github-activity";
@@ -25,7 +26,6 @@ import {
   assertRepositoriesUnlinked,
   requireOrgRepos,
 } from "@/lib/integrations/github-repositories";
-import { parseFormDate } from "@/lib/members/role-assignments";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import type {
   ProjectRepositoryChange,

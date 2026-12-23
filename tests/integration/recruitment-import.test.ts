@@ -110,6 +110,13 @@ async function importedMembers() {
   });
 }
 
+function bySection(
+  a: { sectionId: string | null },
+  b: { sectionId: string | null },
+): number {
+  return (a.sectionId ?? "").localeCompare(b.sectionId ?? "");
+}
+
 describe("analyzing an Eventownik export", () => {
   beforeEach(resetDatabase);
 
@@ -470,16 +477,21 @@ describe("committing a recruitment import", () => {
         eq(roleAssignment.roleDefinitionId, roleDefinition.id),
       )
       .where(ne(member.id, adminId));
+    // The query has no order, so compare by section.
     expect(
-      sectionMemberships.filter((m) => m.fullName === "Bartłomiej Przykładowy"),
+      sectionMemberships
+        .filter((m) => m.fullName === "Bartłomiej Przykładowy")
+        .toSorted(bySection),
     ).toEqual(
-      [sectionIds["AI/ML"], sectionIds.Backend].map((sectionId) => ({
-        fullName: "Bartłomiej Przykładowy",
-        sectionId,
-        role: "członek",
-        startedAt: new Date(`${joinedAt}T00:00:00`),
-        endedAt: null,
-      })),
+      [sectionIds["AI/ML"], sectionIds.Backend]
+        .toSorted((a, b) => a.localeCompare(b))
+        .map((sectionId) => ({
+          fullName: "Bartłomiej Przykładowy",
+          sectionId,
+          role: "członek",
+          startedAt: new Date(`${joinedAt}T00:00:00`),
+          endedAt: null,
+        })),
     );
     expect(sectionMemberships).toHaveLength(8);
 

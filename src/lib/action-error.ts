@@ -2,6 +2,7 @@ import { refusalMessage } from "@/lib/operation-error";
 import {
   BOARD_TERM_SWITCH_DENIED,
   ROLE_HIERARCHY_DENIED,
+  UPCOMING_TERM_DENIED,
 } from "@/lib/roles/messages";
 
 /**
@@ -195,6 +196,10 @@ export function describeActionError(error: unknown): ActionErrorMessage {
       title: forbiddenTitle,
       description: "Aktywną kadencję może zmienić tylko osoba z zarządu.",
     };
+  }
+
+  if (message === UPCOMING_TERM_DENIED) {
+    return { title: forbiddenTitle, description: message };
   }
 
   for (const rule of technicalRules) {

@@ -16,6 +16,7 @@ import { OperationError } from "@/lib/operation-error";
 import {
   BOARD_TERM_SWITCH_DENIED,
   ROLE_HIERARCHY_DENIED,
+  UPCOMING_TERM_DENIED,
 } from "@/lib/roles/messages";
 
 export {
@@ -111,6 +112,40 @@ export function isPastTerm(
   );
 }
 
+/** Neither active nor over: its rows decide the next board. */
+export function isUpcomingTerm(
+  state: Snapshot,
+  termId: string,
+  now: Date,
+): boolean {
+  return termId !== state.activeBoardTermId && !isPastTerm(state, termId, now);
+}
+
+/**
+ * Roles the member holds now or will hold once an upcoming board term starts:
+ * what is at stake when someone else changes their account.
+ */
+export function roleIdsIncludingUpcoming(
+  state: Snapshot,
+  memberId: string,
+  now: Date,
+): string[] {
+  return [
+    ...state.assignments
+      .filter(
+        (row) =>
+          row.memberId === memberId &&
+          (scopeOf(state, row.roleDefinitionId) !== "board" ||
+            row.boardTermId === null ||
+            !isPastTerm(state, row.boardTermId, now)),
+      )
+      .map((row) => row.roleDefinitionId),
+    ...state.memberships
+      .filter((row) => row.memberId === memberId)
+      .map((row) => row.roleDefinitionId),
+  ];
+}
+
 /** Roles that currently give the actor authority (board roles only in the active term). */
 function heldRoleIds(state: Snapshot, actorMemberId: string): Set<string> {
   return new Set([
@@ -138,6 +173,8 @@ interface Row {
   memberId: string;
   /** Board row of a past term: history, grants nothing any more. */
   past: boolean;
+  /** Board row of a term that hasn't started: only the top level decides it. */
+  upcoming: boolean;
 }
 
 /**
@@ -163,6 +200,10 @@ function activeRows(
           scopeOf(state, row.roleDefinitionId) === "board" &&
           row.boardTermId !== null &&
           isPastTerm(state, row.boardTermId, now),
+        upcoming:
+          scopeOf(state, row.roleDefinitionId) === "board" &&
+          row.boardTermId !== null &&
+          isUpcomingTerm(state, row.boardTermId, now),
       },
       [
         "role",
@@ -175,12 +216,15 @@ function activeRows(
     );
   }
   for (const row of state.memberships) {
-    add({ roleId: row.roleDefinitionId, memberId: row.memberId, past: false }, [
-      "team",
-      row.memberId,
-      row.roleDefinitionId,
-      row.teamId,
-    ]);
+    add(
+      {
+        roleId: row.roleDefinitionId,
+        memberId: row.memberId,
+        past: false,
+        upcoming: false,
+      },
+      ["team", row.memberId, row.roleDefinitionId, row.teamId],
+    );
   }
   return result;
 }
@@ -303,6 +347,9 @@ function assertChanges(
         row.memberId === actorMemberId,
         [grantsOf(before, row.roleId), grantsOf(after, row.roleId)],
       );
+      if (row.upcoming && !isTop) {
+        throw new OperationError("forbidden", UPCOMING_TERM_DENIED);
+      }
     }
   }
 

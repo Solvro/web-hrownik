@@ -25,6 +25,13 @@ export const roleAssignmentDraftSchema = z
 
 export type RoleAssignmentDraft = z.infer<typeof roleAssignmentDraftSchema>;
 
+export const roleAssignmentDatesSchema = z.object({
+  startedAt: z.string().trim().pipe(z.iso.date()).optional(),
+  endedAt: optionalFormDateSchema,
+});
+
+export type RoleAssignmentDates = z.infer<typeof roleAssignmentDatesSchema>;
+
 export const roleDefinitionFormSchema = z.object({
   scope: z.enum(["board", "section", "project_team", "project"]),
   name: z.string().trim().min(1, "Podaj nazwę roli").max(80),
@@ -32,3 +39,20 @@ export const roleDefinitionFormSchema = z.object({
 });
 
 export type RoleDefinitionFormValues = z.infer<typeof roleDefinitionFormSchema>;
+
+/**
+ * The field a role's scope still needs, for showing the error next to it:
+ * a section role needs a section, a board role a board term.
+ */
+export function missingRoleTarget(
+  scope: string | undefined,
+  target: { sectionId?: string; boardTermId?: string },
+): { field: "sectionId" | "boardTermId"; message: string } | null {
+  if (scope === "section" && (target.sectionId ?? "") === "") {
+    return { field: "sectionId", message: "Wybierz sekcję" };
+  }
+  if (scope === "board" && (target.boardTermId ?? "") === "") {
+    return { field: "boardTermId", message: "Wybierz kadencję" };
+  }
+  return null;
+}

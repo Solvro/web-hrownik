@@ -546,10 +546,11 @@ describe("backend role hierarchy", () => {
         },
       ],
     });
+    // Same role and place: the row keeps its ID and only moves its date.
     const own = await db.query.roleAssignment.findFirst({
       where: eq(roleAssignment.id, ownAssignmentId),
     });
-    expect(own).toBeUndefined();
+    expect(own?.startedAt).toEqual(new Date(2025, 11, 31));
   });
 
   it("does not count non-team roles held through a team as rank", async () => {

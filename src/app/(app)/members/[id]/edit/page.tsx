@@ -9,12 +9,17 @@ import { member, memberHrNote } from "@/db/schema/members";
 import { roleDefinition } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
 import { getCurrentMember } from "@/lib/current-member";
+import { toFormDate } from "@/lib/form-dates";
 import { getUniversityInfoOptions } from "@/lib/integrations/topwr";
 import {
   can,
   canEditOwnProfile,
   getMemberPermissions,
 } from "@/lib/permissions";
+import {
+  isMemberFormRole,
+  roleRowsVersion,
+} from "@/lib/roles/assignment-version";
 import { getRoleAssignmentAccess } from "@/lib/roles/authority";
 import { studyYearOptions } from "@/lib/schemas/members";
 
@@ -125,31 +130,29 @@ export default async function EditMemberPage({
             email: email.email,
             kind: email.kind,
           })),
+          loadedUpdatedAt: profile.updatedAt.toISOString(),
+          roleAssignmentsVersion: roleRowsVersion(
+            profile.roleAssignments.filter((assignment) =>
+              isMemberFormRole(assignment),
+            ),
+          ),
           roleAssignments: profile.roleAssignments
-            .filter(
-              (assignment) =>
-                assignment.roleDefinition.scope !== "project" &&
-                assignment.roleDefinition.scope !== "project_team",
-            )
+            .filter((assignment) => isMemberFormRole(assignment))
             .map((assignment) => ({
               roleDefinitionId: assignment.roleDefinitionId,
               boardTermId: assignment.boardTermId ?? undefined,
               sectionId: assignment.sectionId ?? undefined,
               projectId: assignment.projectId ?? undefined,
-              startedAt: toDateInput(assignment.startedAt),
+              startedAt: toFormDate(assignment.startedAt),
               endedAt:
                 assignment.endedAt === null
                   ? ""
-                  : toDateInput(assignment.endedAt),
+                  : toFormDate(assignment.endedAt),
             })),
         }}
       />
     </div>
   );
-}
-
-function toDateInput(date: Date): string {
-  return date.toISOString().slice(0, 10);
 }
 
 function toStudyYearInput(value: string | null) {

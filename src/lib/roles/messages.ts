@@ -6,13 +6,31 @@ export const ROLE_HIERARCHY_DENIED =
 export const BOARD_TERM_SWITCH_DENIED =
   "Aktywną kadencję zarządu może zmienić tylko osoba z najwyższym poziomem uprawnień.";
 
+// A term without dates that is neither active nor over counts as upcoming,
+// so the message says how to fix an old term entered without dates.
+export const UPCOMING_TERM_DENIED =
+  "Przypisania w nadchodzącej kadencji może zmieniać tylko osoba z najwyższym poziomem uprawnień. Jeśli to dawna kadencja bez dat, poproś tę osobę o uzupełnienie jej dat.";
+
 export function isRoleAuthorityError(error: unknown): boolean {
   const message =
     refusalMessage(error) ?? (error instanceof Error ? error.message : error);
   return (
     message === ROLE_HIERARCHY_DENIED ||
     message === BOARD_TERM_SWITCH_DENIED ||
+    message === UPCOMING_TERM_DENIED ||
     message === "ROLE_HIERARCHY_DENIED" ||
     message === "BOARD_TERM_SWITCH_DENIED"
   );
 }
+
+/** Safe to import in client code. */
+export const ROLE_ALREADY_HELD_MESSAGE = "Ta osoba ma już tę rolę.";
+
+export const UPCOMING_TERM_DATES_DENIED =
+  "Daty nadchodzącej kadencji może zmieniać tylko osoba z najwyższym poziomem uprawnień.";
+
+export const STALE_ROLES_MESSAGE =
+  "Role zmieniły się od otwarcia formularza. Odśwież stronę, żeby nie cofnąć tych zmian.";
+
+export const STALE_FORM_MESSAGE =
+  "Dane zmieniły się od otwarcia formularza. Odśwież stronę, żeby nie cofnąć tych zmian.";

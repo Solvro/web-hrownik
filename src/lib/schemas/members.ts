@@ -1,6 +1,9 @@
 import * as z from "zod";
 
-import { roleAssignmentDraftSchema } from "@/lib/schemas/roles";
+import {
+  missingRoleTarget,
+  roleAssignmentDraftSchema,
+} from "@/lib/schemas/roles";
 
 export const emailSchema = z.object({
   email: z.email(),
@@ -51,6 +54,10 @@ export const memberFormSchema = z.object({
   // GitHub/Discord invites when adding a member who already has an account
   // (e.g. importing an existing member).
   roleAssignments: z.array(roleAssignmentFieldSchema),
+  /** Edit form only: the roles it was opened with (`roleRowsVersion`). */
+  roleAssignmentsVersion: z.string().trim().optional(),
+  /** Edit form only: when the member was last changed as the form opened. */
+  loadedUpdatedAt: z.string().trim().optional(),
 });
 
 /** Fields a member may change on their own profile. */
@@ -64,6 +71,8 @@ export const memberSelfEditSchema = memberFormSchema.pick({
   studyDepartment: true,
   studyField: true,
   studyYear: true,
+  // Not a profile field: lets the stale-form check cover self-edits too.
+  loadedUpdatedAt: true,
 });
 
 export type MemberFormInput = z.input<typeof memberFormSchema>;
@@ -116,3 +125,71 @@ export const memberImportCommitSchema = z.array(memberImportRowSchema);
 
 export type MemberImportRowInput = z.infer<typeof memberImportRowSchema>;
 export type MemberImportCommitInput = z.infer<typeof memberImportCommitSchema>;
+
+/** One key per role and place, for spotting the same active role twice. */
+export function activeRoleKey(role: {
+  roleDefinitionId: string;
+  boardTermId?: string;
+  sectionId?: string;
+  endedAt?: string;
+}): string | null {
+  return (role.endedAt ?? "") === ""
+    ? JSON.stringify([
+        role.roleDefinitionId,
+        role.boardTermId ?? "",
+        role.sectionId ?? "",
+      ])
+    : null;
+}
+
+/**
+ * The member form knows each role's scope, so it can point at a missing
+ * section or board term next to the field. Rows the member already had
+ * without a section stay as they are.
+ */
+export function memberFormSchemaFor(
+  scopeByRoleId: ReadonlyMap<string, string>,
+  /** Rows per role the member already had without a section. */
+  rolesWithoutSection: ReadonlyMap<string, number> = new Map(),
+  /** Repeated roles the member already has; they don't block saving. */
+  alreadyRepeated: ReadonlySet<string> = new Set(),
+) {
+  return memberFormSchema.superRefine((values, context) => {
+    const seen = new Set<string>();
+    for (const [index, role] of values.roleAssignments.entries()) {
+      const key = activeRoleKey(role);
+      if (key === null || role.roleDefinitionId === "") {
+        continue;
+      }
+      if (seen.has(key) && !alreadyRepeated.has(key)) {
+        context.addIssue({
+          code: "custom",
+          path: ["roleAssignments", index, "roleDefinitionId"],
+          message: "Ta rola już jest na liście",
+        });
+      }
+      seen.add(key);
+    }
+    // Rows the member already had without a section stay as they are, but
+    // no more of them can be added.
+    const allowance = new Map(rolesWithoutSection);
+    for (const [index, role] of values.roleAssignments.entries()) {
+      const missing = missingRoleTarget(
+        scopeByRoleId.get(role.roleDefinitionId),
+        role,
+      );
+      const left = allowance.get(role.roleDefinitionId) ?? 0;
+      if (missing?.field === "sectionId" && left > 0) {
+        allowance.set(role.roleDefinitionId, left - 1);
+        continue;
+      }
+      if (missing !== null) {
+        context.addIssue({
+          code: "custom",
+          path: ["roleAssignments", index, missing.field],
+          message: missing.message,
+        });
+      }
+    }
+  });
+}

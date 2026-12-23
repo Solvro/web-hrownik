@@ -3,12 +3,19 @@
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
-import { db } from "@/db";
 import { boardSettings, boardTerm } from "@/db/schema/boards";
 import { getCurrentMember } from "@/lib/current-member";
-import { parseFormDate } from "@/lib/members/role-assignments";
+import { parseFormDate, toFormDate } from "@/lib/form-dates";
+import { OperationError } from "@/lib/operation-error";
 import { can, getMemberPermissions } from "@/lib/permissions";
-import { withRoleHierarchy } from "@/lib/roles/hierarchy";
+import {
+  computeAuthority,
+  isPastTerm,
+  isUpcomingTerm,
+  snapshot,
+  withRoleHierarchy,
+} from "@/lib/roles/hierarchy";
+import { UPCOMING_TERM_DATES_DENIED } from "@/lib/roles/messages";
 import type { BoardTermFormValues } from "@/lib/schemas/boards";
 import { boardTermFormSchema } from "@/lib/schemas/boards";
 
@@ -76,19 +83,53 @@ export async function updateBoardTerm(
   boardTermId: string,
   input: BoardTermFormValues,
 ) {
-  await assertCanManageBoards();
+  const permissions = await assertCanManageBoards();
   const values = boardTermFormSchema.parse(input);
 
-  await db
-    .update(boardTerm)
-    .set({
-      name: values.name,
-      startsAt: parseFormDate(values.startsAt),
-      endsAt: parseFormDate(values.endsAt),
-      description: emptyToNull(values.description),
-      updatedAt: new Date(),
-    })
-    .where(eq(boardTerm.id, boardTermId));
+  await withRoleHierarchy(permissions.memberId, async (tx) => {
+    const before = await snapshot(tx);
+    const stored = before.terms.find(({ id }) => id === boardTermId);
+    await tx
+      .update(boardTerm)
+      .set({
+        name: values.name,
+        startsAt: sameDayOrNew(values.startsAt, stored?.startsAt),
+        endsAt: sameDayOrNew(values.endsAt, stored?.endsAt),
+        description: emptyToNull(values.description),
+        updatedAt: new Date(),
+      })
+      .where(eq(boardTerm.id, boardTermId));
+    // Dates decide whether a term is upcoming, i.e. whose seats only the top
+    // level fills; moving them must not open those seats to others. The
+    // name and description stay editable.
+    const now = new Date();
+    const after = await snapshot(tx);
+    const dates = (state: typeof before) => {
+      const term = state.terms.find(({ id }) => id === boardTermId);
+      return JSON.stringify([term?.startsAt, term?.endsAt]);
+    };
+    // A term's state also depends on the active term's start, so moving one
+    // term's dates may turn another one from upcoming into past.
+    const states = (state: typeof before) =>
+      JSON.stringify(
+        state.terms.map(({ id }) => [
+          id,
+          isUpcomingTerm(state, id, now),
+          isPastTerm(state, id, now),
+        ]),
+      );
+    const movesUpcoming =
+      dates(before) !== dates(after) &&
+      (states(before) !== states(after) ||
+        isUpcomingTerm(before, boardTermId, now) ||
+        isUpcomingTerm(after, boardTermId, now));
+    if (
+      movesUpcoming &&
+      !computeAuthority(before, permissions.memberId).isTop
+    ) {
+      throw new OperationError("forbidden", UPCOMING_TERM_DATES_DENIED);
+    }
+  });
 
   revalidatePath("/boards");
   revalidatePath("/members");
@@ -96,4 +137,17 @@ export async function updateBoardTerm(
 
 function emptyToNull(value: string | undefined): string | null {
   return value === undefined || value === "" ? null : value;
+}
+
+/**
+ * The stored time stays when its day didn't change, so renaming a term saved
+ * in another timezone isn't a date change.
+ */
+function sameDayOrNew(
+  day: string | undefined,
+  stored: Date | null | undefined,
+): Date | null {
+  return stored != null && toFormDate(stored) === day
+    ? stored
+    : parseFormDate(day);
 }

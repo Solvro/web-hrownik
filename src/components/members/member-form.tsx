@@ -38,6 +38,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
+import { useSyncedDefaults } from "@/components/use-synced-defaults";
 import { handleFormSubmit } from "@/lib/form-submit";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
@@ -47,7 +48,9 @@ import type {
   MemberSelfEditValues,
 } from "@/lib/schemas/members";
 import {
+  activeRoleKey,
   memberFormSchema,
+  memberFormSchemaFor,
   memberSelfEditSchema,
   memberStatusOptions,
   studyYearOptions,
@@ -132,7 +135,15 @@ export function MemberForm({
     MemberFormInput,
     unknown,
     MemberFormValues | MemberSelfEditValues
-  > = fullAccess ? zodResolver(memberFormSchema) : memberSelfEditResolver;
+  > = fullAccess
+    ? zodResolver(
+        memberFormSchemaFor(
+          new Map(roleDefinitions.map((role) => [role.id, role.scope])),
+          countWithoutSection(defaultValues.roleAssignments),
+          repeatedRoleKeys(defaultValues.roleAssignments),
+        ),
+      )
+    : memberSelfEditResolver;
   const form = useForm<
     MemberFormInput,
     unknown,
@@ -143,6 +154,11 @@ export function MemberForm({
     resolver,
     defaultValues,
   });
+  useSyncedDefaults(
+    form,
+    defaultValues,
+    `${defaultValues.loadedUpdatedAt ?? ""}|${defaultValues.roleAssignmentsVersion ?? ""}`,
+  );
   const hasUnsavedChanges =
     form.formState.isDirty && !form.formState.isSubmitting;
   const emailsErrorMessage =
@@ -875,4 +891,31 @@ export function MemberForm({
       </FieldSet>
     </form>
   );
+}
+
+function repeatedRoleKeys(
+  roles: MemberFormInput["roleAssignments"],
+): Set<string> {
+  const keys = roles.map((role) => activeRoleKey(role));
+  return new Set(
+    keys.filter(
+      (key): key is string =>
+        key !== null && keys.indexOf(key) !== keys.lastIndexOf(key),
+    ),
+  );
+}
+
+function countWithoutSection(
+  roles: MemberFormInput["roleAssignments"],
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const role of roles) {
+    if ((role.sectionId ?? "") === "") {
+      counts.set(
+        role.roleDefinitionId,
+        (counts.get(role.roleDefinitionId) ?? 0) + 1,
+      );
+    }
+  }
+  return counts;
 }

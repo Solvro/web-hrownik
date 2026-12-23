@@ -16,10 +16,15 @@ import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirm
 import { Button } from "@/components/ui/button";
 import { DisabledReason } from "@/components/ui/disabled-reason";
 import { handleFormSubmit } from "@/lib/form-submit";
+import { refusalMessage } from "@/lib/operation-error";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
+import { ROLE_ALREADY_HELD_MESSAGE } from "@/lib/roles/messages";
 import type { RoleAssignmentDraft } from "@/lib/schemas/roles";
-import { roleAssignmentDraftSchema } from "@/lib/schemas/roles";
+import {
+  missingRoleTarget,
+  roleAssignmentDraftSchema,
+} from "@/lib/schemas/roles";
 import { showActionError } from "@/lib/show-action-error";
 
 import type { RoleDefinitionOption } from "./role-picker-fields";
@@ -33,9 +38,29 @@ interface ActiveRole {
   targetLabel: string | null;
 }
 
-const roleManagerFormSchema = z.object({ draft: roleAssignmentDraftSchema });
-type RoleManagerFormInput = z.input<typeof roleManagerFormSchema>;
-type RoleManagerFormValues = z.infer<typeof roleManagerFormSchema>;
+/** Points at a missing section or board term next to the field. */
+function roleManagerFormSchema(roleDefinitions: RoleDefinitionOption[]) {
+  const scopeById = new Map(
+    roleDefinitions.map((role) => [role.id, role.scope]),
+  );
+  return z
+    .object({ draft: roleAssignmentDraftSchema })
+    .superRefine(({ draft }, context) => {
+      const missing = missingRoleTarget(
+        scopeById.get(draft.roleDefinitionId),
+        draft,
+      );
+      if (missing !== null) {
+        context.addIssue({
+          code: "custom",
+          path: ["draft", missing.field],
+          message: missing.message,
+        });
+      }
+    });
+}
+type RoleManagerFormInput = z.input<ReturnType<typeof roleManagerFormSchema>>;
+type RoleManagerFormValues = z.infer<ReturnType<typeof roleManagerFormSchema>>;
 const emptyValues = {
   roleDefinitionId: "",
   startedAt: "",
@@ -59,7 +84,7 @@ export function RoleManager({
 }) {
   const router = useRouter();
   const form = useForm<RoleManagerFormInput, unknown, RoleManagerFormValues>({
-    resolver: zodResolver(roleManagerFormSchema),
+    resolver: zodResolver(roleManagerFormSchema(roleDefinitions)),
     defaultValues: { draft: emptyValues },
   });
   const [pending, setPending] = useState(false);
@@ -76,6 +101,13 @@ export function RoleManager({
         form.reset({ draft: emptyValues });
       }
     } catch (error_) {
+      // A role the person already holds belongs next to the role field.
+      if (refusalMessage(error_) === ROLE_ALREADY_HELD_MESSAGE) {
+        form.setError("draft.roleDefinitionId", {
+          message: ROLE_ALREADY_HELD_MESSAGE,
+        });
+        return;
+      }
       showActionError(error_);
       router.refresh();
     } finally {
