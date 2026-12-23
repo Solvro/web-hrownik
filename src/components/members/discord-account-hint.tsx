@@ -55,7 +55,9 @@ export function DiscordAccountHint({
             <span className="block font-medium">{names(exact)}</span>
             <span className="text-muted-foreground block text-xs">
               {canLink
-                ? "Znaleźliśmy to konto na serwerze. Zaznacz, żeby powiązać je po zapisaniu."
+                ? checked
+                  ? "Znaleźliśmy to konto na serwerze. Zostanie powiązane po zapisaniu. Odznacz, jeśli to nie ta osoba."
+                  : "Znaleźliśmy to konto na serwerze. Zaznacz, żeby powiązać je po zapisaniu."
                 : "Znaleźliśmy to konto na serwerze. Powiązać je może zarząd z uprawnieniem do integracji."}
             </span>
           </span>
