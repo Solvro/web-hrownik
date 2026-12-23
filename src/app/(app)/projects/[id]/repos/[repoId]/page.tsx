@@ -14,6 +14,7 @@ import { member } from "@/db/schema/members";
 import { project } from "@/db/schema/projects";
 import { getCurrentMember } from "@/lib/current-member";
 import { listOpenIssuesAndPulls } from "@/lib/integrations/github";
+import { githubProjectIssueParameter } from "@/lib/integrations/github-projects";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import { declineNumeric } from "@/lib/polish";
 
@@ -98,6 +99,11 @@ export default async function ProjectRepositoryPage({
       {canManage ? (
         <AssignIssuePicker
           repoFullName={repo.githubRepoFullName}
+          githubProject={
+            projectRow.githubProjectUrl === null
+              ? null
+              : githubProjectIssueParameter(projectRow.githubProjectUrl)
+          }
           members={assignableMembers}
         />
       ) : null}

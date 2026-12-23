@@ -10,6 +10,7 @@ import {
   toFormDate,
   toOptionalFormDate,
 } from "@/lib/form-dates";
+import type { GithubProjectLink } from "@/lib/integrations/github-projects";
 import { OperationError } from "@/lib/operation-error";
 import {
   PROJECT_SLUG_TAKEN_MESSAGE,
@@ -353,11 +354,27 @@ export interface ProjectRepositoryChange {
   added: { fullName: string; id: number }[];
 }
 
+/** undefined = unchanged, null = disconnected. */
+export type GithubProjectChange = GithubProjectLink | null | undefined;
+
+function githubProjectColumns(link: GithubProjectChange) {
+  if (link === undefined) {
+    return {};
+  }
+  return {
+    githubProjectNodeId: link?.nodeId ?? null,
+    githubProjectNumber: link?.number ?? null,
+    githubProjectTitle: link?.title ?? null,
+    githubProjectUrl: link?.url ?? null,
+  };
+}
+
 /** Creates the project with its first status entry and linked repositories. */
 export async function insertProjectRecord(
   tx: Transaction,
   values: ProjectDetailsValues,
   repositories: ProjectRepositoryChange["added"],
+  githubProject?: GithubProjectChange,
 ): Promise<ProjectRow> {
   await assertSlugFree(tx, values.slug);
   const [created] = await tx
@@ -386,6 +403,7 @@ export async function insertProjectRecord(
       leaderboardLimit: values.leaderboardLimit,
       leaderboardIncludeExternal: values.leaderboardIncludeExternal,
       leaderboardIncludeBots: values.leaderboardIncludeBots,
+      ...githubProjectColumns(githubProject),
     })
     .returning();
   assertProjectDatesOrdered(created);
@@ -544,6 +562,7 @@ export async function updateProjectRecord(
   projectId: string,
   values: ProjectFormValues,
   repositories: ProjectRepositoryChange | null,
+  githubProject?: GithubProjectChange,
 ): Promise<number> {
   const existing = await requireProject(tx, projectId);
   // The form saves every field, so it must not undo a change made since it
@@ -565,6 +584,7 @@ export async function updateProjectRecord(
       values.status === "completed"
         ? emptyToNull(values.reportDriveUrl)
         : undefined,
+    ...githubProjectColumns(githubProject),
   });
 
   const definitions =

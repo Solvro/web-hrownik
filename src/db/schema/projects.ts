@@ -21,6 +21,10 @@ export const project = pgTable("project", {
   driveFolderUrl: text("drive_folder_url"),
   projectCardDriveUrl: text("project_card_drive_url"),
   reportDriveUrl: text("report_drive_url"),
+  githubProjectNodeId: text("github_project_node_id"),
+  githubProjectNumber: integer("github_project_number"),
+  githubProjectTitle: text("github_project_title"),
+  githubProjectUrl: text("github_project_url"),
   startedAt: timestamp("started_at"),
   leaderboardLimit: integer("leaderboard_limit").notNull().default(5),
   leaderboardIncludeExternal: boolean("leaderboard_include_external")

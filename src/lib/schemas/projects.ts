@@ -36,6 +36,8 @@ export const projectFormSchema = z.object({
   driveFolderUrl: z.url().optional().or(z.literal("")),
   projectCardDriveUrl: z.url().optional().or(z.literal("")),
   reportDriveUrl: z.url().optional().or(z.literal("")),
+  /** Node id of the GitHub Project; "" none, omitted leaves it as is. */
+  githubProjectId: z.string().trim().max(200).optional(),
   leaderboardLimit: z.int().min(1).max(50),
   leaderboardIncludeExternal: z.boolean(),
   leaderboardIncludeBots: z.boolean(),

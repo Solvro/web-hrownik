@@ -2,11 +2,12 @@ import { eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import { projectRepository } from "@/db/schema/github";
-import { projectStatus } from "@/db/schema/projects";
+import { project, projectStatus } from "@/db/schema/projects";
 import type { PreparedChange } from "@/lib/access/prepared-change";
 import type { Actor } from "@/lib/actor";
 import { assertActorCan } from "@/lib/actor";
 import { repositorySelectionId } from "@/lib/github-repository-id";
+import { requireOrgProject } from "@/lib/integrations/github-projects";
 import {
   assertRepositoriesUnlinked,
   requireOrgRepos,
@@ -53,12 +54,18 @@ export async function prepareCreateProject(
   // leave a half-created project behind.
   const repositories = await requireOrgRepos(values.repositoryIds);
   await assertRepositoriesUnlinked(repositories);
+  const githubProject = await resolveGithubProject(values.githubProjectId, "");
 
   return {
     actor,
     origin: "project.create",
     mutate: async (tx) => ({
-      project: await insertProjectRecord(tx, values, repositories),
+      project: await insertProjectRecord(
+        tx,
+        values,
+        repositories,
+        githubProject,
+      ),
       repositoryCount: repositories.length,
     }),
   };
@@ -80,12 +87,20 @@ export async function prepareUpdateProject(
     projectId,
     values.repositoryIds,
   );
+  const current = await db.query.project.findFirst({
+    where: eq(project.id, projectId),
+    columns: { githubProjectNodeId: true },
+  });
+  const githubProject = await resolveGithubProject(
+    values.githubProjectId,
+    current?.githubProjectNodeId ?? "",
+  );
   return {
     actor,
     origin: "project.update",
     memberIds,
     mutate: async (tx) =>
-      updateProjectRecord(tx, projectId, values, repositories),
+      updateProjectRecord(tx, projectId, values, repositories, githubProject),
   };
 }
 
@@ -106,6 +121,20 @@ export async function prepareUpdateProjectDetails(
     memberIds: await projectMemberIds(db, projectId),
     mutate: async (tx) => updateProjectDetails(tx, projectId, values),
   };
+}
+
+/**
+ * GitHub is asked only when the selection changes, so saving other fields
+ * works while it's unreachable.
+ */
+async function resolveGithubProject(
+  selected: string | undefined,
+  currentNodeId: string,
+) {
+  if (selected === undefined || selected === currentNodeId) {
+    return;
+  }
+  return selected === "" ? null : requireOrgProject(selected);
 }
 
 /** Which linked repositories to unlink and which org repositories to link,

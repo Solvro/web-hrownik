@@ -191,6 +191,7 @@ github_external_contributor (src/db/schema/github.ts)
 - Ranking kontrybutorów per projekt — `getContributorRanking`, konfigurowalny per projekt (`leaderboard_limit`, `leaderboard_include_external`, `leaderboard_include_bots`).
 - Wybór repozytoriów organizacji: `listOrgRepos` (cache, `clearOrgReposCache`); podpinanie: `linkRepoToProject`, `linkRepoToProjectAndTeam` (`src/actions/github.ts`), `updateTeamRepositories`, `assignRepoToTeam`.
 - Strona repozytorium `/projects/[id]/repos/[repoId]` — otwarte issues/PR live z GitHub API (`listOpenIssuesAndPulls`) + `AssignIssuePicker` (link `github.com/.../issues/new?assignees=...`).
+- Tablica GitHub Projects (v2) projektu: wybierana w formularzu projektu z otwartych tablic organizacji (`listOrgProjects`, GraphQL, cache 5 min; wymaga uprawnienia organizacji `Projects: read`), zapisywana w `project.github_project_*`. Strona projektu pokazuje link, a link do nowego issue dostaje `projects=<org>/<numer>`. Bez integracji lub uprawnienia pole wyjaśnia powód, a formularz działa dalej. API i MCP tylko odczytują `githubProjectUrl`.
 
 ---
 

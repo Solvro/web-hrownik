@@ -276,6 +276,14 @@ export default async function ProjectPage({
         reportUrl={
           projectRow.status === "completed" ? projectRow.reportDriveUrl : null
         }
+        githubProject={
+          projectRow.githubProjectUrl === null
+            ? null
+            : {
+                title: projectRow.githubProjectTitle ?? "GitHub Projects",
+                url: projectRow.githubProjectUrl,
+              }
+        }
         repositories={projectRow.repositories.map((repo) => ({
           id: repo.id,
           label: repo.githubRepoFullName,
