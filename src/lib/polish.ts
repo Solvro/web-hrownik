@@ -61,6 +61,7 @@ export const polishNouns = {
   konto: { singular: "konto", paucal: "konta", plural: "kont" },
   reguła: { singular: "reguła", paucal: "reguły", plural: "reguł" },
   wyjątek: { singular: "wyjątek", paucal: "wyjątki", plural: "wyjątków" },
+  rola: { singular: "rola", paucal: "role", plural: "ról" },
   element: {
     singular: "element",
     paucal: "elementy",

@@ -13,6 +13,7 @@ import {
 import { DeleteButton } from "@/components/delete-button";
 import { ListPagination } from "@/components/list-pagination";
 import { memberStatusLabels } from "@/components/status-badge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -25,7 +26,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useListPagination } from "@/hooks/use-list-pagination";
-import { targetKey } from "@/lib/access/catalog";
+import { targetKey, targetProblem } from "@/lib/access/catalog";
 import {
   SUBJECT_TYPE_LABELS,
   TARGET_KIND_LABELS,
@@ -58,6 +59,21 @@ function subjectName(rule: AccessRuleRow, subjects: AccessSubjectOptions) {
     project: subjects.projects,
   }[rule.subjectType];
   return options.find(({ id }) => id === rule.subjectId)?.name ?? "—";
+}
+
+function TargetProblemBadge({
+  target,
+}: {
+  target: AccessTargetRow | undefined;
+}) {
+  const problem = target === undefined ? null : targetProblem(target);
+  return problem === null ? null : (
+    <Badge variant="destructive" className="mt-1 flex w-fit">
+      {problem === "deleted"
+        ? "Już nie istnieje"
+        : "Bot nie może nią zarządzać"}
+    </Badge>
+  );
 }
 
 function DelegationToggle({ row }: { row: TargetDelegationRow }) {
@@ -169,6 +185,13 @@ export function AccessRulesTable({
                     {TARGET_KIND_LABELS[rule.targetKind]}:{" "}
                   </span>
                   {rule.targetLabel}
+                  <TargetProblemBadge
+                    target={targets.find(
+                      (target) =>
+                        target.kind === rule.targetKind &&
+                        target.externalId === rule.targetId,
+                    )}
+                  />
                 </TableCell>
                 <TableCell>
                   {rule.accessLevel === null

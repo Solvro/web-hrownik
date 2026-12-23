@@ -3,7 +3,13 @@
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
+import type { Transaction } from "@/db";
 import { boardSettings, boardTerm } from "@/db/schema/boards";
+import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
+import {
+  commitWithAccessChanges,
+  previewAccessChanges,
+} from "@/lib/access/operations";
 import { getCurrentMember } from "@/lib/current-member";
 import { parseFormDate, toFormDate } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
@@ -16,6 +22,7 @@ import {
   withRoleHierarchy,
 } from "@/lib/roles/hierarchy";
 import { UPCOMING_TERM_DATES_DENIED } from "@/lib/roles/messages";
+import { accessApprovalsSchema } from "@/lib/schemas/access";
 import type { BoardTermFormValues } from "@/lib/schemas/boards";
 import { boardTermFormSchema } from "@/lib/schemas/boards";
 
@@ -55,10 +62,8 @@ export async function createBoardTerm(input: BoardTermFormValues) {
   revalidatePath("/boards");
 }
 
-export async function setActiveBoardTerm(boardTermId: string) {
-  const permissions = await assertCanManageBoards();
-
-  await withRoleHierarchy(permissions.memberId, async (tx) => {
+function activateTerm(boardTermId: string) {
+  return async (tx: Transaction) => {
     const term = await tx.query.boardTerm.findFirst({
       where: eq(boardTerm.id, boardTermId),
     });
@@ -73,10 +78,38 @@ export async function setActiveBoardTerm(boardTermId: string) {
         target: boardSettings.id,
         set: { activeBoardTermId: boardTermId, updatedAt: new Date() },
       });
+  };
+}
+
+/** Diff of handing over: the old board's roles stop applying, the new one's start. */
+export async function previewActiveBoardTerm(
+  boardTermId: string,
+): Promise<AccessPreview> {
+  const permissions = await assertCanManageBoards();
+  return previewAccessChanges(activateTerm(boardTermId), {
+    memberIds: "all",
+    permissions,
   });
+}
+
+export async function setActiveBoardTerm(
+  boardTermId: string,
+  approved: AccessApprovals = {},
+) {
+  const permissions = await assertCanManageBoards();
+  const { executions } = await commitWithAccessChanges(
+    activateTerm(boardTermId),
+    {
+      memberIds: "all",
+      permissions,
+      approved: accessApprovalsSchema.parse(approved),
+      origin: "board.activate",
+    },
+  );
 
   revalidatePath("/boards");
   revalidatePath("/members");
+  return { executions };
 }
 
 export async function updateBoardTerm(

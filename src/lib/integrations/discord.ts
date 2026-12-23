@@ -1,4 +1,5 @@
 import { env } from "@/env";
+import { DISCORD_SNOWFLAKE } from "@/lib/access/catalog";
 import type { DiscordPermissionOverwrite } from "@/lib/integrations/discord-permissions";
 
 const DISCORD_API_BASE = "https://discord.com/api/v10";
@@ -183,12 +184,10 @@ export class DiscordInvalidIdError extends Error {
   }
 }
 
-const SNOWFLAKE = /^\d{17,20}$/;
-
 // Ids end up in URL paths and ids may come from free-text input,
 // so anything but digits could redirect the request (e.g. "../roles/1").
 function assertSnowflake(id: string, label: string): void {
-  if (!SNOWFLAKE.test(id)) {
+  if (!DISCORD_SNOWFLAKE.test(id)) {
     throw new DiscordInvalidIdError(label);
   }
 }

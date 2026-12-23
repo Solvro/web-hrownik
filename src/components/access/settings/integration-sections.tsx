@@ -1,8 +1,11 @@
 import { asc, eq } from "drizzle-orm";
+import Link from "next/link";
 
 import { AccessEventLog } from "@/components/access/access-event-log";
 import { AccessExceptionsTable } from "@/components/access/access-exceptions-table";
 import { AccessRulesTable } from "@/components/access/access-rules-table";
+import { DefaultRuleSuggestions } from "@/components/access/default-rule-suggestions";
+import { DiscordRolesOverview } from "@/components/access/discord-roles-overview";
 import { DiscrepancyTable } from "@/components/access/discrepancy-table";
 import { ExternalAccountsTable } from "@/components/access/external-accounts-table";
 import { IntegrationHealthCard } from "@/components/access/integration-health-card";
@@ -10,6 +13,7 @@ import { OpenOperationsList } from "@/components/access/open-operations-list";
 import { db } from "@/db";
 import { externalAccount } from "@/db/schema/access";
 import { member } from "@/db/schema/members";
+import { listMissingDefaultRules } from "@/lib/access/default-rules";
 import type { DiscrepancyArea } from "@/lib/access/discrepancy-area";
 import type { AccessProviderKey } from "@/lib/access/types";
 import {
@@ -59,6 +63,12 @@ async function memberOptions() {
     .orderBy(asc(member.fullName));
 }
 
+/** Where each platform's rules are edited. */
+const MAPPINGS_PAGES: Partial<Record<AccessProviderKey, string>> = {
+  discord: "/settings/discord/mappings",
+  github: "/settings/github/teams",
+};
+
 /** „Przegląd": health, last scan with „Skanuj teraz", discrepancy counts. */
 export async function IntegrationOverviewSection({
   provider,
@@ -69,8 +79,20 @@ export async function IntegrationOverviewSection({
   if (permissions === null || !can(permissions, "integrations", "read")) {
     return <NoAccess />;
   }
+  const missing = await listMissingDefaultRules(permissions, provider);
+  const mappingsHref = MAPPINGS_PAGES[provider];
   return (
-    <IntegrationHealthCard provider={provider} permissions={permissions} />
+    <div className="space-y-3">
+      <IntegrationHealthCard provider={provider} permissions={permissions} />
+      {missing.length === 0 || mappingsHref === undefined ? null : (
+        <p className="text-muted-foreground text-sm">
+          Brakuje części domyślnych reguł dostępu.{" "}
+          <Link href={mappingsHref} className="text-foreground underline">
+            Przejrzyj propozycje
+          </Link>
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -152,20 +174,53 @@ export async function IntegrationRulesSection({
   if (permissions === null || !can(permissions, "integrations", "read")) {
     return <NoAccess />;
   }
-  const [rules, targets, subjects, delegations] = await Promise.all([
+  const [rules, targets, subjects, delegations, missing] = await Promise.all([
     listAccessRules(permissions, provider),
     listAccessTargets(provider),
     loadSubjectOptions(),
     listTargetDelegations(permissions, provider),
+    listMissingDefaultRules(permissions, provider),
   ]);
   return (
-    <AccessRulesTable
-      provider={provider}
-      rules={rules}
-      targets={targets}
-      subjects={subjects}
-      delegations={delegations}
-      canEdit={can(permissions, "integrations", "write")}
+    <div className="space-y-4">
+      <DefaultRuleSuggestions rules={missing} />
+      <AccessRulesTable
+        provider={provider}
+        rules={rules}
+        targets={targets}
+        subjects={subjects}
+        delegations={delegations}
+        canEdit={can(permissions, "integrations", "write")}
+      />
+    </div>
+  );
+}
+
+/** Every role of the Discord server: manageable by the bot, covered by a rule. */
+export async function DiscordRolesSection() {
+  const permissions = await viewerPermissions();
+  if (permissions === null || !can(permissions, "integrations", "read")) {
+    return null;
+  }
+  const [rules, targets] = await Promise.all([
+    listAccessRules(permissions, "discord"),
+    listAccessTargets("discord"),
+  ]);
+  const mapped = new Set(
+    rules.flatMap((rule) =>
+      rule.targetKind === "discord_role" ? [rule.targetId] : [],
+    ),
+  );
+  return (
+    <DiscordRolesOverview
+      roles={targets
+        .filter((target) => target.kind === "discord_role" && !target.deleted)
+        .map((target) => ({
+          id: target.externalId,
+          name: target.label,
+          manageable: target.manageable,
+          mapped: mapped.has(target.externalId),
+        }))}
     />
   );
 }

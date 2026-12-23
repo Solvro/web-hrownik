@@ -5,6 +5,8 @@ import type {
   TargetRef,
 } from "./types";
 
+export const DISCORD_SNOWFLAKE = /^\d{17,20}$/;
+
 export const ACCESS_PROVIDER_LABELS: Record<AccessProviderKey, string> = {
   discord: "Discord",
   github: "GitHub",
@@ -68,6 +70,20 @@ export function compareText(a: string, b: string): number {
 
 export function targetKey(target: TargetRef): string {
   return `${target.provider}:${target.kind}:${target.id}`;
+}
+
+/** Why HRownik can no longer apply rules pointing at a catalogued target. */
+export function targetProblem(target: {
+  kind: AccessTargetKind;
+  deleted: boolean;
+  manageable: boolean;
+}): "deleted" | "not_manageable" | null {
+  if (target.deleted) {
+    return "deleted";
+  }
+  return target.kind === "discord_role" && !target.manageable
+    ? "not_manageable"
+    : null;
 }
 
 /** Whether a rule may grant `level` on targets of `kind`. */

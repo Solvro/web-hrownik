@@ -453,7 +453,7 @@ access_event             -- log wykonanych akcji (audyt)
 
 ### Cykl życia członka → sugerowane akcje
 
-Domyślne reguły (seed), zgodne z tabelą z issue #11:
+Domyślne reguły, zgodne z tabelą z issue #11 (HRownik ich nie zakłada sam, tylko proponuje — patrz „Domknięcie luk synchronizacji"):
 
 | Platforma   | utworzenie członka                                  | usunięcie członka                             | status → nieaktywny                           | status → aktywny                                   | status → inny niż aktywny                       |
 | ----------- | --------------------------------------------------- | --------------------------------------------- | --------------------------------------------- | -------------------------------------------------- | ----------------------------------------------- |
@@ -465,6 +465,16 @@ Odpowiadające reguły: `member_status ≠ inactive` → `github_org`, `drive` (
 
 - Akcje zmieniające stan oczekiwany (`createMember`, `updateMember` ze zmianą statusu, `deleteMember`, `assignRole`, `endRoleAssignment`, `addTeamMember`, `assignProjectMemberToTeam`, `updateTeamMemberDetails`, `removeTeamMember`, `deleteTeam`, zmiany przypisań repozytoriów, zmiany `access_rule`, import z Fazy 4) mają dwa etapy: podgląd liczy diff stanu oczekiwanego przed i po operacji dla dotkniętych członków, a zapis przyjmuje zatwierdzony diff z polami „Zastosuj zmiany także na …" (domyślnie zaznaczonymi) dla każdej platformy. Szczegóły: Faza 5 (Discord) i Faza 6 (GitHub); Faza 7 przyjmuje ten sam przepływ.
 - UI: wspólny `AccessDiffPanel` z sekcją dla każdej platformy. Odznaczone i nieudane operacje pozostają rozbieżnościami widocznymi na profilu i w ustawieniach.
+
+### Domknięcie luk synchronizacji ✅ zrobione ([#213](https://github.com/Solvro/web-hrownik/issues/213))
+
+- **Reguły domyślne jako propozycje** (`default-rules.ts`): „Reguły dostępu" (Discord) i „Zespoły → Mapowania" (GitHub) pokazują brakujące reguły z przyciskiem „Dodaj", a przegląd platformy linkuje do nich. Dodanie idzie zwykłą akcją zapisu reguły (uprawnienia, podgląd, audyt). Propozycji nie ma, gdy dla celu istnieje reguła statusów albo gdy zarząd ją usunął (ślad `rule.delete` w audycie). Zmiana celu istniejącej reguły nie zostawia takiego śladu, więc stary cel wróci jako propozycja.
+- **Zmiana aktywnej kadencji** ma ten sam podgląd i potwierdzenie co zmiana roli (`previewActiveBoardTerm` / `setActiveBoardTerm`); bez zmian na platformach zapisuje się od razu.
+- **Konta spoza HRownika** to tylko konta obecne na platformie (członkostwo, zaproszenie, współpraca z zewnątrz widziana w ostatnim pełnym skanie). Pozostałe zostają w bazie. Aktywny wyjątek konta jest widoczny z powodem.
+- **Reguły** oznaczają cele usunięte na platformie i role Discorda, którymi bot nie może zarządzać; pod regułami Discorda jest przegląd wszystkich ról serwera (tylko do odczytu).
+- **Historia** zapisuje pominięcie niepotrzebnej operacji (`operation.skip`) i jej anulowanie (`operation.cancel`).
+- ID konta podawane przy powiązywaniu musi być snowflake'iem (Discord) albo liczbą (GitHub).
+- **Stary skan**: operację zatwierdzoną na starej migawce wolno wykonać, bo dostawcy przed zapisem czytają stan z platformy. Wyjątkiem było anulowanie zaproszenia GitHub po zapisanym ID; gdy ID brakuje albo jest nieaktualne, sprawdzane jest teraz bieżące członkostwo.
 
 ### Uprawnienia
 

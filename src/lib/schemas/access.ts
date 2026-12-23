@@ -2,6 +2,7 @@ import * as z from "zod";
 
 import {
   ASSIGNABLE_LEVELS,
+  DISCORD_SNOWFLAKE,
   TARGET_KIND_PROVIDER,
   isAssignableLevel,
 } from "@/lib/access/catalog";
@@ -186,13 +187,38 @@ export const accessApprovalsSchema = z.partialRecord(
   z.object({ apply: z.boolean(), fingerprint: z.string().trim().min(1) }),
 );
 
+/** Shape of an account id per platform; Google uses e-mail addresses. */
+const EXTERNAL_ID_FORMATS: Partial<
+  Record<AccessProviderKey, { pattern: RegExp; message: string }>
+> = {
+  discord: {
+    pattern: DISCORD_SNOWFLAKE,
+    message: "ID konta Discord składa się z 17–20 cyfr",
+  },
+  github: {
+    pattern: /^[1-9]\d*$/,
+    message: "ID konta GitHub musi być liczbą",
+  },
+};
+
 /** Linking an account that isn't in the inventory yet (typed by the board). */
-export const newExternalAccountSchema = z.object({
-  provider: z.enum(accessProviderOptions),
-  externalId: z.string().trim().min(1).max(200),
-  handle: z.string().trim().max(200).nullable(),
-  displayName: z.string().trim().max(200).nullable(),
-});
+export const newExternalAccountSchema = z
+  .object({
+    provider: z.enum(accessProviderOptions),
+    externalId: z.string().trim().min(1).max(200),
+    handle: z.string().trim().max(200).nullable(),
+    displayName: z.string().trim().max(200).nullable(),
+  })
+  .superRefine((value, context) => {
+    const format = EXTERNAL_ID_FORMATS[value.provider];
+    if (format !== undefined && !format.pattern.test(value.externalId)) {
+      context.addIssue({
+        code: "custom",
+        path: ["externalId"],
+        message: format.message,
+      });
+    }
+  });
 
 export type NewExternalAccount = z.infer<typeof newExternalAccountSchema>;
 

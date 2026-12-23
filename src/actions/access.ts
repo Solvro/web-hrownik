@@ -23,6 +23,7 @@ import {
   keyOfOperation,
   operationKey,
 } from "@/lib/access/catalog";
+import { OPERATION_KIND_LABELS } from "@/lib/access/describe";
 import { loadProviderDiscrepancies } from "@/lib/access/discrepancies";
 import { exceptionExpiry } from "@/lib/access/exceptions";
 import type {
@@ -869,19 +870,36 @@ export async function cancelOperation(operationId: string) {
   if (!(await canActOnOperation(permissions, operation))) {
     throw new Error("Brak uprawnień do anulowania tej operacji.");
   }
-  const cancelled = await db
-    .update(accessOperation)
-    .set({ status: "cancelled", nextAttemptAt: null, updatedAt: new Date() })
-    .where(
-      and(
-        eq(accessOperation.id, operation.id),
-        inArray(accessOperation.status, ["failed", "pending"]),
-      ),
-    )
-    .returning({ id: accessOperation.id });
-  if (cancelled.length === 0) {
-    throw new Error("Tej operacji nie można już anulować.");
-  }
+  await db.transaction(async (tx) => {
+    const cancelled = await tx
+      .update(accessOperation)
+      .set({ status: "cancelled", nextAttemptAt: null, updatedAt: new Date() })
+      .where(
+        and(
+          eq(accessOperation.id, operation.id),
+          inArray(accessOperation.status, ["failed", "pending"]),
+        ),
+      )
+      .returning({ id: accessOperation.id });
+    if (cancelled.length === 0) {
+      throw new Error("Tej operacji nie można już anulować.");
+    }
+    await recordAccessEvent(tx, {
+      provider: operation.provider,
+      action: "operation.cancel",
+      targetKind: operation.targetKind,
+      targetId: operation.targetId,
+      externalAccountId: operation.externalAccountId,
+      memberId: operation.memberId,
+      operationId: operation.id,
+      subjectSnapshot: {
+        memberName: operation.payload.memberName,
+        account: operation.accountSnapshot,
+      },
+      detail: `Anulowano operację „${OPERATION_KIND_LABELS[operation.kind]}”. Nie będzie ponawiana.`,
+      triggeredByMemberId: permissions.memberId,
+    });
+  });
   await updateBatchStatus(operation.batchId);
   revalidateAccessViews();
 }

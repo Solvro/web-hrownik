@@ -13,10 +13,13 @@ export type AccessRuleValues = Omit<
 
 const noSubject = { memberName: null, account: null };
 
+/** Start of the audit detail of rules about member statuses. */
+export const STATUS_RULE_DETAIL_PREFIX = "statusy ";
+
 function describeRule(rule: AccessRuleValues): string {
   const subject =
     rule.subjectType === "member_status"
-      ? `statusy ${(rule.statuses ?? []).join(", ")}`
+      ? `${STATUS_RULE_DETAIL_PREFIX}${(rule.statuses ?? []).join(", ")}`
       : `${rule.subjectType} ${rule.subjectId ?? ""}`;
   const level =
     rule.accessLevel === null || rule.accessLevel === undefined

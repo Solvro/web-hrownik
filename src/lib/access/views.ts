@@ -1,4 +1,18 @@
-import { and, asc, count, desc, eq, inArray, or } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  max,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { db } from "@/db";
 import {
@@ -19,7 +33,7 @@ import { can, canManageProject } from "@/lib/permissions";
 
 import type { DelegationStatus } from "./authorization";
 import { computeDelegations, explainDelegation } from "./authorization";
-import { targetKey } from "./catalog";
+import { ROOT_TARGET_KIND, isRootTarget, targetKey } from "./catalog";
 import { groupDashboardDiscrepancies } from "./dashboard";
 import type { DashboardAccessGroup } from "./dashboard";
 import { getVisibleDiscrepancies } from "./discrepancies";
@@ -522,6 +536,14 @@ export async function listAccessTargets(
   }));
 }
 
+export interface ExternalAccountException {
+  id: string;
+  kind: "keep" | "skip";
+  /** Null when the exception covers the whole platform. */
+  targetLabel: string | null;
+  reason: string;
+}
+
 export interface ExternalAccountRow {
   id: string;
   handle: string | null;
@@ -539,9 +561,51 @@ export interface ExternalAccountRow {
   teams: string[];
   /** The unknown-account discrepancy with candidates and removal, if any. */
   discrepancy: Discrepancy | null;
+  /** Active exceptions of this account. */
+  exceptions: ExternalAccountException[];
 }
 
-/** Accounts on the platform without a member: unknown and ignored ones. */
+/**
+ * Holds a membership (or a pending invitation), or is an outside collaborator
+ * the last full scan saw. The scan stores no membership for the latter unless
+ * they work on a project repository.
+ */
+function isOnPlatform(provider: AccessProviderKey) {
+  const holdsSomething = inArray(
+    externalAccount.id,
+    db
+      .select({ id: externalMembership.externalAccountId })
+      .from(externalMembership)
+      .where(
+        and(
+          eq(externalMembership.provider, provider),
+          ne(externalMembership.state, "invite_failed"),
+        ),
+      ),
+  );
+  // A full scan stamps the guild/org and the accounts it saw with one time.
+  const lastFullScan = db
+    .select({ seenAt: max(accessTarget.seenAt) })
+    .from(accessTarget)
+    .where(
+      and(
+        eq(accessTarget.provider, provider),
+        eq(accessTarget.kind, ROOT_TARGET_KIND[provider]),
+      ),
+    );
+  return or(
+    holdsSomething,
+    and(
+      sql`${externalAccount.metadata}->>'outsideCollaborator' = 'true'`,
+      gte(externalAccount.lastSeenAt, sql`(${lastFullScan})`),
+    ),
+  );
+}
+
+/**
+ * Accounts on the platform without a member: unknown and ignored ones. Those
+ * that left or were removed stay stored (audit, re-linking) but aren't listed.
+ */
 export async function listExternalAccounts(
   provider: AccessProviderKey,
   permissions: MemberPermissions,
@@ -549,15 +613,33 @@ export async function listExternalAccounts(
   if (!can(permissions, "integrations", "read")) {
     return [];
   }
-  const [accounts, discrepancies] = await Promise.all([
-    db.query.externalAccount.findMany({
-      where: and(
-        eq(externalAccount.provider, provider),
-        inArray(externalAccount.disposition, ["unmatched", "ignored"]),
-      ),
-      orderBy: asc(externalAccount.handle),
-    }),
+  const [accounts, discrepancies, exceptions, labels] = await Promise.all([
+    db
+      .select()
+      .from(externalAccount)
+      .where(
+        and(
+          eq(externalAccount.provider, provider),
+          inArray(externalAccount.disposition, ["unmatched", "ignored"]),
+          isOnPlatform(provider),
+        ),
+      )
+      .orderBy(asc(externalAccount.handle)),
     getVisibleDiscrepancies(permissions, { provider }),
+    db
+      .select()
+      .from(accessException)
+      .where(
+        and(
+          eq(accessException.provider, provider),
+          or(
+            isNull(accessException.expiresAt),
+            gt(accessException.expiresAt, new Date()),
+          ),
+        ),
+      )
+      .orderBy(asc(accessException.createdAt)),
+    loadTargetLabels(provider),
   ]);
   const held = await db
     .select({
@@ -609,6 +691,19 @@ export async function listExternalAccounts(
         : null,
     teams: teamsByAccount.get(account.id)?.toSorted() ?? [],
     discrepancy: byAccount.get(account.id) ?? null,
+    exceptions: exceptions
+      .filter(({ externalAccountId }) => externalAccountId === account.id)
+      .map((row) => {
+        const target = { provider, kind: row.targetKind, id: row.targetId };
+        return {
+          id: row.id,
+          kind: row.kind,
+          targetLabel: isRootTarget(target)
+            ? null
+            : (labels[targetKey(target)] ?? row.targetId),
+          reason: row.reason,
+        };
+      }),
   }));
 }
 
