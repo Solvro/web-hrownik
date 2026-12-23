@@ -11,4 +11,5 @@ export * from "./schema/recruitment";
 export * from "./schema/access";
 export * from "./schema/knowledge";
 export * from "./schema/budgets";
+export * from "./schema/publishing";
 export * from "./schema/relations";

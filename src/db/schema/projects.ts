@@ -38,6 +38,7 @@ export const project = pgTable("project", {
     .notNull()
     .default(false),
   endedAt: timestamp("ended_at"),
+  readmeAutoUpdate: boolean("readme_auto_update").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

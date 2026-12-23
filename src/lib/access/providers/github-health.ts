@@ -100,6 +100,14 @@ export function buildGithubHealth(health: InstallationHealth): ProviderHealth {
         ["metadata", "read", "Metadata (odczyt)"],
       ]),
     ),
+    check(
+      "publishing",
+      "Publikowanie zespołu w README repozytoriów",
+      missingPermissions(health, [
+        ["contents", "write", "Contents (zapis)"],
+        ["pull_requests", "write", "Pull requests (zapis)"],
+      ]),
+    ),
   ];
 
   if (health.repositorySelection === "selected") {
