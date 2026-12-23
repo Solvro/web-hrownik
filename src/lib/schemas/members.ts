@@ -72,6 +72,8 @@ export const memberFormSchema = z.object({
   bio: z.string().trim().max(2000).optional().or(z.literal("")),
   hrNotes: z.string().trim().max(5000).optional().or(z.literal("")),
   status: z.enum(memberStatusOptions),
+  /** Create form only: the scanned Discord account to link on save. */
+  discordAccountId: z.string().trim().max(200).optional().or(z.literal("")),
   emails: z.array(emailSchema).min(1, "Podaj co najmniej jeden adres e-mail"),
   // Create-mode only: initial role assignments, and whether to skip
   // GitHub/Discord invites when adding a member who already has an account

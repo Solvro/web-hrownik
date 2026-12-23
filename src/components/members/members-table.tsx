@@ -77,6 +77,7 @@ export function MembersTable({
   githubLoginCheck,
   githubWarnings,
   bulkEdit,
+  withoutTeamIds,
 }: {
   members: MembersTableRow[];
   /** Set for people who may change many members at once. */
@@ -92,6 +93,8 @@ export function MembersTable({
     checkedAt: Date | string | null;
   } | null;
   githubWarnings: Record<string, string[]>;
+  /** Active members in no project team; undefined hides the filter. */
+  withoutTeamIds?: string[];
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -124,6 +127,10 @@ export function MembersTable({
     new Set(),
   );
   const lockedIds = useMemo(() => new Set(bulkEdit?.lockedIds), [bulkEdit]);
+  const [teamFilter, setTeamFilter] = useState<"all" | "none">(
+    (searchParameters.get("team") as "all" | "none" | null) ?? "all",
+  );
+  const withoutTeam = useMemo(() => new Set(withoutTeamIds), [withoutTeamIds]);
   const invalidGithubIds = useMemo(
     () => new Set(githubLoginCheck?.invalidIds),
     [githubLoginCheck],
@@ -149,7 +156,9 @@ export function MembersTable({
       const stringValue = String(value);
       const isDefault =
         (key === "q" && stringValue === "") ||
-        (["section", "role", "status", "github", "access"].includes(key) &&
+        (["section", "role", "status", "github", "access", "team"].includes(
+          key,
+        ) &&
           stringValue === "all") ||
         (key === "sort" && stringValue === "name-asc") ||
         (key === "page" && stringValue === "1") ||
@@ -221,7 +230,11 @@ export function MembersTable({
           accessFilter === "all" ||
           (accessDiscrepancies?.[memberRow.id] ?? 0) > 0;
 
+        const matchesTeam =
+          teamFilter === "all" || withoutTeam.has(memberRow.id);
+
         return (
+          matchesTeam &&
           matchesQuery &&
           matchesSection &&
           matchesRole &&
@@ -254,6 +267,8 @@ export function MembersTable({
     githubWarnings,
     accessFilter,
     accessDiscrepancies,
+    teamFilter,
+    withoutTeam,
   ]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -408,6 +423,23 @@ export function MembersTable({
                         value: "discrepancies",
                         label: "Rozbieżności w dostępach",
                       },
+                    ],
+                  },
+                ]),
+            ...(withoutTeamIds === undefined
+              ? []
+              : [
+                  {
+                    value: teamFilter,
+                    onValueChange: (value: string) => {
+                      setTeamFilter(value as "all" | "none");
+                      setPage(1);
+                      updateUrl({ team: value, page: 1 });
+                    },
+                    placeholder: "Zespół projektowy",
+                    options: [
+                      { value: "all", label: "Wszystkie zespoły" },
+                      { value: "none", label: "Bez zespołu projektowego" },
                     ],
                   },
                 ]),

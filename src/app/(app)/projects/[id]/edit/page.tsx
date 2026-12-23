@@ -15,6 +15,8 @@ import { project, projectStatus } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
 import type { TeamGithubChip } from "@/lib/access/github-teams-view";
 import { loadTeamGithubChips } from "@/lib/access/github-teams-view";
+import type { TeamTargetChip } from "@/lib/access/team-chips";
+import { loadTeamTargetChips } from "@/lib/access/team-chips";
 import {
   listAccessTargets,
   listIntegrationProviders,
@@ -80,6 +82,15 @@ export default async function EditProjectPage({
   const githubChips: Record<string, TeamGithubChip> = githubConfigured
     ? await loadTeamGithubChips(projectRow.id)
     : {};
+  const discordConfigured = listIntegrationProviders().some(
+    ({ key }) => key === "discord",
+  );
+  const discordChips: Record<string, TeamTargetChip> = discordConfigured
+    ? await loadTeamTargetChips(projectRow.id, "discord", "discord_role")
+    : {};
+  const discordTargets = discordConfigured
+    ? await listAccessTargets("discord")
+    : [];
   const githubTargets = githubConfigured
     ? await listAccessTargets("github")
     : [];
@@ -272,6 +283,10 @@ export default async function EditProjectPage({
                   githubChip={githubChips[teamRow.id]}
                   githubTargets={githubTargets.filter(
                     ({ kind }) => kind === "github_team",
+                  )}
+                  discordChip={discordChips[teamRow.id]}
+                  discordTargets={discordTargets.filter(
+                    ({ kind }) => kind === "discord_role",
                   )}
                   canEditMappings={can(permissions, "integrations", "write")}
                   teamName={teamRow.name}

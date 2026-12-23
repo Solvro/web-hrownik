@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { OperationIcon } from "@/components/access/operation-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,6 +13,7 @@ import {
   describeOperation,
   isDestructiveOperation,
 } from "@/lib/access/describe";
+import { memberHistoryHref } from "@/lib/access/history-filter";
 import type { MemberAccessProvider } from "@/lib/access/views";
 
 import { useApplyOperations } from "./use-apply-operations";
@@ -40,9 +43,13 @@ const linkSourceLabels = {
 export function MemberAccessCard({
   providers,
   canAct,
+  memberId,
+  canReadHistory = false,
 }: {
   providers: MemberAccessProvider[];
   canAct: boolean;
+  memberId?: string;
+  canReadHistory?: boolean;
 }) {
   const labels = {
     targets: Object.fromEntries(
@@ -81,6 +88,14 @@ export function MemberAccessCard({
                     : ` (${linkSourceLabels[provider.account.linkSource]})`}
                 </Badge>
               )}
+              {canReadHistory && memberId !== undefined ? (
+                <Link
+                  href={memberHistoryHref(provider.key, memberId)}
+                  className="text-muted-foreground ml-auto text-xs hover:underline"
+                >
+                  Historia operacji
+                </Link>
+              ) : null}
             </div>
             <ul className="space-y-1 text-sm">
               {provider.targets.map((target) => {

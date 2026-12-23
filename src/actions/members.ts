@@ -2,10 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 
+import type { DiscordLookupResult } from "@/lib/access/discord-lookup";
+import { lookupDiscordAccounts } from "@/lib/access/discord-lookup";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
 import { commitChange, previewChange } from "@/lib/access/prepared-change";
 import type { CommittedWithRedirect } from "@/lib/access/redirect";
 import { redirectUnlessResultsMatter } from "@/lib/access/redirect";
+import { assertActorCan } from "@/lib/actor";
 import { requireCurrentActor } from "@/lib/current-actor";
 import { getCurrentMember } from "@/lib/current-member";
 import { getUniversityInfoOptionsOrEmpty } from "@/lib/integrations/topwr";
@@ -39,6 +42,7 @@ import {
   prepareDeleteMember,
   prepareUpdateMember,
 } from "@/lib/members/operations";
+import { can } from "@/lib/permissions";
 import { accessApprovalsSchema } from "@/lib/schemas/access";
 import type { RecruitmentCommitInput } from "@/lib/schemas/member-import";
 import type {
@@ -46,6 +50,31 @@ import type {
   MemberFormValues,
   MemberImportCommitInput,
 } from "@/lib/schemas/members";
+
+/** Scanned Discord accounts matching what was typed in the add-member form. */
+export async function findDiscordAccountsForNewMember(
+  username: string,
+  fullName: string,
+): Promise<DiscordLookupResult & { canLink: boolean }> {
+  const actor = await requireCurrentActor();
+  assertActorCan(
+    actor,
+    "members",
+    "write",
+    "Tylko zarząd może dodawać nowych członków.",
+  );
+  const canLink = can(actor.permissions, "integrations", "write");
+  if (!canLink && !can(actor.permissions, "integrations", "read")) {
+    return { exact: null, candidates: [], canLink };
+  }
+  return {
+    ...(await lookupDiscordAccounts(
+      username.slice(0, 64),
+      fullName.slice(0, 120),
+    )),
+    canLink,
+  };
+}
 
 /** Platform changes of adding the member, shown before saving. */
 export async function previewCreateMember(

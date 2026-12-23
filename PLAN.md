@@ -500,6 +500,15 @@ Odpowiadające reguły: `member_status ≠ inactive` → `github_org`, `drive` (
 
 - Powiązanie konta integracji i logowanie do HRownika mają osobne uprawnienia oraz kryteria akceptacji. Samodzielne powiązanie i wymiana konta Discord pozostają poza MVP.
 - Zarząd może powiązać konto ręcznie (z inwentarza albo wpisując handle, weryfikowany u platformy).
+- **Samodzielne powiązanie Discorda jest zablokowane po stronie serwera**: powiązanie, wymiana i odłączenie własnego konta Discord przez akcje integracji są odrzucane (`assertCanChangeOwnDiscordLink`), chyba że ktoś jest jedyną osobą z najwyższą rangą. Samodzielne powiązanie GitHuba przez OAuth zostaje.
+
+### Wskazówki dla członków (zrobione)
+
+- **Członek `active` bez zespołu projektowego**: notatka informacyjna na profilu (dla `members:write` i właściciela profilu) oraz filtr „Bez zespołu projektowego” na liście członków (`members:write`). Zespoły ukończonych projektów nie liczą się, tak jak w regułach dostępów. Niczego nie zmienia: status, dostęp do serwera i sugerowane akcje zostają bez zmian (test).
+- **Checklista pierwszego logowania** ma krok „Dołącz do serwera Discord”: znika, gdy powiązane konto jest na serwerze; bez konfiguracji Discorda krok się nie pokazuje. HRownik nie przechowuje linków zaproszeń, więc tekst odsyła do zarządu.
+- **Karta „Dostępy”** linkuje do historii operacji danej platformy przefiltrowanej do osoby (`/settings/<platforma>/history?osoba=<id>`, `integrations:read`).
+- **Wiersz zespołu na stronie projektu** ma obok chipa GitHuba chip roli Discorda (wspólny komponent `team-target-chip.tsx`, dane z `loadTeamTargetChips`). Roli nie da się stąd utworzyć, tylko wybrać lub odłączyć.
+- **Dodawanie członka**: nazwa z Discorda jest sprawdzana w zeskanowanym inwentarzu. Dokładne dopasowanie nazwy użytkownika pokazuje konto (awatar, nazwy) do potwierdzenia i łączy je przy zapisie (wymaga `integrations:write`; podgląd nie proponuje wtedy zaproszenia). Bez dokładnego dopasowania widać do 5 podpowiedzi (początek nazwy, pseudonim, imię i nazwisko), bez powiązania. Poza zakresem: ten sam odnośnik per wiersz w imporcie rekrutacji, bo tabela podglądu jest już gęsta, a powiązanie wymagałoby osobnego zatwierdzania dla każdego wiersza.
 
 ## Faza 5 — Discord: serwer, role i rozbieżności
 
