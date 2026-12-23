@@ -1,4 +1,14 @@
-import { and, asc, eq, inArray, max, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  inArray,
+  isNull,
+  max,
+  ne,
+  sql,
+} from "drizzle-orm";
 
 import type { Transaction } from "@/db";
 import { db } from "@/db";
@@ -56,6 +66,13 @@ export function assertCanWriteMeetings(actor: Actor) {
 
 const MEETING_NOT_FOUND = "Nie znaleziono spotkania.";
 const ITEM_NOT_FOUND = "Nie znaleziono tego punktu.";
+
+/** Serialises changes of one meeting's agenda. */
+async function lockMeeting(tx: Transaction, meetingId: string) {
+  await tx.execute(
+    sql`select 1 from board_meeting where id = ${meetingId} for update`,
+  );
+}
 
 function assertFresh(loaded: string | undefined, current: Date) {
   if (loaded !== undefined && loaded !== current.toISOString()) {
@@ -209,14 +226,20 @@ export async function removeAttendee(
     );
 }
 
-/** Marks several people at once; null clears a mark. */
+/**
+ * Marks several people at once; null clears a mark. With `onlyUnmarked` a
+ * mark somebody else made meanwhile is never overwritten: the condition is
+ * part of the UPDATE, and skipped rows are not an error.
+ */
 export async function setPresence(
   actor: Actor,
   meetingId: string,
   entries: { memberId: string; presence: Presence | null }[],
+  options: { onlyUnmarked?: boolean } = {},
 ): Promise<void> {
   assertCanWriteMeetings(actor);
   const parsed = entries.map((entry) => presenceEntrySchema.parse(entry));
+  const onlyUnmarked = options.onlyUnmarked === true;
   await db.transaction(async (tx) => {
     await requireMeeting(tx, meetingId);
     for (const { memberId, presence } of parsed) {
@@ -227,10 +250,11 @@ export async function setPresence(
           and(
             eq(boardMeetingAttendee.meetingId, meetingId),
             eq(boardMeetingAttendee.memberId, memberId),
+            onlyUnmarked ? isNull(boardMeetingAttendee.presence) : undefined,
           ),
         )
         .returning({ memberId: boardMeetingAttendee.memberId });
-      if (updated.length === 0) {
+      if (updated.length === 0 && !onlyUnmarked) {
         throw new OperationError(
           "not_found",
           "Ta osoba nie jest na liście uczestników.",
@@ -249,6 +273,7 @@ export async function addAgendaItem(
   const values = agendaItemFormSchema.parse(input);
   await db.transaction(async (tx) => {
     await requireMeeting(tx, meetingId);
+    await lockMeeting(tx, meetingId);
     await assertMembersExist(tx, ownerIds(values.ownerMemberId));
     const [{ last }] = await tx
       .select({ last: max(boardMeetingAgendaItem.position) })
@@ -319,14 +344,18 @@ export async function deleteAgendaItem(
 ): Promise<void> {
   assertCanWriteMeetings(actor);
   await db.transaction(async (tx) => {
-    const deleted = await tx
-      .delete(boardMeetingAgendaItem)
-      .where(eq(boardMeetingAgendaItem.id, itemId))
-      .returning({ meetingId: boardMeetingAgendaItem.meetingId });
-    if (deleted.length === 0) {
+    const item = await tx.query.boardMeetingAgendaItem.findFirst({
+      columns: { meetingId: true },
+      where: eq(boardMeetingAgendaItem.id, itemId),
+    });
+    if (item === undefined) {
       throw new OperationError("not_found", ITEM_NOT_FOUND);
     }
-    await renumberAgenda(tx, deleted[0].meetingId);
+    await lockMeeting(tx, item.meetingId);
+    await tx
+      .delete(boardMeetingAgendaItem)
+      .where(eq(boardMeetingAgendaItem.id, itemId));
+    await renumberAgenda(tx, item.meetingId);
   });
 }
 
@@ -344,10 +373,7 @@ export async function moveAgendaItem(
     if (item === undefined) {
       throw new OperationError("not_found", ITEM_NOT_FOUND);
     }
-    // Serialise concurrent moves in this meeting.
-    await tx.execute(
-      sql`select 1 from board_meeting where id = ${item.meetingId} for update`,
-    );
+    await lockMeeting(tx, item.meetingId);
     await renumberAgenda(tx, item.meetingId);
     const ordered = await tx
       .select({ id: boardMeetingAgendaItem.id })
@@ -470,33 +496,53 @@ export async function deleteActionItem(
 
 /**
  * Board (meetings:write) may set any status. The owner of an item may only
- * switch their own item between open and done, without any other access.
+ * switch their own item between open and done, without any other access, and
+ * not while its meeting is cancelled. The conditions are part of the UPDATE,
+ * so a change made meanwhile can't be overwritten.
  */
 export async function setActionItemStatus(
   actor: Actor,
   itemId: string,
   status: ActionStatus,
 ): Promise<void> {
-  const current = await db.query.boardMeetingActionItem.findFirst({
-    columns: { ownerMemberId: true, status: true },
-    where: eq(boardMeetingActionItem.id, itemId),
-  });
   const canWrite = actor.permissions.grants.has("meetings:write");
-  const isOwner =
-    current?.ownerMemberId != null &&
-    current.ownerMemberId === actor.permissions.memberId;
-  if (current === undefined || (!canWrite && !isOwner)) {
-    // Don't reveal which items exist.
-    throw new OperationError("not_found", ITEM_NOT_FOUND);
-  }
-  if (!canWrite && (status === "cancelled" || current.status === "cancelled")) {
+  if (!canWrite && status === "cancelled") {
     throw new OperationError(
       "forbidden",
       "Anulować zadanie może tylko zarząd.",
     );
   }
-  await db
+  const updated = await db
     .update(boardMeetingActionItem)
     .set({ status, updatedAt: new Date() })
-    .where(eq(boardMeetingActionItem.id, itemId));
+    .where(
+      and(
+        eq(boardMeetingActionItem.id, itemId),
+        canWrite
+          ? undefined
+          : and(
+              eq(
+                boardMeetingActionItem.ownerMemberId,
+                actor.permissions.memberId,
+              ),
+              ne(boardMeetingActionItem.status, "cancelled"),
+              exists(
+                db
+                  .select({ one: sql`1` })
+                  .from(boardMeeting)
+                  .where(
+                    and(
+                      eq(boardMeeting.id, boardMeetingActionItem.meetingId),
+                      ne(boardMeeting.status, "cancelled"),
+                    ),
+                  ),
+              ),
+            ),
+      ),
+    )
+    .returning({ id: boardMeetingActionItem.id });
+  if (updated.length === 0) {
+    // Don't reveal which items exist.
+    throw new OperationError("not_found", ITEM_NOT_FOUND);
+  }
 }

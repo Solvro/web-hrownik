@@ -75,9 +75,10 @@ export async function removeMeetingAttendee(
 export async function setMeetingPresence(
   meetingId: string,
   entries: { memberId: string; presence: Presence | null }[],
+  options: { onlyUnmarked?: boolean } = {},
 ) {
   await mutate(meetingId, async (actor) =>
-    operations.setPresence(actor, meetingId, entries),
+    operations.setPresence(actor, meetingId, entries, options),
   );
 }
 

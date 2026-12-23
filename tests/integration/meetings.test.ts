@@ -5,6 +5,7 @@ import { db } from "@/db";
 import {
   boardMeeting,
   boardMeetingActionItem,
+  boardMeetingAgendaItem,
   boardMeetingAttendee,
 } from "@/db/schema/meetings";
 import { member } from "@/db/schema/members";
@@ -60,6 +61,8 @@ const action = (ownerMemberId: string, overrides = {}) => ({
   agendaItemId: "",
   ...overrides,
 });
+
+const REPORT_NOW = new Date("2027-01-01T00:00:00Z");
 
 let admin: Actor;
 let adminId: string;
@@ -231,7 +234,7 @@ describe("board meetings", () => {
       await db.update(boardMeetingActionItem).set({ status: "cancelled" });
       await expect(
         ops.setActionItemStatus(owner, created.id, "open"),
-      ).rejects.toMatchObject({ code: "forbidden" });
+      ).rejects.toMatchObject({ code: "not_found" });
     });
 
     it("hides the item from other people, even from readers' status changes", async () => {
@@ -549,10 +552,11 @@ describe("board meetings", () => {
         action(a, { title: "Poza okresem" }),
       );
 
-      const report = await getMeetingsReport(admin, {
-        from: new Date(2026, 0, 1),
-        to: new Date(2027, 0, 1),
-      });
+      const report = await getMeetingsReport(
+        admin,
+        { from: new Date(2026, 0, 1), to: new Date(2027, 0, 1) },
+        REPORT_NOW,
+      );
       expect(report.meetingCount).toBe(3);
       const [ala, bartek] = report.attendance;
       expect(ala.memberName).toBe("Ala Aaa");
@@ -586,10 +590,133 @@ describe("board meetings", () => {
       ]);
       expect(report.followUps.map(({ title }) => title)).toEqual(["Budżet"]);
 
-      const all = await getMeetingsReport(admin, { from: null, to: null });
+      const all = await getMeetingsReport(
+        admin,
+        { from: null, to: null },
+        REPORT_NOW,
+      );
       expect(all.meetingCount).toBe(4);
       expect(all.actionItems.map(({ title }) => title)).toContain(
         "Poza okresem",
+      );
+    });
+  });
+
+  describe("review fixes", () => {
+    it("bulk presence leaves marks made meanwhile alone", async () => {
+      const a = await createMemberWithoutGrants();
+      const b = await createMemberWithoutGrants();
+      const meeting = await ops.createMeeting(
+        admin,
+        meetingValues({ attendeeIds: [a, b] }),
+      );
+      await ops.setPresence(admin, meeting.id, [
+        { memberId: a, presence: "absent" },
+      ]);
+      await ops.setPresence(
+        admin,
+        meeting.id,
+        [
+          { memberId: a, presence: "present" },
+          { memberId: b, presence: "present" },
+        ],
+        { onlyUnmarked: true },
+      );
+      const rows = await db.select().from(boardMeetingAttendee);
+      expect(rows.find((row) => row.memberId === a)?.presence).toBe("absent");
+      expect(rows.find((row) => row.memberId === b)?.presence).toBe("present");
+    });
+
+    it("hides action items of a cancelled meeting from their owners until it is restored", async () => {
+      const ownerId = await createMemberWithoutGrants();
+      const meeting = await ops.createMeeting(admin, meetingValues());
+      await ops.addActionItem(admin, meeting.id, action(ownerId));
+      const [created] = await db.select().from(boardMeetingActionItem);
+      const owner = actorWith(ownerId);
+      expect(await listMyOpenActionItems(ownerId)).toHaveLength(1);
+
+      await db
+        .update(boardMeeting)
+        .set({ status: "cancelled" })
+        .where(eq(boardMeeting.id, meeting.id));
+      expect(await listMyOpenActionItems(ownerId)).toEqual([]);
+      await expect(
+        ops.setActionItemStatus(owner, created.id, "done"),
+      ).rejects.toMatchObject({ code: "not_found" });
+      expect(await actionItemStatus()).toBe("open");
+
+      await db
+        .update(boardMeeting)
+        .set({ status: "planned" })
+        .where(eq(boardMeeting.id, meeting.id));
+      expect(await listMyOpenActionItems(ownerId)).toHaveLength(1);
+      await ops.setActionItemStatus(owner, created.id, "done");
+      expect(await actionItemStatus()).toBe("done");
+    });
+
+    it("counts only meetings that already started or were completed in attendance", async () => {
+      const a = await createMemberWithoutGrants();
+      const now = new Date("2026-06-15T12:00:00Z");
+      const make = async (
+        title: string,
+        date: string,
+        status: "planned" | "completed",
+      ) => {
+        const created = await ops.createMeeting(
+          admin,
+          meetingValues({ title, date, status, attendeeIds: [a] }),
+        );
+        await ops.addAgendaItem(
+          admin,
+          created.id,
+          item({ needsFollowUp: true }),
+        );
+        await ops.addActionItem(admin, created.id, action(a, { title }));
+        return created;
+      };
+      const past = await make("Było", "2026-06-01", "planned");
+      await make("Będzie", "2026-07-01", "planned");
+      await make("Odbyte z wyprzedzeniem", "2026-08-01", "completed");
+      await ops.setPresence(admin, past.id, [
+        { memberId: a, presence: "present" },
+      ]);
+
+      const report = await getMeetingsReport(
+        admin,
+        { from: null, to: null },
+        now,
+      );
+      expect(report.meetingCount).toBe(2);
+      const person = report.attendance.find(({ memberId }) => memberId === a);
+      expect(person?.total.invited).toBe(2);
+      expect(report.actionItems).toHaveLength(3);
+      expect(report.followUps).toHaveLength(3);
+    });
+
+    it("keeps agenda positions unique under concurrent changes and orders ties by id", async () => {
+      const meeting = await ops.createMeeting(admin, meetingValues());
+      await Promise.all(
+        ["Pa", "Pb", "Pc", "Pd", "Pe"].map(async (title) =>
+          ops.addAgendaItem(admin, meeting.id, item({ title })),
+        ),
+      );
+      const items = await agendaItemsOf(meeting.id);
+      expect(items.map(({ position }) => position)).toEqual([0, 1, 2, 3, 4]);
+      await Promise.all(
+        items
+          .slice(0, 3)
+          .map(async ({ id }) => ops.deleteAgendaItem(admin, id)),
+      );
+      const rest = await agendaItemsOf(meeting.id);
+      expect(rest.map(({ position }) => position)).toEqual([0, 1]);
+
+      await db
+        .update(boardMeetingAgendaItem)
+        .set({ position: 0 })
+        .where(eq(boardMeetingAgendaItem.meetingId, meeting.id));
+      const tied = await agendaItemsOf(meeting.id);
+      expect(tied.map(({ id }) => id)).toEqual(
+        tied.map(({ id }) => id).toSorted(),
       );
     });
   });

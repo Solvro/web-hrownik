@@ -7,7 +7,9 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
   ne,
+  or,
   sql,
 } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -39,7 +41,10 @@ export async function getMeetingDetail(actor: Actor, meetingId: string) {
         with: { member: { columns: { id: true, fullName: true } } },
       },
       agendaItems: {
-        orderBy: asc(boardMeetingAgendaItem.position),
+        orderBy: [
+          asc(boardMeetingAgendaItem.position),
+          asc(boardMeetingAgendaItem.id),
+        ],
         with: { owner: { columns: { id: true, fullName: true } } },
       },
       actionItems: {
@@ -136,8 +141,17 @@ export interface ReportPeriod {
   to: Date | null;
 }
 
-function inPeriod(period: ReportPeriod): SQL[] {
+/** With `startedBy`, only meetings that already began or were completed. */
+function inPeriod(period: ReportPeriod, startedBy?: Date): SQL[] {
   return [
+    ...(startedBy === undefined
+      ? []
+      : [
+          or(
+            lte(boardMeeting.scheduledAt, startedBy),
+            eq(boardMeeting.status, "completed"),
+          ),
+        ].filter((condition) => condition !== undefined)),
     ne(boardMeeting.status, "cancelled"),
     ...(period.from === null
       ? []
@@ -147,11 +161,15 @@ function inPeriod(period: ReportPeriod): SQL[] {
 }
 
 /** Cancelled meetings are left out of all of it. */
-export async function getMeetingsReport(actor: Actor, period: ReportPeriod) {
+export async function getMeetingsReport(
+  actor: Actor,
+  period: ReportPeriod,
+  now = new Date(),
+) {
   assertCanReadMeetings(actor);
   const [meetingCount, attendanceRows, actionItems, followUps] =
     await Promise.all([
-      db.$count(boardMeeting, and(...inPeriod(period))),
+      db.$count(boardMeeting, and(...inPeriod(period, now))),
       db
         .select({
           memberId: member.id,
@@ -165,7 +183,7 @@ export async function getMeetingsReport(actor: Actor, period: ReportPeriod) {
           eq(boardMeetingAttendee.meetingId, boardMeeting.id),
         )
         .innerJoin(member, eq(boardMeetingAttendee.memberId, member.id))
-        .where(and(...inPeriod(period))),
+        .where(and(...inPeriod(period, now))),
       db
         .select({
           id: boardMeetingActionItem.id,
@@ -241,10 +259,15 @@ export async function listMyOpenActionItems(memberId: string) {
       status: boardMeetingActionItem.status,
     })
     .from(boardMeetingActionItem)
+    .innerJoin(
+      boardMeeting,
+      eq(boardMeetingActionItem.meetingId, boardMeeting.id),
+    )
     .where(
       and(
         eq(boardMeetingActionItem.ownerMemberId, memberId),
         eq(boardMeetingActionItem.status, "open"),
+        ne(boardMeeting.status, "cancelled"),
       ),
     )
     .orderBy(

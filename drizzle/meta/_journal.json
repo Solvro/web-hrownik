@@ -267,6 +267,13 @@
       "when": 1798004677445,
       "tag": "0037_readme_publishing",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798004812223,
+      "tag": "0038_board_meetings",
+      "breakpoints": true
     }
   ]
 }

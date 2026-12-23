@@ -133,6 +133,7 @@ export function AttendancePanel({
                       memberId,
                       presence: "present" as const,
                     })),
+                    { onlyUnmarked: true },
                   ),
                 )
               }

@@ -930,7 +930,7 @@ Rejestr spotkań zarządu z agendą, obecnością, decyzjami i zadaniami. Pozost
 #### Model danych
 
 ```
-board_meeting (src/db/schema/meetings.ts, migracja 0031_board_meetings)
+board_meeting (src/db/schema/meetings.ts, migracja 0038_board_meetings)
   id, title, type: enum meeting_type('board','strategic','operational','other')
   status: enum meeting_status('planned','completed','cancelled')
   scheduled_at (data i godzina, strefa Europe/Warsaw), summary
@@ -956,7 +956,7 @@ Usunięcie członka usuwa jego wiersze obecności, a w punktach agendy i zadania
 #### Uprawnienia
 
 - Nowy zasób `meetings` (`read`, `write`; etykieta „Spotkania zarządu”) w `src/lib/permissions/catalog.ts`. Grupa „Zarząd” dostaje oba (seed i SQL na końcu migracji). Wszystko o spotkaniach widzi tylko `meetings:read`, zmienia `meetings:write`; bez widoczności per punkt.
-- Wyjątek: właściciel zadania widzi swoje otwarte zadania (tytuł, opis, termin, status — bez nazwy spotkania, agendy, notatek ani podsumowania) i może je oznaczyć jako zrobione albo otworzyć ponownie, nawet bez `meetings:read` (`listMyOpenActionItems`, `setActionItemStatus`). Nie może ich anulować, edytować ani usuwać. Dla innych osób takie zadanie „nie istnieje”. Na pulpicie karta „Twoje zadania ze spotkań” pojawia się tylko wtedy, gdy są jakieś zadania.
+- Wyjątek: właściciel zadania widzi swoje otwarte zadania (tytuł, opis, termin, status — bez nazwy spotkania, agendy, notatek ani podsumowania) i może je oznaczyć jako zrobione albo otworzyć ponownie, nawet bez `meetings:read` (`listMyOpenActionItems`, `setActionItemStatus`). Nie może ich anulować, edytować ani usuwać. Zadania odwołanego spotkania znikają z pulpitu i właściciel nie może ich zmieniać (wracają, gdy spotkanie przestanie być odwołane). Dla innych osób takie zadanie „nie istnieje”. Na pulpicie karta „Twoje zadania ze spotkań” pojawia się tylko wtedy, gdy są jakieś zadania.
 - Historia obecności na profilu członka (tytuł, rodzaj, data, obecność; tylko oznaczone i nieodwołane spotkania) dla `meetings:read` i dla samej osoby.
 
 #### Trasy i działanie
@@ -964,7 +964,7 @@ Usunięcie członka usuwa jego wiersze obecności, a w punktach agendy i zadania
 - `/board/meetings` — lista: filtry (rodzaj, status, okres od–do, tekst), nadchodzące zaplanowane na górze (od najbliższego), reszta od najnowszych, paginacja po 15; pozycja „Spotkania” w menu dla `meetings:read`, kafelek na pulpicie z liczbą zaplanowanych.
 - `/board/meetings/new` — formularz (tytuł, rodzaj, status, data, godzina, uczestnicy, notatki); uczestnicy są domyślnie podpowiadani z aktywnej kadencji zarządu.
 - `/board/meetings/[id]` — agenda (kolejność strzałkami w górę/w dół, osoba prowadząca, decyzje, znacznik „wymaga działań”), obecność (przyciski obecny/nieobecny/usprawiedliwiony, „oznacz pozostałych jako obecnych”, dodawanie i usuwanie uczestników), zadania (właściciel, termin, status, opcjonalny punkt agendy; po terminie oznaczone na czerwono), notatki. `/board/meetings/[id]/edit` — edycja; usunięcie spotkania wymaga potwierdzenia.
-- `/board/meetings/report` — raport dla wybranej kadencji (domyślnie aktywnej) albo własnego okresu: frekwencja osób wg rodzaju spotkania (obecności / spotkania, na których osoba była na liście, i odsetek spośród oznaczonych), otwarte i przeterminowane zadania, decyzje wymagające działań. Spotkania odwołane nie są liczone w niczym. Okres kadencji bez dat obejmuje wszystkie spotkania; zadania i decyzje są brane ze spotkań z wybranego okresu.
+- `/board/meetings/report` — raport dla wybranej kadencji (domyślnie aktywnej) albo własnego okresu: frekwencja osób wg rodzaju spotkania (obecności / spotkania, na których osoba była na liście, i odsetek spośród oznaczonych), otwarte i przeterminowane zadania, decyzje wymagające działań. Spotkania odwołane nie są liczone w niczym. Do frekwencji i liczby spotkań wchodzą tylko spotkania, które już się zaczęły albo są odbyte; zadania i decyzje bez tego ograniczenia. Okres kadencji bez dat obejmuje wszystkie spotkania; zadania i decyzje są brane ze spotkań z wybranego okresu.
 - Data i godzina to czas ścienny w Europe/Warsaw niezależnie od strefy serwera i przeglądarki (`src/lib/meetings/datetime.ts`); godzina pominięta przy zmianie czasu wiosną przesuwa się do przodu (02:30 → 03:30). Terminy zadań to dni (`form-dates`).
 - Ochrona przed nieaktualnym formularzem (`loadedUpdatedAt`) dla spotkania, punktu agendy i zadania, jak w projektach i członkach.
 

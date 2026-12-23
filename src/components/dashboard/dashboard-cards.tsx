@@ -40,9 +40,9 @@ export function DashboardCards({
         aria-label="Przegląd koła"
         className={cn(
           "grid gap-4",
-          overview.length === 3
-            ? "@2xl/dashboard:grid-cols-3"
-            : "@lg/dashboard:grid-cols-2 @5xl/dashboard:grid-cols-4",
+          overview.length === 4
+            ? "@lg/dashboard:grid-cols-2 @5xl/dashboard:grid-cols-4"
+            : "@2xl/dashboard:grid-cols-3",
         )}
       >
         {overview.map((item) => (

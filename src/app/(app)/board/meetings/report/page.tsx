@@ -21,6 +21,7 @@ import { getMeetingsPageAccess } from "@/lib/meetings/page-actor";
 import { getMeetingsReport } from "@/lib/meetings/queries";
 import type { AttendanceCounts } from "@/lib/meetings/report";
 import { attendanceRate, periodBounds } from "@/lib/meetings/report";
+import { declineNumeric } from "@/lib/polish";
 
 function Cell({ counts }: { counts: AttendanceCounts }) {
   if (counts.invited === 0) {
@@ -29,7 +30,7 @@ function Cell({ counts }: { counts: AttendanceCounts }) {
   const rate = attendanceRate(counts);
   return (
     <span
-      title={`obecny: ${counts.present}, nieobecny: ${counts.absent}, usprawiedliwiony: ${counts.excused}, z ${counts.invited} spotkań`}
+      title={`obecny: ${counts.present}, nieobecny: ${counts.absent}, usprawiedliwiony: ${counts.excused}, z ${declineNumeric(counts.invited, "spotkanie", true)}`}
     >
       {counts.present}/{counts.invited}
       {rate === null ? null : (
@@ -105,7 +106,9 @@ export default async function MeetingsReportPage({
 
       <Card size="sm">
         <CardHeader>
-          <CardTitle>Frekwencja ({report.meetingCount} spotkań)</CardTitle>
+          <CardTitle>
+            Frekwencja ({declineNumeric(report.meetingCount, "spotkanie")})
+          </CardTitle>
         </CardHeader>
         <CardContent>
           {report.attendance.length === 0 ? (
