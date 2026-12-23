@@ -13,7 +13,6 @@ import {
   accessEvent,
   accessException,
   accessOperation,
-  accessTarget,
   externalAccount,
   externalMembership,
 } from "@/db/schema/access";
@@ -167,27 +166,14 @@ describe("access sync gaps", () => {
     expect(await db.query.externalAccount.findMany()).toHaveLength(3);
   });
 
-  it("keeps outside collaborators the last scan saw, and no departed ones", async () => {
-    const scannedAt = new Date("2026-06-01T12:00:00Z");
-    await db.insert(accessTarget).values({
-      provider: "github",
-      kind: "github_org",
-      externalId: "Solvro",
-      label: "Solvro",
-      seenAt: scannedAt,
-    });
-    const collaborator = {
-      provider: "github" as const,
-      metadata: { outsideCollaborator: true },
-    };
+  it("lists outside collaborators who hold no membership", async () => {
     await db.insert(externalAccount).values([
-      { ...collaborator, externalId: "1", lastSeenAt: scannedAt },
       {
-        ...collaborator,
-        externalId: "2",
-        lastSeenAt: new Date("2026-05-01T12:00:00Z"),
+        provider: "github",
+        externalId: "1",
+        metadata: { outsideCollaborator: true },
       },
-      { provider: "github", externalId: "3", lastSeenAt: scannedAt },
+      { provider: "github", externalId: "2" },
     ]);
 
     const accounts = await listExternalAccounts(

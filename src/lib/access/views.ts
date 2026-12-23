@@ -5,10 +5,8 @@ import {
   desc,
   eq,
   gt,
-  gte,
   inArray,
   isNull,
-  max,
   ne,
   or,
   sql,
@@ -33,7 +31,7 @@ import { can, canManageProject } from "@/lib/permissions";
 
 import type { DelegationStatus } from "./authorization";
 import { computeDelegations, explainDelegation } from "./authorization";
-import { ROOT_TARGET_KIND, isRootTarget, targetKey } from "./catalog";
+import { isRootTarget, targetKey } from "./catalog";
 import { groupDashboardDiscrepancies } from "./dashboard";
 import type { DashboardAccessGroup } from "./dashboard";
 import { getVisibleDiscrepancies } from "./discrepancies";
@@ -565,11 +563,7 @@ export interface ExternalAccountRow {
   exceptions: ExternalAccountException[];
 }
 
-/**
- * Holds a membership (or a pending invitation), or is an outside collaborator
- * the last full scan saw. The scan stores no membership for the latter unless
- * they work on a project repository.
- */
+/** Holds a membership or a pending invitation, or is an outside collaborator. */
 function isOnPlatform(provider: AccessProviderKey) {
   const holdsSomething = inArray(
     externalAccount.id,
@@ -583,22 +577,11 @@ function isOnPlatform(provider: AccessProviderKey) {
         ),
       ),
   );
-  // A full scan stamps the guild/org and the accounts it saw with one time.
-  const lastFullScan = db
-    .select({ seenAt: max(accessTarget.seenAt) })
-    .from(accessTarget)
-    .where(
-      and(
-        eq(accessTarget.provider, provider),
-        eq(accessTarget.kind, ROOT_TARGET_KIND[provider]),
-      ),
-    );
+  // A full scan stores no membership for an outside collaborator unless they
+  // work on a project repository, and removes the mark once they are gone.
   return or(
     holdsSomething,
-    and(
-      sql`${externalAccount.metadata}->>'outsideCollaborator' = 'true'`,
-      gte(externalAccount.lastSeenAt, sql`(${lastFullScan})`),
-    ),
+    sql`${externalAccount.metadata}->>'outsideCollaborator' = 'true'`,
   );
 }
 
