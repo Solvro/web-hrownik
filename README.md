@@ -100,7 +100,9 @@ Enable the **Server Members** privileged intent. Permissions: View Channels, Cre
 
 ### Publishing data
 
-Only members who agreed („Pokazuj mnie na stronie Solvro i w dokumentacji” in their profile) are published. Nobody is opted in by default; `pnpm import:directus-team` opts in the people it matches, as they are already on the website. Running it again opts them back in, even if they withdrew since.
+Only members who agreed („Pokazuj mnie na stronie Solvro i w dokumentacji” in their profile) are published. Nobody is opted in by default.
+
+`pnpm import:directus-team` fills empty profile fields from the website's Directus, matching members by name (names shared by several members are skipped and reported; `--dry-run` writes nothing). It grants the consent to the people it matches, as they are already on the website, only with `--grant-consent`. That is refused once any member has the consent, because somebody may have withdrawn theirs; `--force` overrides it.
 
 `GET /api/v1/public/team` (any API key) returns what the website and docs may show: the active board, sections with current members and public active projects with teams. People have their name, photo, bio, social links and roles only.
 

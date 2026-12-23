@@ -729,7 +729,7 @@ Konfiguracja wykorzystuje `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG
 
 **Zrobione po stronie HRownika (8.3 i 8.4):**
 
-- `member.show_on_website` (domyślnie `false` dla wszystkich, także istniejących wierszy — nie ma pewnego znacznika osób z Directusa). Zgodę zaznacza członek w swoim profilu albo osoba z prawem edycji członka (też przez API). `pnpm import:directus-team` włącza ją osobom, które dopasuje (ponowne uruchomienie włączy ją znowu).
+- `member.show_on_website` (domyślnie `false` dla wszystkich, także istniejących wierszy — nie ma pewnego znacznika osób z Directusa). Zgodę zaznacza członek w swoim profilu albo osoba z prawem edycji członka (też przez API). `pnpm import:directus-team --grant-consent` włącza ją osobom, które dopasuje; odmawia, gdy ktoś już ma zgodę (chyba że z `--force`).
 - `GET /api/v1/public/team` (klucz API): aktywny zarząd, sekcje z obecnymi członkami i publiczne aktywne projekty z zespołami. Tylko osoby ze zgodą i o statusie innym niż `inactive`; pola z jawnej listy (`src/lib/publishing/public-team.ts`).
 - Powiadomienia o zmianach (`src/lib/publishing/{triggers,notify}.ts`): `WEBSITE_REVALIDATE_URL` + `WEBSITE_REVALIDATE_SECRET` i `DOCS_REPOSITORY`, z debounce w pamięci procesu.
 

@@ -969,6 +969,8 @@ export function MemberForm({
                   <FieldDescription>
                     Publiczne będą: imię i nazwisko, zdjęcie, opis, GitHub,
                     LinkedIn, Facebook, Instagram, strona WWW oraz role w kole.
+                    Imię, nazwisko i role trafią też do publicznych plików
+                    README na GitHubie.
                   </FieldDescription>
                   {fieldState.invalid ? (
                     <FieldError errors={[fieldState.error]} />
