@@ -48,6 +48,32 @@ export const GITHUB_CAPABILITIES: ProviderCapabilities = {
   inviteProducesLink: false,
 };
 
+export const DRIVE_CAPABILITIES: ProviderCapabilities = {
+  inviteWithoutAccount: false,
+  addRequiresMembership: false,
+  scanObservesInvites: true,
+  inviteProducesLink: false,
+};
+
+const PLATFORMS: Record<AccessProviderKey, PlanContext["provider"]> = {
+  discord: {
+    key: "discord",
+    rootTarget: GUILD,
+    capabilities: DISCORD_CAPABILITIES,
+  },
+  github: {
+    key: "github",
+    rootTarget: ORG,
+    capabilities: GITHUB_CAPABILITIES,
+  },
+  // Shared drives have no platform to join.
+  google_drive: {
+    key: "google_drive",
+    rootTarget: null,
+    capabilities: DRIVE_CAPABILITIES,
+  },
+};
+
 export function memberFacts(
   memberId: string,
   overrides: Partial<Omit<MemberFacts, "memberId">> = {},
@@ -169,12 +195,7 @@ export function planContext(
 ): PlanContext {
   const providerRules = rules.filter((rule) => rule.provider === provider);
   return {
-    provider: {
-      key: provider,
-      rootTarget: provider === "discord" ? GUILD : ORG,
-      capabilities:
-        provider === "discord" ? DISCORD_CAPABILITIES : GITHUB_CAPABILITIES,
-    },
+    provider: PLATFORMS[provider],
     accounts: [],
     memberships: [],
     exceptions: [],

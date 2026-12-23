@@ -11,7 +11,7 @@ import type { Finding, PlanContext } from "./plan";
 import {
   computeFindings,
   isProtected,
-  planUnknownAccountRemoval,
+  planUnknownAccountRemovals,
   requirementFor,
   toAccountSnapshot,
 } from "./plan";
@@ -174,7 +174,7 @@ export function computeDiscrepancies(input: DiscrepancyInput): Discrepancy[] {
       if (!isUnknownAccount(context, account)) {
         continue;
       }
-      const removal = planUnknownAccountRemoval(context, account);
+      const removals = planUnknownAccountRemovals(context, account);
       const rootFact = context.memberships.find(
         (fact) =>
           fact.accountId === account.id &&
@@ -204,7 +204,7 @@ export function computeDiscrepancies(input: DiscrepancyInput): Discrepancy[] {
                 expiresAt: rootFact.expiresAt,
                 detail: rootFact.detail,
               },
-        operations: removal === null ? [] : [removal],
+        operations: removals,
         delegatedProjectId: null,
         candidates: findMatchCandidates(
           input.matchHints.get(account.id) ?? [],

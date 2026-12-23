@@ -8,7 +8,7 @@ import {
   fingerprintPlan,
   isExecutable,
   planOperations,
-  planUnknownAccountRemoval,
+  planUnknownAccountRemovals,
   requirementFor,
 } from "@/lib/access/plan";
 import type {
@@ -654,7 +654,7 @@ describe("planOperations (delta)", () => {
   });
 });
 
-describe("planUnknownAccountRemoval", () => {
+describe("planUnknownAccountRemovals", () => {
   it.each<{ name: string; account: AccountState; expected: string | null }>([
     {
       name: "member of the guild",
@@ -668,9 +668,9 @@ describe("planUnknownAccountRemoval", () => {
       accounts: [candidate],
       memberships: [membership("x", GUILD)],
     });
-    expect(planUnknownAccountRemoval(context, candidate)?.kind ?? null).toBe(
-      expected,
-    );
+    expect(
+      planUnknownAccountRemovals(context, candidate)[0]?.kind ?? null,
+    ).toBe(expected);
   });
 
   it("cancels a pending invitation instead", () => {
@@ -679,7 +679,7 @@ describe("planUnknownAccountRemoval", () => {
       accounts: [candidate],
       memberships: [membership("x", ORG, { state: "invited" })],
     });
-    expect(planUnknownAccountRemoval(context, candidate)?.kind).toBe(
+    expect(planUnknownAccountRemovals(context, candidate)[0]?.kind).toBe(
       "cancel_invite",
     );
   });
@@ -995,5 +995,90 @@ describe("requirementFor", () => {
     expect(requirementFor({ delegations }, { ...draft, grantee: null })).toBe(
       "board",
     );
+  });
+});
+
+describe("shared drives", () => {
+  const MAIN = {
+    provider: "google_drive" as const,
+    kind: "drive" as const,
+    id: "main",
+  };
+  const FINANCE = { ...MAIN, id: "finance" };
+  const driveRules = [
+    accessRule(MAIN, {
+      subjectType: "member_status",
+      statuses: ["active"],
+      level: "writer",
+    }),
+  ];
+  const person = account("d1", { memberId: "m1", provider: "google_drive" });
+  const plan = (status: "active" | "inactive", level: string, target = MAIN) =>
+    planOperations(
+      fullPlanInput(
+        planContext("google_drive", driveRules, {
+          accounts: [person],
+          memberships: [membership("d1", target, { level })],
+        }),
+        computeExpectedAccessForMembers(
+          [memberFacts("m1", { status })],
+          driveRules,
+        ),
+        ["m1"],
+      ),
+    );
+
+  it("raises and lowers levels below manager", () => {
+    expect(describeOperations(plan("active", "reader"))).toEqual([
+      "set_level main@writer",
+    ]);
+    expect(describeOperations(plan("active", "fileOrganizer"))).toEqual([
+      "set_level main@writer",
+    ]);
+    expect(describeOperations(plan("inactive", "writer"))).toEqual([
+      "remove main",
+    ]);
+  });
+
+  it("never lowers or removes a drive manager", () => {
+    expect(plan("active", "organizer")).toEqual([]);
+    expect(plan("inactive", "organizer")).toEqual([]);
+  });
+
+  it("protects a manager only on the drive they manage", () => {
+    const context = planContext("google_drive", driveRules, {
+      accounts: [account("d2", { provider: "google_drive" })],
+      memberships: [
+        membership("d2", MAIN, { level: "organizer" }),
+        membership("d2", FINANCE, { level: "writer" }),
+      ],
+    });
+    expect(
+      describeOperations(
+        planUnknownAccountRemovals(context, context.accounts[0]),
+      ),
+    ).toEqual(["remove finance"]);
+  });
+
+  it("leaves making someone a manager to the board", () => {
+    const [operation] = plan("active", "writer", FINANCE);
+    expect(operation.requires).toBe("board");
+    expect(
+      requirementFor(
+        { delegations: new Map([[targetKey(MAIN), "topwr"]]) },
+        {
+          provider: "google_drive",
+          kind: "add",
+          target: MAIN,
+          account: null,
+          grantee: null,
+          memberId: null,
+          level: "organizer",
+          previousLevel: null,
+          precondition: null,
+          reasons: [],
+        },
+      ),
+    ).toBe("board");
   });
 });

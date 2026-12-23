@@ -143,7 +143,7 @@ export function createFakeProvider(
 ): FakeProvider {
   const root: TargetRef = {
     provider: key,
-    kind: ROOT_TARGET_KIND[key],
+    kind: ROOT_TARGET_KIND[key] ?? "drive",
     id: rootId,
   };
 

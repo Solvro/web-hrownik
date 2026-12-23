@@ -18,7 +18,7 @@ import {
   computeFindings,
   isExecutable,
   isProtected,
-  planUnknownAccountRemoval,
+  planUnknownAccountRemovals,
   toAccountSnapshot,
 } from "./plan";
 import { getAccessProvider } from "./providers/registry";
@@ -159,8 +159,11 @@ export async function findCurrentOperation(
 
   if (account !== null && ownerId === null) {
     if (isRootTarget(planned.target)) {
-      const removal = planUnknownAccountRemoval(context, account);
-      return removal?.kind === planned.kind ? removal : null;
+      return (
+        planUnknownAccountRemovals(context, account).find(
+          ({ kind }) => kind === planned.kind,
+        ) ?? null
+      );
     }
     const holds = context.memberships.some(
       (fact) =>

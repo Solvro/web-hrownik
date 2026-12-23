@@ -109,7 +109,27 @@ function hasException(
   );
 }
 
-/** Never suggested for removal: bots, platform owners and `keep` exceptions. */
+/** Shared drive managers are protected like owners, on that drive only. */
+function isDriveManager(
+  context: PlanContext,
+  account: AccountState,
+  target: TargetRef,
+): boolean {
+  return (
+    target.kind === "drive" &&
+    context.memberships.some(
+      (fact) =>
+        fact.accountId === account.id &&
+        fact.level === "organizer" &&
+        targetKey(fact.target) === targetKey(target),
+    )
+  );
+}
+
+/**
+ * Never suggested for removal: bots, platform owners, drive managers and
+ * `keep` exceptions.
+ */
 export function isProtected(
   context: PlanContext,
   memberId: string | null,
@@ -119,6 +139,7 @@ export function isProtected(
   return (
     account.isBot ||
     account.isOwner ||
+    isDriveManager(context, account, target) ||
     hasException(context, "keep", memberId, account, target)
   );
 }
@@ -151,7 +172,9 @@ export function requirementFor(
     operation.kind === "invite" ||
     operation.kind === "cancel_invite" ||
     operation.kind === "remove_from_platform" ||
-    operation.precondition === "sends_invite"
+    operation.precondition === "sends_invite" ||
+    // Making someone a drive manager is never left to project leaders.
+    operation.level === "organizer"
   ) {
     return "board";
   }
@@ -589,34 +612,42 @@ export function planOperations(input: PlanInput): PlannedOperation[] {
 }
 
 /**
- * Removal of an account no member is linked to. Never part of a plan on
- * its own: only offered for `unknown_account` discrepancies.
+ * Removal of an account no member is linked to: from the guild/org, or from
+ * each target it holds on a platform without one (shared drives). Never
+ * part of a plan on its own: only offered for `unknown_account`
+ * discrepancies.
  */
-export function planUnknownAccountRemoval(
+export function planUnknownAccountRemovals(
   context: PlanContext,
   account: AccountState,
-): PlannedOperation | null {
+): PlannedOperation[] {
   const rootTarget = context.provider.rootTarget;
-  if (rootTarget === null || isProtected(context, null, account, rootTarget)) {
-    return null;
-  }
-  const rootFact = context.memberships.find(
-    (fact) =>
-      fact.accountId === account.id &&
-      targetKey(fact.target) === targetKey(rootTarget),
-  );
-  if (rootFact === undefined || rootFact.state === "invite_failed") {
-    return null;
-  }
-  return buildOperation(context, {
-    kind:
-      rootFact.state === "invited" ? "cancel_invite" : "remove_from_platform",
-    target: rootTarget,
-    account: toAccountSnapshot(account),
-    memberId: null,
-    level: null,
-    precondition: null,
-    reasons: ["Konto nie jest powiązane z żadnym członkiem."],
+  return context.memberships.flatMap((fact) => {
+    if (
+      fact.accountId !== account.id ||
+      fact.state === "invite_failed" ||
+      (rootTarget !== null &&
+        targetKey(fact.target) !== targetKey(rootTarget)) ||
+      isProtected(context, null, account, fact.target)
+    ) {
+      return [];
+    }
+    let kind: PlannedOperation["kind"] = "remove";
+    if (rootTarget !== null) {
+      kind =
+        fact.state === "invited" ? "cancel_invite" : "remove_from_platform";
+    }
+    return [
+      buildOperation(context, {
+        kind,
+        target: fact.target,
+        account: toAccountSnapshot(account),
+        memberId: null,
+        level: null,
+        precondition: null,
+        reasons: ["Konto nie jest powiązane z żadnym członkiem."],
+      }),
+    ];
   });
 }
 

@@ -73,7 +73,8 @@ export function AccessExceptionDialog({
     provider,
     externalAccountId: "",
     memberId: "",
-    targetKind: rootTarget?.kind ?? ROOT_TARGET_KIND[provider],
+    // A platform without a root target (shared drives) has only drives.
+    targetKind: rootTarget?.kind ?? ROOT_TARGET_KIND[provider] ?? "drive",
     targetId: rootTarget?.externalId ?? "",
     kind: "keep",
     reason: "",

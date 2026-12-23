@@ -25,12 +25,14 @@ export const TARGET_KIND_PROVIDER: Record<AccessTargetKind, AccessProviderKey> =
 
 /**
  * The platform itself: being in it is a precondition for everything else,
- * and an exception on it covers every target of the platform.
+ * and an exception on it covers every target of the platform. Google Drive
+ * has none: shared drives are independent of each other.
  */
-export const ROOT_TARGET_KIND: Record<AccessProviderKey, AccessTargetKind> = {
+export const ROOT_TARGET_KIND: Partial<
+  Record<AccessProviderKey, AccessTargetKind>
+> = {
   discord: "discord_guild",
   github: "github_org",
-  google_drive: "drive",
 };
 
 /**
