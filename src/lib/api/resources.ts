@@ -125,6 +125,7 @@ export const projectApiConfig = {
     driveFolderUrl: project.driveFolderUrl,
     projectCardDriveUrl: project.projectCardDriveUrl,
     reportDriveUrl: project.reportDriveUrl,
+    githubProjectUrl: project.githubProjectUrl,
     endedAt: project.endedAt,
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,

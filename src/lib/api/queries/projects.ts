@@ -69,6 +69,7 @@ export async function getProject(
       driveFolderUrl: true,
       projectCardDriveUrl: true,
       reportDriveUrl: true,
+      githubProjectUrl: true,
       startedAt: true,
       endedAt: true,
       leaderboardLimit: true,

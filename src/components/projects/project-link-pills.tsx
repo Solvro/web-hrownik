@@ -62,6 +62,7 @@ export function ProjectLinkPills({
   driveFolderUrl,
   projectCardUrl,
   reportUrl,
+  githubProject,
   repositories,
   projectSlug,
 }: {
@@ -69,6 +70,7 @@ export function ProjectLinkPills({
   driveFolderUrl: string | null;
   projectCardUrl: string | null;
   reportUrl: string | null;
+  githubProject: { title: string; url: string } | null;
   repositories: RepoPill[];
   projectSlug: string;
 }) {
@@ -104,6 +106,13 @@ export function ProjectLinkPills({
           label: "Sprawozdanie",
           icon: GoogleDriveIcon,
           className: DRIVE_PILL_CLASS,
+        },
+    githubProject === null
+      ? null
+      : {
+          href: githubProject.url,
+          label: githubProject.title,
+          icon: GithubIcon,
         },
   ].filter((link) => link !== null);
 

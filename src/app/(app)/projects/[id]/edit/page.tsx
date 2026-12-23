@@ -28,6 +28,7 @@ import {
   repositorySelectionId,
 } from "@/lib/github-repository-id";
 import { listOrgReposOrEmpty } from "@/lib/integrations/github";
+import { listOrgProjects } from "@/lib/integrations/github-projects";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import { projectEndDate } from "@/lib/project-dates";
 import { roleRowsVersion } from "@/lib/roles/assignment-version";
@@ -102,6 +103,7 @@ export default async function EditProjectPage({
     membersWithProjectEvents,
     orgRepos,
     allLinkedRepos,
+    githubProjects,
   ] = await Promise.all([
     db.query.member.findMany({ orderBy: asc(member.fullName) }),
     db.query.roleDefinition.findMany({
@@ -133,6 +135,7 @@ export default async function EditProjectPage({
         githubRepoFullName: true,
       },
     }),
+    listOrgProjects(),
   ]);
 
   // Repos linked to this project stay selectable even when GitHub can't
@@ -193,6 +196,15 @@ export default async function EditProjectPage({
         mode="edit"
         projectId={projectRow.id}
         repoOptions={repoOptions}
+        githubProjects={githubProjects}
+        linkedGithubProject={
+          projectRow.githubProjectNodeId === null
+            ? undefined
+            : {
+                value: projectRow.githubProjectNodeId,
+                label: projectRow.githubProjectTitle ?? "Tablica projektu",
+              }
+        }
         statusHistory={statusHistory.map((entry) => ({
           id: entry.id,
           status: entry.status,
@@ -220,6 +232,7 @@ export default async function EditProjectPage({
           leaderboardIncludeExternal: projectRow.leaderboardIncludeExternal,
           leaderboardIncludeBots: projectRow.leaderboardIncludeBots,
           repositoryIds: linkedRepoIds,
+          githubProjectId: projectRow.githubProjectNodeId ?? "",
           endedAt: toOptionalFormDate(projectEndDate(projectRow)) ?? "",
           loadedUpdatedAt: projectRow.updatedAt.toISOString(),
           projectRolesVersion: roleRowsVersion(

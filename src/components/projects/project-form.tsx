@@ -26,6 +26,7 @@ import { MultiSelect } from "@/components/multi-select";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Combobox } from "@/components/ui/combobox";
 import { DisabledReason } from "@/components/ui/disabled-reason";
 import {
   Field,
@@ -47,9 +48,13 @@ import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
 import { useSyncedDefaults } from "@/components/use-synced-defaults";
 import { toClubFormDate } from "@/lib/form-dates";
 import { handleFormSubmit } from "@/lib/form-submit";
+import type { OrgProjectsResult } from "@/lib/integrations/github-projects";
 import { refusalMessage } from "@/lib/operation-error";
 import { declineNumeric } from "@/lib/polish";
-import { PROJECT_SLUG_TAKEN_MESSAGE } from "@/lib/projects/messages";
+import {
+  PROJECT_SLUG_TAKEN_MESSAGE,
+  orgProjectsMessages,
+} from "@/lib/projects/messages";
 import { isRedirectError } from "@/lib/redirect-error";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
@@ -70,6 +75,8 @@ export function ProjectForm({
   mode = "create",
   projectId,
   repoOptions,
+  githubProjects,
+  linkedGithubProject,
   statusHistory = [],
   memberOptions = [],
   projectRoleDefinitions = [],
@@ -80,6 +87,9 @@ export function ProjectForm({
 ) & {
   projectId?: string;
   repoOptions: { value: string; label: string }[];
+  githubProjects: OrgProjectsResult;
+  /** Stays selectable when GitHub no longer lists it. */
+  linkedGithubProject?: { value: string; label: string };
   statusHistory?: { id: string; status: string; createdAt: Date }[];
   memberOptions?: { id: string; fullName: string }[];
   projectRoleDefinitions?: { id: string; name: string }[];
@@ -104,6 +114,7 @@ export function ProjectForm({
       leaderboardIncludeExternal: true,
       leaderboardIncludeBots: false,
       repositoryIds: [],
+      githubProjectId: "",
       projectRoles: [],
     },
   });
@@ -143,6 +154,19 @@ export function ProjectForm({
           )
       : [];
   const suggestedRepoValues = suggestedRepoOptions.map((repo) => repo.value);
+
+  const listedProjects =
+    githubProjects.status === "ok"
+      ? githubProjects.projects.map((entry) => ({
+          value: entry.nodeId,
+          label: entry.title,
+        }))
+      : [];
+  const githubProjectOptions =
+    linkedGithubProject === undefined ||
+    listedProjects.some((entry) => entry.value === linkedGithubProject.value)
+      ? listedProjects
+      : [linkedGithubProject, ...listedProjects];
 
   async function onSubmit(values: ProjectFormValues) {
     try {
@@ -504,6 +528,37 @@ export function ProjectForm({
                     ) : null}
                   </div>
                 )}
+              </Field>
+            )}
+          />
+          <Controller
+            name="githubProjectId"
+            control={form.control}
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor={field.name}>
+                  Tablica w GitHub Projects
+                </FieldLabel>
+                {githubProjectOptions.length > 0 ? (
+                  <Combobox
+                    id={field.name}
+                    options={githubProjectOptions}
+                    value={field.value ?? ""}
+                    onValueChange={field.onChange}
+                    placeholder="Wybierz tablicę"
+                    aria-invalid={fieldState.invalid}
+                  />
+                ) : null}
+                <FieldDescription>
+                  {githubProjects.status === "ok"
+                    ? githubProjectOptions.length === 0
+                      ? "Organizacja nie ma otwartych tablic na GitHubie."
+                      : "Nowe zadania z HRownika trafią na tę tablicę. Wybierz ją ponownie, aby odłączyć."
+                    : orgProjectsMessages[githubProjects.status]}
+                </FieldDescription>
+                {fieldState.invalid ? (
+                  <FieldError errors={[fieldState.error]} />
+                ) : null}
               </Field>
             )}
           />

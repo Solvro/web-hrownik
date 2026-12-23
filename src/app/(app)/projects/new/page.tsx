@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { getCurrentMember } from "@/lib/current-member";
 import { isRepositoryRegistered } from "@/lib/github-repository-id";
 import { listOrgReposOrEmpty } from "@/lib/integrations/github";
+import { listOrgProjects } from "@/lib/integrations/github-projects";
 import { can, getMemberPermissions } from "@/lib/permissions";
 
 export default async function NewProjectPage({
@@ -25,9 +26,10 @@ export default async function NewProjectPage({
     );
   }
 
-  const [orgRepos, linkedRepos] = await Promise.all([
+  const [orgRepos, linkedRepos, githubProjects] = await Promise.all([
     listOrgReposOrEmpty(),
     db.query.projectRepository.findMany(),
+    listOrgProjects(),
   ]);
   const repoOptions = orgRepos
     .filter((repo) => !isRepositoryRegistered(repo, linkedRepos))
@@ -42,6 +44,7 @@ export default async function NewProjectPage({
       <h1 className="text-2xl font-semibold">Dodaj projekt</h1>
       <ProjectForm
         repoOptions={repoOptions}
+        githubProjects={githubProjects}
         defaultValues={
           preselectedRepo === undefined
             ? undefined
@@ -59,6 +62,7 @@ export default async function NewProjectPage({
                 leaderboardIncludeExternal: true,
                 leaderboardIncludeBots: false,
                 repositoryIds: [preselectedRepo],
+                githubProjectId: "",
                 projectRoles: [],
               }
         }

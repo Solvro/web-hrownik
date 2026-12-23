@@ -13,9 +13,12 @@ import {
 
 export function AssignIssuePicker({
   repoFullName,
+  githubProject,
   members,
 }: {
   repoFullName: string;
+  /** `<org>/<number>` of the project's GitHub Project. */
+  githubProject: string | null;
   members: { id: string; fullName: string; githubUsername: string }[];
 }) {
   const [selectedId, setSelectedId] = useState("");
@@ -23,7 +26,11 @@ export function AssignIssuePicker({
   const href =
     selectedMember === undefined
       ? undefined
-      : `https://github.com/${repoFullName}/issues/new?assignees=${encodeURIComponent(selectedMember.githubUsername)}`;
+      : `https://github.com/${repoFullName}/issues/new?assignees=${encodeURIComponent(selectedMember.githubUsername)}${
+          githubProject === null
+            ? ""
+            : `&projects=${encodeURIComponent(githubProject)}`
+        }`;
 
   return (
     <div className="flex gap-2">
