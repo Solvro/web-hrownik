@@ -62,6 +62,18 @@ export const env = createEnv({
     CRON_SECRET: z.string().trim().min(1).optional(),
 
     TOPWR_API_BASE_URL: z.url().default("https://api.topwr.solvro.pl"),
+
+    // Told after published data changes (POST with the secret as a bearer
+    // token); off while either is unset.
+    WEBSITE_REVALIDATE_URL: z.url().optional(),
+    WEBSITE_REVALIDATE_SECRET: z.string().trim().min(1).optional(),
+    // "owner/repo" of the docs, sent a `repository_dispatch` through the
+    // GitHub App.
+    DOCS_REPOSITORY: z
+      .string()
+      .trim()
+      .regex(/^[\w.-]+\/[\w.-]+$/)
+      .optional(),
   },
   client: {
     NEXT_PUBLIC_APP_URL: z.url().default("http://localhost:3000"),
@@ -91,6 +103,9 @@ export const env = createEnv({
     DISCORD_INVITE_CHANNEL_ID: process.env.DISCORD_INVITE_CHANNEL_ID,
     CRON_SECRET: process.env.CRON_SECRET,
     TOPWR_API_BASE_URL: process.env.TOPWR_API_BASE_URL,
+    WEBSITE_REVALIDATE_URL: process.env.WEBSITE_REVALIDATE_URL,
+    WEBSITE_REVALIDATE_SECRET: process.env.WEBSITE_REVALIDATE_SECRET,
+    DOCS_REPOSITORY: process.env.DOCS_REPOSITORY,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
   },
 });

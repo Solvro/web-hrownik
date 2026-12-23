@@ -74,6 +74,8 @@ export const memberFormSchema = z.object({
   status: z.enum(memberStatusOptions),
   /** Create form only: the scanned Discord account to link on save. */
   discordAccountId: z.string().trim().max(200).optional().or(z.literal("")),
+  // No default: a partial update that omits it must not withdraw the consent.
+  showOnWebsite: z.boolean().optional(),
   emails: z.array(emailSchema).min(1, "Podaj co najmniej jeden adres e-mail"),
   // Create-mode only: initial role assignments, and whether to skip
   // GitHub/Discord invites when adding a member who already has an account
@@ -96,6 +98,7 @@ export const memberSelfEditSchema = memberFormSchema.pick({
   studyDepartment: true,
   studyField: true,
   studyYear: true,
+  showOnWebsite: true,
   // Not a profile field: lets the stale-form check cover self-edits too.
   loadedUpdatedAt: true,
 });

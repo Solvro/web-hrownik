@@ -1,0 +1,1 @@
+ALTER TABLE "member" ADD COLUMN "show_on_website" boolean DEFAULT false NOT NULL;

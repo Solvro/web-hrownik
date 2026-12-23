@@ -49,9 +49,10 @@ export function ApiKeySnippetsCard() {
         <CardTitle>Jak używać</CardTitle>
         <CardDescription>
           Klucz wysyłasz w nagłówku Authorization. Dane odczytasz z /members,
-          /projects, /sections, /boards i /roles. Opis pól do zapisu zwraca
-          /commands. Klucz z dostępem do zapisu może też dodawać (POST) i
-          zmieniać (PATCH) dane. Asystenta AI podłączysz przez MCP.
+          /projects, /sections, /boards i /roles, a dane do publikacji na
+          stronie z /public/team. Opis pól do zapisu zwraca /commands. Klucz z
+          dostępem do zapisu może też dodawać (POST) i zmieniać (PATCH) dane.
+          Asystenta AI podłączysz przez MCP.
         </CardDescription>
       </CardHeader>
       <CardContent>

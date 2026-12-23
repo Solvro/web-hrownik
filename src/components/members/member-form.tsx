@@ -19,10 +19,12 @@ import { DiscordAccountHint } from "@/components/members/discord-account-hint";
 import type { RoleDefinitionOption } from "@/components/members/role-picker-fields";
 import { RolePickerFields } from "@/components/members/role-picker-fields";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Combobox } from "@/components/ui/combobox";
 import { DisabledReason } from "@/components/ui/disabled-reason";
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
@@ -946,6 +948,37 @@ export function MemberForm({
               </Field>
             </>
           ) : null}
+
+          <Controller
+            name="showOnWebsite"
+            control={form.control}
+            render={({ field, fieldState }) => (
+              <Field orientation="horizontal" data-invalid={fieldState.invalid}>
+                <Checkbox
+                  id={field.name}
+                  checked={field.value === true}
+                  onCheckedChange={(checked) => {
+                    field.onChange(checked === true);
+                  }}
+                  aria-invalid={fieldState.invalid}
+                />
+                <FieldContent>
+                  <FieldLabel htmlFor={field.name}>
+                    Pokazuj mnie na stronie Solvro i w dokumentacji
+                  </FieldLabel>
+                  <FieldDescription>
+                    Publiczne będą: imię i nazwisko, zdjęcie, opis, GitHub,
+                    LinkedIn, Facebook, Instagram, strona WWW oraz role w kole.
+                    Imię, nazwisko i role trafią też do publicznych plików
+                    README na GitHubie.
+                  </FieldDescription>
+                  {fieldState.invalid ? (
+                    <FieldError errors={[fieldState.error]} />
+                  ) : null}
+                </FieldContent>
+              </Field>
+            )}
+          />
 
           <div className="flex gap-2">
             <Button type="submit" disabled={form.formState.isSubmitting}>

@@ -98,6 +98,21 @@ Enable the **Server Members** privileged intent. Permissions: View Channels, Cre
 - Webhook URL `<NEXT_PUBLIC_APP_URL>/api/v1/webhooks/github` with the secret from `GITHUB_WEBHOOK_SECRET`. Subscribe to: organization, membership, team, member, repository, installation, installation_repositories, push, pull_request and issues.
 - Callback URL (user authorization): `<NEXT_PUBLIC_APP_URL>/api/v1/github/oauth/callback`.
 
+### Publishing data
+
+Only members who agreed („Pokazuj mnie na stronie Solvro i w dokumentacji” in their profile) are published. Nobody is opted in by default.
+
+`pnpm import:directus-team` fills empty profile fields from the website's Directus, matching members by name (names shared by several members are skipped and reported; `--dry-run` writes nothing). It grants the consent to the people it matches, as they are already on the website, only with `--grant-consent`. That is refused once any member has the consent, because somebody may have withdrawn theirs; `--force` overrides it.
+
+`GET /api/v1/public/team` (any API key) returns what the website and docs may show: the active board, sections with current members and public active projects with teams. People have their name, photo, bio, social links and roles only.
+
+Optionally, HRownik says when this data changes (both are off while unset, failures are only logged):
+
+| Variable                                              | Purpose                                                                                                                                                         |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WEBSITE_REVALIDATE_URL`, `WEBSITE_REVALIDATE_SECRET` | `POST` to the URL with `Authorization: Bearer <secret>` and `{"event":"hrownik-data-changed"}`.                                                                 |
+| `DOCS_REPOSITORY`                                     | `owner/repo` receiving a `repository_dispatch` of type `hrownik-data-changed`. The GitHub App needs **Contents: read and write** and access to that repository. |
+
 ### Cron
 
 Schedule both endpoints with `Authorization: Bearer $CRON_SECRET`:
@@ -119,7 +134,7 @@ Both use keys from **Ustawienia → Klucze API**, sent as `Authorization: Bearer
 
 ### REST
 
-`GET` endpoints under `/api/v1` (`/members`, `/projects`, `/sections`, `/boards`, `/roles`) work with any key. Write endpoints use `POST` to create and `PATCH` to edit, and need a write key. Permanent deletion is only available in the app.
+`GET` endpoints under `/api/v1` (`/members`, `/projects`, `/sections`, `/boards`, `/roles`, `/public/team`) work with any key. Write endpoints use `POST` to create and `PATCH` to edit, and need a write key. Permanent deletion is only available in the app.
 
 | Request                                                  | Same as MCP tool                        |
 | -------------------------------------------------------- | --------------------------------------- |

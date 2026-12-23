@@ -72,6 +72,10 @@ function profileShape(text: typeof clearableText) {
       .optional()
       .meta({ description: "Rok studiów." }),
     bio: text("Opis osoby."),
+    showOnWebsite: z.boolean().optional().meta({
+      description:
+        "Zgoda na publiczne pokazywanie osoby na stronie Solvro i w dokumentacji.",
+    }),
     hrNotes: text("Notatki HR, widoczne tylko dla zarządu."),
   };
 }

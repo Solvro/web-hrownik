@@ -101,6 +101,9 @@ export async function updateMemberRecord(
         values.bio !== undefined && { bio: emptyToNull(values.bio) }),
       ...(fullAccess &&
         values.status !== undefined && { status: values.status }),
+      ...(values.showOnWebsite !== undefined && {
+        showOnWebsite: values.showOnWebsite,
+      }),
       updatedAt: new Date(),
     })
     .where(eq(member.id, memberId));

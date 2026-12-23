@@ -13,6 +13,7 @@ import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
 import { commitChange, previewChange } from "@/lib/access/prepared-change";
 import { deleteRulesForSubject } from "@/lib/access/state";
 import { requireCurrentActor } from "@/lib/current-actor";
+import { publishedDataChanged } from "@/lib/publishing/triggers";
 import { withRoleHierarchy } from "@/lib/roles/hierarchy";
 import {
   assertCanWriteRoles,
@@ -134,6 +135,8 @@ export async function updateRoleDefinition(
     }
   });
 
+  // A renamed role is shown publicly under its new name.
+  publishedDataChanged();
   revalidatePath("/settings/roles");
 }
 

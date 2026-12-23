@@ -98,6 +98,7 @@ export const memberApiConfig = {
     studyYear: member.studyYear,
     bio: member.bio,
     status: member.status,
+    showOnWebsite: member.showOnWebsite,
     createdAt: member.createdAt,
     updatedAt: member.updatedAt,
   },

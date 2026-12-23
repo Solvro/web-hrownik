@@ -10,6 +10,7 @@ import {
 } from "@/db/schema/access";
 import { OperationError } from "@/lib/operation-error";
 import type { MemberPermissions } from "@/lib/permissions";
+import { publishedDataChanged } from "@/lib/publishing/triggers";
 import { guardRoleHierarchy, withRoleHierarchy } from "@/lib/roles/hierarchy";
 
 import { canApplyOperation } from "./authorization";
@@ -452,10 +453,12 @@ export async function commitWithAccessChanges<T>(
   },
 ): Promise<CommitResult<T>> {
   if (configuredProviders().length === 0) {
-    return {
-      result: await withRoleHierarchy(options.permissions.memberId, mutate),
-      executions: [],
-    };
+    const result = await withRoleHierarchy(
+      options.permissions.memberId,
+      mutate,
+    );
+    publishedDataChanged();
+    return { result, executions: [] };
   }
   const { result, batchIds } = await retryOnSerializationFailure(async () =>
     db.transaction(async (tx) => {
@@ -507,6 +510,8 @@ export async function commitWithAccessChanges<T>(
       return { result: planned.result, batchIds: createdBatchIds };
     }, SNAPSHOT_ISOLATION),
   );
+
+  publishedDataChanged();
 
   const executions: BatchExecutionResult[] = [];
   for (const batchId of batchIds) {

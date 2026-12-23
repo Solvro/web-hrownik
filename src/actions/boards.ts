@@ -14,6 +14,7 @@ import { getCurrentMember } from "@/lib/current-member";
 import { parseFormDate, toFormDate } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
 import { can, getMemberPermissions } from "@/lib/permissions";
+import { publishedDataChanged } from "@/lib/publishing/triggers";
 import {
   computeAuthority,
   isPastTerm,
@@ -59,6 +60,7 @@ export async function createBoardTerm(input: BoardTermFormValues) {
       .onConflictDoNothing({ target: boardSettings.id });
   });
 
+  publishedDataChanged();
   revalidatePath("/boards");
 }
 
@@ -107,6 +109,7 @@ export async function setActiveBoardTerm(
     },
   );
 
+  publishedDataChanged();
   revalidatePath("/boards");
   revalidatePath("/members");
   return { executions };
@@ -164,6 +167,7 @@ export async function updateBoardTerm(
     }
   });
 
+  publishedDataChanged();
   revalidatePath("/boards");
   revalidatePath("/members");
 }

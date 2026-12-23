@@ -1,5 +1,5 @@
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
+import { boolean, pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
 
 import { user } from "@/db/auth-schema";
 
@@ -30,6 +30,8 @@ export const member = pgTable("member", {
   studyYear: text("study_year"),
   bio: text("bio"),
   status: memberStatusEnum("status").notNull().default("active"),
+  // Consent to appear publicly (website, docs, READMEs).
+  showOnWebsite: boolean("show_on_website").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

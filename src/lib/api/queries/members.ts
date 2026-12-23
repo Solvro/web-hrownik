@@ -241,6 +241,7 @@ export async function getMember(
       studyField: true,
       studyYear: true,
       bio: true,
+      showOnWebsite: true,
     },
     where: eq(member.id, memberId),
     with: {
