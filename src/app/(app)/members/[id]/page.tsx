@@ -35,6 +35,7 @@ import {
   fallbackActivityTitle,
   getMemberDailyActivity,
 } from "@/lib/integrations/github-activity";
+import { buildProjectHistory } from "@/lib/members/project-history";
 import {
   can,
   canEditOwnProfile,
@@ -91,6 +92,10 @@ export default async function MemberProfilePage({
       assignment.roleDefinition.scope !== "project_team",
   );
   const activeSections = activeSectionMemberships(roleAssignments);
+  const projectHistory = buildProjectHistory(
+    profile.teamMemberships,
+    roleAssignments,
+  );
 
   const activityEvents = await db.query.githubActivityEvent.findMany({
     where: eq(githubActivityEvent.memberId, id),
@@ -405,34 +410,31 @@ export default async function MemberProfilePage({
         </CardHeader>
         <CardContent>
           <ul className="space-y-2">
-            {profile.teamMemberships
-              .toSorted((a, b) => b.joinedAt.getTime() - a.joinedAt.getTime())
-              .map((membership) => (
-                <li
-                  key={membership.id}
-                  className="rounded-md border p-3 text-sm"
-                >
-                  <div className="font-medium">
-                    <Link
-                      href={`/projects/${membership.team.project.slug}`}
-                      transitionTypes={["nav-forward"]}
-                      className="hover:underline"
-                    >
-                      {membership.team.project.name}
-                    </Link>
-                  </div>
-                  <div className="text-muted-foreground">
-                    {membership.team.name} · {membership.roleDefinition.name}
-                  </div>
-                  <div className="text-muted-foreground text-xs">
-                    {membership.joinedAt.toLocaleDateString("pl-PL")} –{" "}
-                    {membership.leftAt === null
-                      ? "obecnie"
-                      : membership.leftAt.toLocaleDateString("pl-PL")}
-                  </div>
-                </li>
-              ))}
-            {profile.teamMemberships.length === 0 ? (
+            {projectHistory.map((entry) => (
+              <li key={entry.id} className="rounded-md border p-3 text-sm">
+                <div className="font-medium">
+                  <Link
+                    href={`/projects/${entry.projectSlug}`}
+                    transitionTypes={["nav-forward"]}
+                    className="hover:underline"
+                  >
+                    {entry.projectName}
+                  </Link>
+                </div>
+                <div className="text-muted-foreground">
+                  {entry.teamName === null
+                    ? entry.roleName
+                    : `${entry.teamName} · ${entry.roleName}`}
+                </div>
+                <div className="text-muted-foreground text-xs">
+                  {entry.startedAt.toLocaleDateString("pl-PL")} –{" "}
+                  {entry.endedAt === null
+                    ? "obecnie"
+                    : entry.endedAt.toLocaleDateString("pl-PL")}
+                </div>
+              </li>
+            ))}
+            {projectHistory.length === 0 ? (
               <li className="text-muted-foreground text-sm">Brak projektów</li>
             ) : null}
           </ul>
