@@ -1,15 +1,15 @@
 "use client";
-import { Check, Trash2, X } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { useAccessDialog } from "@/components/access/access-dialog-provider";
 import type { AccessApplyState } from "@/components/access/access-diff-panel";
 import {
   AccessDiffPanel,
   defaultApplyState,
   toApprovals,
 } from "@/components/access/access-diff-panel";
-import { AccessResults } from "@/components/access/access-results";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -47,7 +47,8 @@ function asDeleteResult(value: unknown): DeleteResult {
  * Delete with a confirmation dialog. With `preview`, the dialog also lists
  * what the deletion changes on the platforms (e.g. removing a member's
  * accounts), checked by default, and shows the results when they need
- * attention before navigating on.
+ * attention. The results go to `AccessDialogProvider`, because the deletion
+ * usually removes this button along with its row or page.
  */
 export function DeleteButton({
   action,
@@ -70,12 +71,12 @@ export function DeleteButton({
   disabled?: boolean;
 }) {
   const router = useRouter();
+  const accessDialog = useAccessDialog();
   const preview = hasAccessProviders ? loadAccessPreview : undefined;
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [diff, setDiff] = useState<AccessPreview | null>(null);
   const [apply, setApply] = useState<AccessApplyState>({});
-  const [result, setResult] = useState<DeleteResult | null>(null);
 
   async function loadPreview() {
     if (preview === undefined) {
@@ -94,16 +95,30 @@ export function DeleteButton({
 
   async function handleConfirm() {
     setPending(true);
+    const isStillHere = accessDialog.trackPage();
     try {
       const outcome = asDeleteResult(
         await action(diff === null ? {} : toApprovals(diff, apply)),
       );
       setPending(false);
-      if (executionsNeedAttention(outcome.executions ?? [])) {
-        setResult(outcome);
-        return;
-      }
       setOpen(false);
+      const executions = outcome.executions ?? [];
+      if (executionsNeedAttention(executions)) {
+        const { redirectTo } = outcome;
+        // The record's own page is a 404 by now: leave it behind the results.
+        if (redirectTo !== undefined && isStillHere()) {
+          router.replace(redirectTo);
+        }
+        await accessDialog.showResults({
+          executions,
+          labels: diff?.labels ?? {},
+          planned: diff?.providers.flatMap(({ operations }) => operations),
+          description: "Usunięto z HRownika. Tak poszło na platformach:",
+        });
+        if (redirectTo === undefined) {
+          router.refresh();
+        }
+      }
     } catch (error_) {
       if (isRedirectError(error_)) {
         throw error_;
@@ -117,17 +132,6 @@ export function DeleteButton({
     }
   }
 
-  function finish() {
-    const redirectTo = result?.redirectTo;
-    setOpen(false);
-    setResult(null);
-    if (redirectTo === undefined) {
-      router.refresh();
-    } else {
-      router.push(redirectTo);
-    }
-  }
-
   const loadingPreview = preview !== undefined && diff === null;
   const showDiff = diff !== null && previewHasChanges(diff);
 
@@ -135,10 +139,6 @@ export function DeleteButton({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (result !== null) {
-          finish();
-          return;
-        }
         if (pending) {
           return;
         }
@@ -162,36 +162,19 @@ export function DeleteButton({
       </DialogTrigger>
       <DialogContent
         className={
-          showDiff || result !== null
-            ? "max-h-[90dvh] overflow-y-auto sm:max-w-xl"
-            : undefined
+          showDiff ? "max-h-[90dvh] overflow-y-auto sm:max-w-xl" : undefined
         }
       >
         <DialogHeader>
-          <DialogTitle>
-            {result === null
-              ? "Potwierdź usunięcie"
-              : "Wynik zmian na platformach"}
-          </DialogTitle>
-          <DialogDescription>
-            {result === null
-              ? confirmMessage
-              : "Usunięto z HRownika. Tak poszło na platformach:"}
-          </DialogDescription>
+          <DialogTitle>Potwierdź usunięcie</DialogTitle>
+          <DialogDescription>{confirmMessage}</DialogDescription>
         </DialogHeader>
-        {result === null ? null : (
-          <AccessResults
-            executions={result.executions ?? []}
-            labels={diff?.labels ?? {}}
-            planned={diff?.providers.flatMap(({ operations }) => operations)}
-          />
-        )}
-        {result === null && loadingPreview ? (
+        {loadingPreview ? (
           <p className="text-muted-foreground flex items-center gap-2 text-sm">
             <Spinner /> Sprawdzam dostępy na platformach…
           </p>
         ) : null}
-        {result === null && showDiff ? (
+        {showDiff ? (
           <AccessDiffPanel
             preview={diff}
             apply={apply}
@@ -202,36 +185,27 @@ export function DeleteButton({
           />
         ) : null}
         <DialogFooter>
-          {result === null ? (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={pending}
-                onClick={() => {
-                  setOpen(false);
-                }}
-              >
-                <X aria-hidden="true" data-icon="inline-start" />
-                Anuluj
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={disabled || pending || loadingPreview}
-                onClick={() => void handleConfirm()}
-              >
-                <Trash2 aria-hidden="true" data-icon="inline-start" />
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            onClick={() => {
+              setOpen(false);
+            }}
+          >
+            <X aria-hidden="true" data-icon="inline-start" />
+            Anuluj
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={disabled || pending || loadingPreview}
+            onClick={() => void handleConfirm()}
+          >
+            <Trash2 aria-hidden="true" data-icon="inline-start" />
 
-                {pending ? "Usuwam…" : "Usuń"}
-              </Button>
-            </>
-          ) : (
-            <Button type="button" onClick={finish}>
-              <Check aria-hidden="true" data-icon="inline-start" />
-              Gotowe
-            </Button>
-          )}
+            {pending ? "Usuwam…" : "Usuń"}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

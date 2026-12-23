@@ -109,7 +109,6 @@ export function AssignActivityMemberToTeam({
       noValidate
       className="bg-muted/40 flex flex-wrap items-start gap-2 rounded-md border p-2"
     >
-      {confirmAccess.dialog}
       <Controller
         name="teamId"
         control={form.control}

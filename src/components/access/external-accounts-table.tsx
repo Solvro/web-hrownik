@@ -204,7 +204,6 @@ function LinkDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      {confirmAccess.dialog}
       <DialogTrigger asChild>
         <Button type="button" size="sm">
           <Link2 aria-hidden="true" data-icon="inline-start" />

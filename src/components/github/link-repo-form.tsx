@@ -70,7 +70,6 @@ export function LinkRepoForm({
       noValidate
       className="flex flex-wrap items-start gap-2"
     >
-      {confirmAccess.dialog}
       <Controller
         name="projectId"
         control={form.control}

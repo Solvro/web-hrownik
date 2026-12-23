@@ -150,15 +150,26 @@ export function ProjectForm({
         await createProject(values);
       } else if (projectId !== undefined) {
         // Redirects on success unless platform results need a look first.
+        // A new slug turns this page into a 404 as soon as the save lands, so
+        // move on right away, behind the results.
+        const isStillHere = confirmAccess.trackPage();
+        const slugChanged = values.slug !== defaultValues?.slug;
         const result = await confirmAccess.run({
           preview: async () => previewUpdateProject(projectId, values),
           commit: async (approved) =>
             updateProject(projectId, values, approved),
+          onResults: slugChanged
+            ? (saved) => {
+                router.replace(saved.redirectTo);
+              }
+            : undefined,
         });
-        if (result !== null) {
+        if (result !== null && isStillHere()) {
           setNavigating(true);
           form.reset(values);
-          router.push(result.redirectTo);
+          if (!slugChanged) {
+            router.push(result.redirectTo);
+          }
         }
       }
     } catch (error) {
@@ -184,7 +195,6 @@ export function ProjectForm({
       className="max-w-2xl"
     >
       <UnsavedChangesGuard when={hasUnsavedChanges} />
-      {confirmAccess.dialog}
       <FieldSet disabled={form.formState.isSubmitting || navigating}>
         <FieldGroup>
           <Controller

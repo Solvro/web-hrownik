@@ -157,7 +157,6 @@ export function AccessRuleDialog({
         }
       }}
     >
-      {confirmAccess.dialog}
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>

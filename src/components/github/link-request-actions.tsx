@@ -46,7 +46,6 @@ export function LinkRequestActions({ requestId }: { requestId: string }) {
 
   return (
     <div className="flex gap-2">
-      {confirmAccess.dialog}
       <Button type="button" size="sm" onClick={() => void approve()}>
         <Check aria-hidden="true" data-icon="inline-start" />
         Zatwierdź

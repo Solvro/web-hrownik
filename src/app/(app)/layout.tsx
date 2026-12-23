@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
+import { AccessDialogProvider } from "@/components/access/access-dialog-provider";
 import {
   googleDrivePlaceholder,
   integrationSettingsHref,
@@ -120,10 +121,12 @@ export default async function AppLayout({
           <SidebarTrigger />
         </header>
         <div className="flex min-w-0 flex-1 flex-col p-4 sm:p-6">
-          <Suspense fallback={null}>
-            <AppNavigation canViewIntegrationOverview={isBoardViewer} />
-          </Suspense>
-          {children}
+          <AccessDialogProvider>
+            <Suspense fallback={null}>
+              <AppNavigation canViewIntegrationOverview={isBoardViewer} />
+            </Suspense>
+            {children}
+          </AccessDialogProvider>
         </div>
       </SidebarInset>
     </SidebarProvider>

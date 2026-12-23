@@ -62,7 +62,6 @@ function LinkContributorDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      {confirmAccess.dialog}
       <DialogTrigger asChild>
         <Button type="button" size="sm" variant="outline" className="h-7">
           <Link2 aria-hidden="true" data-icon="inline-start" />

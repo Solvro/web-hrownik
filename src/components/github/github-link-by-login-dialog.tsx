@@ -101,7 +101,6 @@ export function GithubLinkByLoginDialog({
 
   return (
     <Dialog open={open} onOpenChange={reset}>
-      {confirmAccess.dialog}
       <DialogTrigger asChild>
         <Button type="button" variant="outline">
           <Link2 aria-hidden="true" data-icon="inline-start" />

@@ -200,6 +200,7 @@ export function MemberForm({
     submittedValues: MemberFormValues | MemberSelfEditValues,
   ) {
     setSubmitSuccess(false);
+    const isStillHere = confirmAccess.trackPage();
     try {
       if (mode === "create") {
         const values = memberFormSchema.parse(submittedValues);
@@ -207,7 +208,7 @@ export function MemberForm({
           preview: async () => previewCreateMember(values),
           commit: async (approved) => createMember(values, approved),
         });
-        if (result === null) {
+        if (result === null || !isStillHere()) {
           return;
         }
         form.reset(form.getValues());
@@ -223,7 +224,7 @@ export function MemberForm({
           commit: async (approved) =>
             updateMember(memberId, updateValues, approved),
         });
-        if (result === null) {
+        if (result === null || !isStillHere()) {
           return;
         }
         setSubmitSuccess(true);
@@ -265,7 +266,6 @@ export function MemberForm({
       className="max-w-2xl"
     >
       <UnsavedChangesGuard when={hasUnsavedChanges} />
-      {confirmAccess.dialog}
       <FieldSet disabled={form.formState.isSubmitting || submitSuccess}>
         <FieldGroup>
           {fullAccess ? (

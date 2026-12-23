@@ -145,7 +145,6 @@ export function TeamGithubChipControl({
 
   return (
     <>
-      {confirmAccess.dialog}
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button type="button" className="rounded-full">
