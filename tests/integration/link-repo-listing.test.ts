@@ -7,11 +7,21 @@ import { db } from "@/db";
 import { projectRepository } from "@/db/schema/github";
 import { project } from "@/db/schema/projects";
 import { listOrgRepos } from "@/lib/integrations/github";
+import { syncRepositories } from "@/lib/integrations/github-activity";
 
 import { getAdminMemberId } from "./helpers";
 
 vi.mock("@/lib/current-member", () => ({
   getCurrentMember: async () => ({ id: await getAdminMemberId() }),
+}));
+
+// `after` needs a request scope; run the backfill at once.
+vi.mock("next/server", () => ({
+  after: (task: () => Promise<void>) => void task(),
+}));
+
+vi.mock("@/lib/integrations/github-activity", () => ({
+  syncRepositories: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({
@@ -72,6 +82,9 @@ describe("linkRepoToProject GitHub listing", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].githubRepoId).toBe("777");
     expect(rows[0].githubStatus).toBe("active");
+    await vi.waitFor(() => {
+      expect(syncRepositories).toHaveBeenCalledExactlyOnceWith([rows[0]]);
+    });
   });
   it("rejects the same GitHub ID under a renamed repository in another project", async () => {
     const oldName = `org/old-${suffix}`;

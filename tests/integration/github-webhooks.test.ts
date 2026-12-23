@@ -7,11 +7,12 @@ import {
   externalAccount,
   externalMembership,
 } from "@/db/schema/access";
+import { githubTeamRepoPermission } from "@/db/schema/github";
 import { invalidateGithubClient } from "@/lib/integrations/github";
 import * as githubOrg from "@/lib/integrations/github-org";
 import { handleGithubWebhook } from "@/lib/integrations/github-webhooks";
 
-import { resetAccessTables } from "./access-helpers";
+import { createTestMember, resetAccessTables } from "./access-helpers";
 
 vi.mock("@/lib/integrations/github-org", async (importOriginal) => {
   const original =
@@ -47,6 +48,20 @@ const team = {
   privacy: "closed",
 };
 
+async function repoPermissions() {
+  const rows = await db.select().from(githubTeamRepoPermission);
+  return rows.map((row) => `${row.teamId}|${row.repoId}|${row.permission}`);
+}
+
+async function sendTeamRepo(action: string, repository: object) {
+  await handleGithubWebhook("team", {
+    action,
+    organization,
+    team,
+    repository,
+  });
+}
+
 async function accountOf(externalId: string) {
   return db.query.externalAccount.findFirst({
     where: eq(externalAccount.externalId, externalId),
@@ -68,6 +83,7 @@ async function holdings(externalId: string) {
 describe("gitHub webhooks update the snapshot", () => {
   beforeEach(async () => {
     await resetAccessTables();
+    await db.delete(githubTeamRepoPermission);
     vi.clearAllMocks();
   });
 
@@ -249,6 +265,47 @@ describe("gitHub webhooks update the snapshot", () => {
     });
     expect(deleted?.deletedAt).not.toBeNull();
     expect(await holdings("2")).toEqual([]);
+  });
+
+  it("keeps the team's repository permission from the payload", async () => {
+    await sendTeamRepo("added_to_repository", {
+      id: 90,
+      permissions: { pull: true, push: true, admin: false },
+    });
+    expect(await repoPermissions()).toEqual(["7|90|push"]);
+
+    await sendTeamRepo("edited", {
+      id: 90,
+      permissions: { pull: true, push: true, maintain: true },
+    });
+    expect(await repoPermissions()).toEqual(["7|90|maintain"]);
+
+    // Without permission flags there is nothing to record: the scan will.
+    await sendTeamRepo("added_to_repository", { id: 91 });
+    expect(await repoPermissions()).toEqual(["7|90|maintain"]);
+
+    await sendTeamRepo("removed_from_repository", { id: 90 });
+    expect(await repoPermissions()).toEqual([]);
+  });
+
+  it("keeps the account link when its app authorization is revoked", async () => {
+    const memberId = await createTestMember("Jan Kowalski", "active");
+    await db.insert(externalAccount).values({
+      provider: "github",
+      externalId: "10",
+      handle: "jan",
+      memberId,
+      disposition: "linked",
+      linkSource: "oauth",
+    });
+    const before = await accountOf("10");
+
+    await handleGithubWebhook("github_app_authorization", {
+      action: "revoked",
+      sender: user(10, "jan"),
+    });
+
+    expect(await accountOf("10")).toEqual(before);
   });
 
   it("learns accounts from collaborator events without storing access", async () => {

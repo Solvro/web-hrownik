@@ -13,6 +13,15 @@ vi.mock("@/lib/current-member", () => ({
   getCurrentMember: async () => ({ id: await getAdminMemberId() }),
 }));
 
+// `after` needs a request scope; run the backfill at once.
+vi.mock("next/server", () => ({
+  after: (task: () => Promise<void>) => void task(),
+}));
+
+vi.mock("@/lib/integrations/github-activity", () => ({
+  syncRepositories: vi.fn(),
+}));
+
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));

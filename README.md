@@ -91,7 +91,7 @@ Enable the **Server Members** privileged intent. Permissions: View Channels, Cre
 ### GitHub App
 
 - Organization permissions: Members (read and write).
-- Repository permissions: Administration (read and write, for team repository permissions), Contents, Issues, Pull requests and Metadata (read).
+- Repository permissions: Administration (read and write, for team repository permissions), Contents, Issues, Pull requests and Metadata (read). GitHub's Administration write permission also allows deleting repositories. HRownik never does that; it needs the permission only to set team permissions.
 - Webhook URL `<NEXT_PUBLIC_APP_URL>/api/v1/webhooks/github` with the secret from `GITHUB_WEBHOOK_SECRET`. Subscribe to: organization, membership, team, member, repository, installation, installation_repositories, push, pull_request and issues.
 - Callback URL (user authorization): `<NEXT_PUBLIC_APP_URL>/api/v1/github/oauth/callback`.
 
