@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { deleteProject, previewDeleteProject } from "@/actions/projects";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { DeleteButton } from "@/components/delete-button";
+import { ProjectKnowledgeCard } from "@/components/knowledge/project-knowledge-card";
 import { PageNavigation } from "@/components/page-navigation";
 import { AssignActivityMemberToTeam } from "@/components/projects/assign-activity-member-to-team";
 import { ContributorLeaderboardCard } from "@/components/projects/contributor-leaderboard";
@@ -18,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/db";
 import { githubActivityEvent } from "@/db/schema/github";
+import { knowledgeArticle } from "@/db/schema/knowledge";
 import { project } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
 import { listIntegrationProviders } from "@/lib/access/views";
@@ -28,7 +30,9 @@ import {
   getContributorRanking,
   getProjectDailyActivity,
 } from "@/lib/integrations/github-activity";
+import { getKnowledgeViewer } from "@/lib/knowledge/current-viewer";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
+import { declineNumeric } from "@/lib/polish";
 import { projectEndDate } from "@/lib/project-dates";
 import { getRoleAssignmentAccess } from "@/lib/roles/authority";
 
@@ -77,6 +81,14 @@ export default async function ProjectPage({
     permissions !== null && can(permissions, "members", "write");
   const canDeleteProject =
     permissions !== null && can(permissions, "projects", "write");
+  const knowledgeViewer = await getKnowledgeViewer();
+  // Only the number: the deleter is warned, titles stay with their readers.
+  const articleCount = canDeleteProject
+    ? await db.$count(
+        knowledgeArticle,
+        eq(knowledgeArticle.projectId, projectId),
+      )
+    : 0;
   const projectRoleDefinitions = await db.query.roleDefinition.findMany({
     where: eq(roleDefinition.scope, "project_team"),
     orderBy: asc(roleDefinition.name),
@@ -249,7 +261,7 @@ export default async function ProjectPage({
               action={deleteProject.bind(null, projectId)}
               preview={previewDeleteProject.bind(null, projectId)}
               hasAccessProviders={hasAccessProviders}
-              confirmMessage={`Na pewno usunąć projekt "${projectRow.name}"? Tej operacji nie można cofnąć.`}
+              confirmMessage={`Na pewno usunąć projekt "${projectRow.name}"? ${articleCount === 0 ? "" : `Razem z nim usuniesz z bazy wiedzy ${declineNumeric(articleCount, "artykuł")}. `}Tej operacji nie można cofnąć.`}
             >
               Usuń projekt
             </DeleteButton>
@@ -411,6 +423,10 @@ export default async function ProjectPage({
           </CardContent>
         </Card>
       ) : null}
+
+      {knowledgeViewer === null ? null : (
+        <ProjectKnowledgeCard actor={knowledgeViewer} projectId={projectId} />
+      )}
 
       <Card size="sm">
         <CardHeader>

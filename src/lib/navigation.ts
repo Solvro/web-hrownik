@@ -25,6 +25,11 @@ export const staticNavigation: Partial<Record<string, NavigationCrumb[]>> = {
     { href: "/projects", label: "Projekty" },
     { href: "/projects/new", label: "Dodaj projekt" },
   ],
+  "/knowledge": [{ href: "/knowledge", label: "Baza wiedzy" }],
+  "/knowledge/new": [
+    { href: "/knowledge", label: "Baza wiedzy" },
+    { href: "/knowledge/new", label: "Dodaj artykuł" },
+  ],
   "/sections": [{ href: "/sections", label: "Sekcje" }],
   "/boards": [{ href: "/boards", label: "Zarządy" }],
   "/settings/roles": [{ href: "/settings/roles", label: "Role i uprawnienia" }],

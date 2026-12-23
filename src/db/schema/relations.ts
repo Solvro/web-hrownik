@@ -17,6 +17,11 @@ import {
   projectRepository,
   teamRepository,
 } from "./github";
+import {
+  knowledgeArticle,
+  knowledgeArticleTag,
+  knowledgeTag,
+} from "./knowledge";
 import { member, memberEmail, memberHrNote } from "./members";
 import { project, projectStatus, team, teamMember } from "./projects";
 import { memberRecruitment } from "./recruitment";
@@ -337,3 +342,28 @@ export const accessEventRelations = relations(accessEvent, ({ one }) => ({
     references: [accessOperation.id],
   }),
 }));
+
+export const knowledgeArticleRelations = relations(
+  knowledgeArticle,
+  ({ one, many }) => ({
+    project: one(project, {
+      fields: [knowledgeArticle.projectId],
+      references: [project.id],
+    }),
+    tags: many(knowledgeArticleTag),
+  }),
+);
+
+export const knowledgeArticleTagRelations = relations(
+  knowledgeArticleTag,
+  ({ one }) => ({
+    article: one(knowledgeArticle, {
+      fields: [knowledgeArticleTag.articleId],
+      references: [knowledgeArticle.id],
+    }),
+    tag: one(knowledgeTag, {
+      fields: [knowledgeArticleTag.tagId],
+      references: [knowledgeTag.id],
+    }),
+  }),
+);
