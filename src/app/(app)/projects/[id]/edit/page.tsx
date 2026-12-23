@@ -11,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/db";
 import { githubActivityEvent } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
-import { project, projectStatus } from "@/db/schema/projects";
+import { project, projectClosing, projectStatus } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
 import type { TeamGithubChip } from "@/lib/access/github-teams-view";
 import { loadTeamGithubChips } from "@/lib/access/github-teams-view";
@@ -77,6 +77,16 @@ export default async function EditProjectPage({
       </p>
     );
   }
+
+  const closing = await db.query.projectClosing.findFirst({
+    where: eq(projectClosing.projectId, projectRow.id),
+  });
+  const reportLocked =
+    !can(permissions, "projects", "write") &&
+    closing?.submittedAt != null &&
+    closing.review !== "returned" &&
+    // Completing again after acceptance starts a new round.
+    !(projectRow.status !== "completed" && closing.review === "accepted");
 
   const githubConfigured = listIntegrationProviders().some(
     ({ key }) => key === "github",
@@ -199,6 +209,7 @@ export default async function EditProjectPage({
         repoOptions={repoOptions}
         githubProjects={githubProjects}
         offerReportTask={isReportTaskConfigured()}
+        reportLocked={reportLocked}
         linkedGithubProject={
           projectRow.githubProjectNodeId === null
             ? undefined

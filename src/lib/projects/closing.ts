@@ -12,6 +12,7 @@ import { reportReviewSchema } from "@/lib/schemas/projects";
 import { assertCanManageProject } from "./authorize";
 import { startClosing } from "./mutations";
 import { closeReportTask, createReportTask } from "./report-task";
+import type { ReportTaskOutcome } from "./report-task";
 
 /** The two steps a leader ticks off by hand. */
 export type ClosingStep = "document" | "report";
@@ -196,6 +197,15 @@ export async function reviewProjectReport(
   }
 }
 
+/** Why the button did nothing. A GitHub failure is shown on the page instead. */
+const TASK_REFUSALS: Partial<Record<ReportTaskOutcome, string>> = {
+  not_configured: "Tworzenie zadań na GitHubie nie jest skonfigurowane.",
+  exists: "To zadanie już jest na GitHubie.",
+  in_progress: "Zadanie właśnie powstaje. Odśwież stronę za chwilę.",
+  accepted:
+    "Sprawozdanie zostało już przyjęte, więc zadanie nie jest potrzebne.",
+};
+
 /** The explicit "create the task" button, also used to retry. */
 export async function requestReportTask(
   actor: Actor,
@@ -205,7 +215,10 @@ export async function requestReportTask(
   await withCompletedProject(projectId, (_tx, state) =>
     requireStarted(state.closing),
   );
-  await createReportTask(projectId);
+  const refusal = TASK_REFUSALS[await createReportTask(projectId)];
+  if (refusal !== undefined) {
+    throw new OperationError("conflict", refusal);
+  }
 }
 
 export async function retryClosingReportTask(

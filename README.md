@@ -85,6 +85,8 @@ Integrations are optional: a provider whose variables are missing is simply disa
 | `GITHUB_REPORTS_REPOSITORY`, `GITHUB_REPORTS_PROJECT_NUMBER`         | Optional: tasks for the reports of completed projects.      |
 | `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`                   | OAuth, so members can link their own GitHub account.        |
 
+A project that isn't public gets a task without its name (generic title, link by id) unless `GITHUB_REPORTS_REPOSITORY` is private.
+
 ### Discord bot
 
 Enable the **Server Members** privileged intent. Permissions: View Channels, Create Invite, Manage Roles and Kick Members. The bot's role must sit above every role HRownik maps.

@@ -1,7 +1,7 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { FileWarning, Pencil } from "lucide-react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { deleteProject, previewDeleteProject } from "@/actions/projects";
 import { ActivityTimeline } from "@/components/activity-timeline";
@@ -65,6 +65,14 @@ export default async function ProjectPage({
     },
   });
   if (projectRow === undefined) {
+    // Links that must not show the project's name carry its id.
+    const byId = await db.query.project.findFirst({
+      where: eq(project.id, slug),
+      columns: { slug: true },
+    });
+    if (byId !== undefined) {
+      redirect(`/projects/${byId.slug}`);
+    }
     notFound();
   }
   const projectId = projectRow.id;

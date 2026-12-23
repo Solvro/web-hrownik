@@ -11,3 +11,6 @@ export const orgProjectsMessages = {
   error:
     "Nie udało się pobrać listy tablic z GitHuba. Spróbuj ponownie za chwilę.",
 } as const;
+
+export const SUBMITTED_REPORT_LOCKED_MESSAGE =
+  "Sprawozdanie zostało przekazane zarządowi, więc link do niego może teraz zmienić tylko zarząd.";

@@ -2,6 +2,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Check, ExternalLink, Send, Undo2 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -53,12 +54,15 @@ export interface ProjectClosingView {
 /** Runs one server action at a time and reports its failure. */
 function useAction() {
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
   function run(action: () => Promise<void>) {
     startTransition(async () => {
       try {
         await action();
       } catch (error) {
         showActionError(error);
+        // A refusal usually means the page is out of date.
+        router.refresh();
       }
     });
   }
@@ -273,7 +277,7 @@ export function ProjectClosingCard({
             title="Wklej link do dokumentu w HRowniku"
             done={reportDriveUrl !== null}
           >
-            {canManage ? (
+            {canManage && (canReview || closing.submitted === null) ? (
               <Button asChild variant="ghost" size="sm">
                 <Link href={editHref} transitionTypes={["nav-forward"]}>
                   {reportDriveUrl === null ? "Wklej link" : "Zmień link"}

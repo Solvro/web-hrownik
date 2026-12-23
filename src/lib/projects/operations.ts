@@ -13,6 +13,7 @@ import {
   requireOrgRepos,
 } from "@/lib/integrations/github-repositories";
 import { OperationError } from "@/lib/operation-error";
+import { can } from "@/lib/permissions";
 import type {
   ProjectDetailsValues,
   ProjectFormValues,
@@ -100,7 +101,14 @@ export async function prepareUpdateProject(
     origin: "project.update",
     memberIds,
     mutate: async (tx) =>
-      updateProjectRecord(tx, projectId, values, repositories, githubProject),
+      updateProjectRecord(
+        tx,
+        projectId,
+        values,
+        repositories,
+        can(actor.permissions, "projects", "write"),
+        githubProject,
+      ),
   };
 }
 
@@ -119,7 +127,13 @@ export async function prepareUpdateProjectDetails(
     actor,
     origin: "project.update",
     memberIds: await projectMemberIds(db, projectId),
-    mutate: async (tx) => updateProjectDetails(tx, projectId, values),
+    mutate: async (tx) =>
+      updateProjectDetails(
+        tx,
+        projectId,
+        values,
+        can(actor.permissions, "projects", "write"),
+      ),
   };
 }
 

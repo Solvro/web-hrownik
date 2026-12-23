@@ -53,6 +53,7 @@ import { refusalMessage } from "@/lib/operation-error";
 import { declineNumeric } from "@/lib/polish";
 import {
   PROJECT_SLUG_TAKEN_MESSAGE,
+  SUBMITTED_REPORT_LOCKED_MESSAGE,
   orgProjectsMessages,
 } from "@/lib/projects/messages";
 import { isRedirectError } from "@/lib/redirect-error";
@@ -78,6 +79,7 @@ export function ProjectForm({
   githubProjects,
   linkedGithubProject,
   offerReportTask = false,
+  reportLocked = false,
   statusHistory = [],
   memberOptions = [],
   projectRoleDefinitions = [],
@@ -89,6 +91,8 @@ export function ProjectForm({
   projectId?: string;
   repoOptions: { value: string; label: string }[];
   githubProjects: OrgProjectsResult;
+  /** The board has the report, and this person isn't on it. */
+  reportLocked?: boolean;
   /** Completing the project can also create the report task on GitHub. */
   offerReportTask?: boolean;
   /** Stays selectable when GitHub no longer lists it. */
@@ -461,7 +465,13 @@ export function ProjectForm({
                     id={field.name}
                     placeholder="https://docs.google.com/..."
                     aria-invalid={fieldState.invalid}
+                    readOnly={reportLocked}
                   />
+                  {reportLocked ? (
+                    <FieldDescription>
+                      {SUBMITTED_REPORT_LOCKED_MESSAGE}
+                    </FieldDescription>
+                  ) : null}
                   {fieldState.invalid ? (
                     <FieldError errors={[fieldState.error]} />
                   ) : null}

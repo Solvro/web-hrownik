@@ -13,7 +13,7 @@ export type FakeHandler = (
   url: URL,
   init: RequestInit,
   body: unknown,
-) => FakeResponse;
+) => FakeResponse | Promise<FakeResponse>;
 
 export interface FakeCall {
   method: string;
@@ -55,7 +55,7 @@ export function createFakeGithub(
       status = 200,
       body: responseBody,
       headers = {},
-    } = handler(url, requestInit, body);
+    } = await handler(url, requestInit, body);
     return new Response(
       status === 204 ? null : JSON.stringify(responseBody ?? {}),
       {

@@ -44,18 +44,29 @@ interface FakeIssue {
 
 const github = vi.hoisted(() => {
   process.env.GITHUB_REPORTS_REPOSITORY = "Solvro/zarzad";
-  return { issues: [] as unknown[], down: false, current: "" };
+  return {
+    issues: [] as unknown[],
+    down: false,
+    current: "",
+    privateRepo: true,
+    rejected: [] as string[],
+    onCreate: undefined as (() => Promise<void>) | undefined,
+  };
 });
 
 const issues = github.issues as FakeIssue[];
 
-const fake = createFakeGithub((url, init, body) => {
+const fake = createFakeGithub(async (url, init, body) => {
   if (github.down) {
     return { status: 500 };
   }
   const method = init.method ?? "GET";
   if (method === "GET") {
-    return { body: issues };
+    return {
+      body: url.pathname.endsWith("/issues")
+        ? issues
+        : { private: github.privateRepo },
+    };
   }
   const input = body as Partial<FakeIssue>;
   if (method === "POST") {
@@ -70,7 +81,11 @@ const fake = createFakeGithub((url, init, body) => {
       state: "open",
     };
     issues.push(issue);
-    return { status: 201, body: issue };
+    await github.onCreate?.();
+    const assignees = issue.assignees
+      .filter((login) => !github.rejected.some((end) => login.endsWith(end)))
+      .map((login) => ({ login }));
+    return { status: 201, body: { ...issue, assignees } };
   }
   const found = issues.find((issue) =>
     url.pathname.endsWith(`/${issue.number}`),
@@ -103,7 +118,12 @@ async function setUp() {
 
 function resetGithub() {
   issues.length = 0;
-  github.down = false;
+  Object.assign(github, {
+    down: false,
+    privateRepo: true,
+    rejected: [],
+    onCreate: undefined,
+  });
 }
 
 async function createProject(
@@ -281,8 +301,14 @@ describe("report task on GitHub", () => {
   it("is created once, assigned to leaders, and closed on acceptance", async () => {
     const id = await createProject();
     await setStatus(id, "completed");
-    await Promise.all([createReportTask(id), createReportTask(id)]);
-    await requestReportTask(await actorOf(leader), id);
+    const both = await Promise.all([
+      createReportTask(id),
+      createReportTask(id),
+    ]);
+    expect(both.toSorted()).toEqual(["created", "in_progress"]);
+    await expect(requestReportTask(await actorOf(leader), id)).rejects.toThrow(
+      "już jest na GitHubie",
+    );
     expect(issues).toHaveLength(1);
     expect(issues[0].title).toBe(
       "Wypełnij sprawozdanie projektu Projekt kończony",
@@ -357,5 +383,128 @@ describe("report task on GitHub", () => {
     await setStatus(id, "active");
     await updateProject(id, { ...values, createReportTask: true });
     expect(issues).toHaveLength(1);
+  });
+});
+
+async function changeLink(
+  projectId: string,
+  memberId: string,
+  reportDriveUrl: string,
+) {
+  const actor = await loadActor(memberId, "api");
+  await commitChange(
+    await prepareUpdateProjectDetails(actor, projectId, { reportDriveUrl }),
+    {},
+  );
+}
+
+describe("a submitted report", () => {
+  beforeAll(setUp);
+  beforeEach(resetGithub);
+
+  const other = "https://docs.google.com/document/d/2";
+
+  it("keeps its link unless the board changes or returns it", async () => {
+    const id = await createProject();
+    await setStatus(id, "completed");
+    await completeSteps(id);
+    for (const url of [other, ""]) {
+      await expect(changeLink(id, leader, url)).rejects.toThrow(
+        "może teraz zmienić tylko zarząd",
+      );
+    }
+    github.current = leader;
+    const row = await db.query.project.findFirst({ where: eq(project.id, id) });
+    await expect(
+      updateProject(id, {
+        name: "Projekt kończony",
+        slug: row?.slug ?? "",
+        status: "completed",
+        visibility: "internal",
+        reportDriveUrl: other,
+        leaderboardLimit: 5,
+        leaderboardIncludeExternal: true,
+        leaderboardIncludeBots: false,
+        repositoryIds: [],
+        projectRoles: [],
+      }),
+    ).rejects.toThrow("może teraz zmienić tylko zarząd");
+    await changeLink(id, board, other);
+    await reviewProjectReport(await actorOf(board), id, {
+      decision: "returned",
+      comment: "Popraw",
+    });
+    await changeLink(id, leader, "https://docs.google.com/document/d/3");
+  });
+
+  it("starts a new round when completed again after acceptance", async () => {
+    const id = await createProject();
+    await setStatus(id, "completed");
+    await createReportTask(id);
+    await completeSteps(id);
+    await reviewProjectReport(await actorOf(board), id, {
+      decision: "accepted",
+      comment: "",
+    });
+    const first = await closingOf(id);
+    await expect(changeLink(id, leader, other)).rejects.toThrow("tylko zarząd");
+    await setStatus(id, "active");
+    await setStatus(id, "completed");
+    const second = await closingOf(id);
+    expect(second).toMatchObject({
+      documentCreatedAt: null,
+      reportFilledAt: null,
+      submittedAt: null,
+      review: null,
+      githubIssueUrl: null,
+      githubIssueClosedAt: null,
+    });
+    expect(second?.startedAt).not.toEqual(first?.startedAt);
+    await changeLink(id, leader, other);
+    await createReportTask(id);
+    expect(issues.map((issue) => issue.state)).toEqual(["closed", "open"]);
+  });
+});
+
+async function completed() {
+  const id = await createProject();
+  await setStatus(id, "completed");
+  return id;
+}
+
+describe("report task details", () => {
+  beforeAll(setUp);
+  beforeEach(resetGithub);
+
+  it("keeps the name of an internal project out of a public repository", async () => {
+    github.privateRepo = false;
+    const id = await completed();
+    await createReportTask(id);
+    const row = await db.query.project.findFirst({ where: eq(project.id, id) });
+    expect(issues[0].title).toBe("Wypełnij sprawozdanie projektu");
+    expect(issues[0].body).toContain(`/projects/${id}`);
+    expect(issues[0].body).not.toContain(row?.slug);
+  });
+
+  it("says who GitHub did not assign", async () => {
+    github.rejected = [""];
+    const id = await completed();
+    await createReportTask(id);
+    const closing = await closingOf(id);
+    expect(closing?.githubNotice).toContain("GitHub nie przypisał do zadania");
+  });
+
+  it("closes a task that was accepted while being created", async () => {
+    const id = await completed();
+    await completeSteps(id);
+    github.onCreate = async () =>
+      reviewProjectReport(await actorOf(board), id, {
+        decision: "accepted",
+        comment: "",
+      });
+    await createReportTask(id);
+    expect(issues[0].state).toBe("closed");
+    const closing = await closingOf(id);
+    expect(closing?.githubIssueClosedAt).not.toBeNull();
   });
 });

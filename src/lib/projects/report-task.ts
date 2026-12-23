@@ -40,11 +40,19 @@ async function leaderLogins(projectId: string): Promise<string[]> {
   return rows.flatMap((row) => row.githubUsername ?? []).slice(0, 10);
 }
 
-function marker(projectId: string): string {
-  return `<!-- hrownik-project-report:${projectId} -->`;
+/** Tells an issue of this round apart from any other. */
+function marker(projectId: string, startedAt: Date): string {
+  return `<!-- hrownik-project-report:${projectId}:${String(startedAt.getTime())} -->`;
 }
 
-function issueBody(projectId: string, slug: string): string {
+const CLOSE_FAILED_NOTICE = "Nie udało się zamknąć zadania na GitHubie.";
+
+function joinNotices(...notices: (string | null)[]): string | null {
+  const present = notices.filter((notice) => notice !== null && notice !== "");
+  return present.length === 0 ? null : present.join(" ");
+}
+
+function issueBody(path: string, hidden: string): string {
   return [
     "Projekt został zakończony. Kroki do wykonania:",
     "",
@@ -53,9 +61,9 @@ function issueBody(projectId: string, slug: string): string {
     "3. Uzupełnij sprawozdanie.",
     "4. Przekaż sprawozdanie do akceptacji zarządu.",
     "",
-    `Postęp: ${env.NEXT_PUBLIC_APP_URL}/projects/${slug}`,
+    `Postęp: ${env.NEXT_PUBLIC_APP_URL}/projects/${path}`,
     "",
-    marker(projectId),
+    hidden,
   ].join("\n");
 }
 
@@ -74,11 +82,17 @@ interface Issue {
   node_id: string;
 }
 
+type ReportedProject = Pick<
+  typeof project.$inferSelect,
+  "id" | "name" | "slug" | "visibility"
+>;
+
 async function createIssue(
-  projectRow: { id: string; name: string; slug: string },
+  projectRow: ReportedProject,
   startedAt: Date,
 ): Promise<{ issue: Issue; notice: string | null }> {
   const { octokit, owner, repo } = await requireClient();
+  const hidden = marker(projectRow.id, startedAt);
   // An earlier attempt may have created it without us learning about it.
   const recent = await octokit.paginate(octokit.rest.issues.listForRepo, {
     owner,
@@ -87,27 +101,48 @@ async function createIssue(
     since: startedAt.toISOString(),
     per_page: 100,
   });
-  const found = recent.find(
-    (issue) => issue.body?.includes(marker(projectRow.id)) === true,
-  );
+  const found = recent.find((issue) => issue.body?.includes(hidden) === true);
   if (found !== undefined) {
     return { issue: found, notice: null };
   }
 
+  // The name of a project that isn't public stays out of a public repository.
+  let discreet = false;
+  if (projectRow.visibility !== "public") {
+    const { data } = await octokit.rest.repos.get({ owner, repo });
+    discreet = !data.private;
+  }
   const assignees = await leaderLogins(projectRow.id);
   const request = {
     owner,
     repo,
-    title: `Wypełnij sprawozdanie projektu ${projectRow.name}`,
-    body: issueBody(projectRow.id, projectRow.slug),
+    title: discreet
+      ? "Wypełnij sprawozdanie projektu"
+      : `Wypełnij sprawozdanie projektu ${projectRow.name}`,
+    body: issueBody(discreet ? projectRow.id : projectRow.slug, hidden),
   };
+  const unassigned =
+    "Zadanie nie ma przypisanych osób: sprawdź konta GitHub liderów projektu.";
   if (assignees.length > 0) {
     try {
       const { data } = await octokit.rest.issues.create({
         ...request,
         assignees,
       });
-      return { issue: data, notice: null };
+      // GitHub silently drops people without access to the repository.
+      const assigned = new Set(
+        data.assignees?.map((user) => user.login.toLowerCase()),
+      );
+      const dropped = assignees.filter(
+        (login) => !assigned.has(login.toLowerCase()),
+      );
+      return {
+        issue: data,
+        notice:
+          dropped.length === 0
+            ? null
+            : `GitHub nie przypisał do zadania: ${dropped.join(", ")}. Sprawdź ich dostęp do repozytorium.`,
+      };
     } catch (error) {
       // 422: a stored login no longer exists. The task matters more.
       if ((error as { status?: number }).status !== 422) {
@@ -116,11 +151,7 @@ async function createIssue(
     }
   }
   const { data } = await octokit.rest.issues.create(request);
-  return {
-    issue: data,
-    notice:
-      "Zadanie nie ma przypisanych osób: sprawdź konta GitHub liderów projektu.",
-  };
+  return { issue: data, notice: unassigned };
 }
 
 /** Adds the issue to the configured GitHub Project; returns what failed. */
@@ -156,21 +187,34 @@ async function addToBoard(issue: Issue): Promise<string | null> {
   }
 }
 
+export type ReportTaskOutcome =
+  | "created"
+  | "failed"
+  | "not_configured"
+  | "exists"
+  | "in_progress"
+  | "accepted"
+  | "not_started";
+
 /**
  * Creates the report task unless it already exists or is being created. A
  * GitHub failure is stored for the project page instead of thrown, so it
  * never blocks what the caller was doing.
  */
-export async function createReportTask(projectId: string): Promise<void> {
+export async function createReportTask(
+  projectId: string,
+): Promise<ReportTaskOutcome> {
   if (!isReportTaskConfigured()) {
-    return;
+    return "not_configured";
   }
+  const byProject = eq(projectClosing.projectId, projectId);
+  const claim = new Date();
   const claimed = await db
     .update(projectClosing)
-    .set({ githubIssueClaimedAt: new Date() })
+    .set({ githubIssueClaimedAt: claim })
     .where(
       and(
-        eq(projectClosing.projectId, projectId),
+        byProject,
         isNull(projectClosing.githubIssueUrl),
         // An accepted report needs no task.
         or(
@@ -181,7 +225,7 @@ export async function createReportTask(projectId: string): Promise<void> {
           isNull(projectClosing.githubIssueClaimedAt),
           lt(
             projectClosing.githubIssueClaimedAt,
-            new Date(Date.now() - CLAIM_TTL_MS),
+            new Date(claim.getTime() - CLAIM_TTL_MS),
           ),
         ),
       ),
@@ -189,30 +233,40 @@ export async function createReportTask(projectId: string): Promise<void> {
     .returning({ startedAt: projectClosing.startedAt });
   const closing = claimed.at(0);
   if (closing === undefined) {
-    return;
+    const current = await db.query.projectClosing.findFirst({
+      where: byProject,
+    });
+    if (current === undefined) {
+      return "not_started";
+    }
+    if (current.githubIssueUrl !== null) {
+      return "exists";
+    }
+    return current.review === "accepted" ? "accepted" : "in_progress";
   }
   const projectRow = await db.query.project.findFirst({
     where: eq(project.id, projectId),
-    columns: { id: true, name: true, slug: true },
+    columns: { id: true, name: true, slug: true, visibility: true },
   });
   if (projectRow === undefined) {
-    return;
+    return "not_started";
   }
 
-  const where = eq(projectClosing.projectId, projectId);
+  // Nothing is stored if a new round has started in the meantime.
+  const mine = and(byProject, eq(projectClosing.githubIssueClaimedAt, claim));
   try {
     const { issue, notice } = await createIssue(projectRow, closing.startedAt);
     // Stored before anything else can fail.
     await db
       .update(projectClosing)
       .set({ githubIssueUrl: issue.html_url, githubNotice: notice })
-      .where(where);
+      .where(mine);
     const boardNotice = await addToBoard(issue);
     if (boardNotice !== null) {
       await db
         .update(projectClosing)
-        .set({ githubNotice: boardNotice })
-        .where(where);
+        .set({ githubNotice: joinNotices(notice, boardNotice) })
+        .where(mine);
     }
   } catch (error) {
     console.warn("Failed to create the report task:", error);
@@ -223,8 +277,12 @@ export async function createReportTask(projectId: string): Promise<void> {
         githubNotice:
           "Nie udało się utworzyć zadania na GitHubie. Spróbuj ponownie.",
       })
-      .where(where);
+      .where(mine);
+    return "failed";
   }
+  // The board may have accepted the report while the issue was being created.
+  await closeReportTask(projectId);
+  return "created";
 }
 
 /** Closes the task of an accepted report; a failure is stored for a retry. */
@@ -254,15 +312,26 @@ export async function closeReportTask(projectId: string): Promise<void> {
       state: "closed",
       state_reason: "completed",
     });
+    const notice = closing.githubNotice
+      ?.replace(CLOSE_FAILED_NOTICE, "")
+      .trim();
     await db
       .update(projectClosing)
-      .set({ githubIssueClosedAt: new Date(), githubNotice: null })
+      .set({
+        githubIssueClosedAt: new Date(),
+        githubNotice: joinNotices(notice ?? null),
+      })
       .where(where);
   } catch (error) {
     console.warn("Failed to close the report task:", error);
     await db
       .update(projectClosing)
-      .set({ githubNotice: "Nie udało się zamknąć zadania na GitHubie." })
+      .set({
+        githubNotice: joinNotices(
+          closing.githubNotice?.replace(CLOSE_FAILED_NOTICE, "").trim() ?? null,
+          CLOSE_FAILED_NOTICE,
+        ),
+      })
       .where(where);
   }
 }

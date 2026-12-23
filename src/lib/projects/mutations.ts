@@ -20,6 +20,7 @@ import type { GithubProjectLink } from "@/lib/integrations/github-projects";
 import { OperationError } from "@/lib/operation-error";
 import {
   PROJECT_SLUG_TAKEN_MESSAGE,
+  SUBMITTED_REPORT_LOCKED_MESSAGE,
   TEAM_NAME_TAKEN_MESSAGE,
 } from "@/lib/projects/messages";
 import { syncRoleAssignments } from "@/lib/roles/assignment-rows";
@@ -299,16 +300,64 @@ export function statusChangeFields(
   };
 }
 
-/**
- * Completing a project starts the closing procedure, on every path. A project
- * that was completed before (or entered as historical) has none until someone
- * starts it, and completing again continues the earlier one.
- */
+/** Starts the closing procedure unless the project already has one. */
 export async function startClosing(
   tx: Transaction,
   projectId: string,
 ): Promise<void> {
   await tx.insert(projectClosing).values({ projectId }).onConflictDoNothing();
+}
+
+/**
+ * Completing a project starts the closing procedure, on every path. Completing
+ * again continues an unfinished one, and starts over after an accepted report.
+ */
+async function startClosingRound(
+  tx: Transaction,
+  projectId: string,
+): Promise<void> {
+  await tx
+    .insert(projectClosing)
+    .values({ projectId })
+    .onConflictDoUpdate({
+      target: projectClosing.projectId,
+      setWhere: eq(projectClosing.review, "accepted"),
+      set: {
+        startedAt: new Date(),
+        documentCreatedAt: null,
+        documentCreatedById: null,
+        reportFilledAt: null,
+        reportFilledById: null,
+        submittedAt: null,
+        submittedById: null,
+        review: null,
+        reviewedAt: null,
+        reviewedById: null,
+        reviewComment: null,
+        githubIssueUrl: null,
+        githubIssueClaimedAt: null,
+        githubIssueClosedAt: null,
+        githubNotice: null,
+      },
+    });
+}
+
+/** Once the board has the report, only the board may swap or remove it. */
+async function assertReportLinkEditable(
+  tx: Transaction,
+  projectId: string,
+): Promise<void> {
+  const closing = await tx.query.projectClosing.findFirst({
+    where: eq(projectClosing.projectId, projectId),
+    columns: { submittedAt: true, review: true },
+  });
+  if (closing?.submittedAt != null && closing.review !== "returned") {
+    throw new OperationError(
+      "forbidden",
+      SUBMITTED_REPORT_LOCKED_MESSAGE,
+      "reportDriveUrl",
+    );
+  }
 }
 
 /** Appends a status history entry and makes it the project's status. */
@@ -330,7 +379,7 @@ export async function addProjectStatus(
     .returning();
   assertProjectDatesOrdered(updated);
   if (status === "completed" && existing.status !== "completed") {
-    await startClosing(tx, projectId);
+    await startClosingRound(tx, projectId);
   }
 }
 
@@ -463,6 +512,7 @@ async function saveProjectFields(
   existing: ProjectRow,
   values: Partial<ProjectDetailsValues>,
   overrides: Partial<typeof project.$inferInsert>,
+  isBoard: boolean,
 ): Promise<ProjectRow> {
   const implied =
     values.status === undefined
@@ -498,8 +548,12 @@ async function saveProjectFields(
       .insert(projectStatus)
       .values({ projectId: existing.id, status: updated.status });
     if (updated.status === "completed") {
-      await startClosing(tx, existing.id);
+      await startClosingRound(tx, existing.id);
     }
+  }
+  // Checked after the update, which locks the row against a submission.
+  if (!isBoard && updated.reportDriveUrl !== existing.reportDriveUrl) {
+    await assertReportLinkEditable(tx, existing.id);
   }
   return updated;
 }
@@ -568,11 +622,12 @@ export async function updateProjectDetails(
   tx: Transaction,
   projectId: string,
   values: Partial<ProjectDetailsValues>,
+  isBoard: boolean,
 ): Promise<{ before: ProjectRow; after: ProjectRow }> {
   const before = await requireProject(tx, projectId);
   const status = values.status ?? before.status;
   assertReportAllowed(status, values.reportDriveUrl);
-  const after = await saveProjectFields(tx, before, values, {});
+  const after = await saveProjectFields(tx, before, values, {}, isBoard);
   return { before, after };
 }
 
@@ -586,6 +641,7 @@ export async function updateProjectRecord(
   projectId: string,
   values: ProjectFormValues,
   repositories: ProjectRepositoryChange | null,
+  isBoard: boolean,
   githubProject?: GithubProjectChange,
 ): Promise<number> {
   const existing = await requireProject(tx, projectId);
@@ -597,19 +653,25 @@ export async function updateProjectRecord(
   ) {
     throw new OperationError("conflict", STALE_FORM_MESSAGE);
   }
-  await saveProjectFields(tx, existing, values, {
-    // The form sends every field, so a missing one is blank.
-    productionUrl: emptyToNull(values.productionUrl),
-    driveFolderUrl: emptyToNull(values.driveFolderUrl),
-    projectCardDriveUrl: emptyToNull(values.projectCardDriveUrl),
-    // The form only shows the report of a completed project, so otherwise
-    // the stored link stays, as on every other path.
-    reportDriveUrl:
-      values.status === "completed"
-        ? emptyToNull(values.reportDriveUrl)
-        : undefined,
-    ...githubProjectColumns(githubProject),
-  });
+  await saveProjectFields(
+    tx,
+    existing,
+    values,
+    {
+      // The form sends every field, so a missing one is blank.
+      productionUrl: emptyToNull(values.productionUrl),
+      driveFolderUrl: emptyToNull(values.driveFolderUrl),
+      projectCardDriveUrl: emptyToNull(values.projectCardDriveUrl),
+      // The form only shows the report of a completed project, so otherwise
+      // the stored link stays, as on every other path.
+      reportDriveUrl:
+        values.status === "completed"
+          ? emptyToNull(values.reportDriveUrl)
+          : undefined,
+      ...githubProjectColumns(githubProject),
+    },
+    isBoard,
+  );
 
   const definitions =
     values.projectRoles.length === 0
