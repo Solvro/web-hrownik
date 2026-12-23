@@ -3,17 +3,19 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Check, Plus, Save, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { startTransition, useState } from "react";
+import { startTransition, useRef, useState } from "react";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
 import type { Resolver, ResolverOptions } from "react-hook-form";
 
 import {
   createMember,
+  findDiscordAccountsForNewMember,
   previewCreateMember,
   previewUpdateMember,
   updateMember,
 } from "@/actions/members";
 import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
+import { DiscordAccountHint } from "@/components/members/discord-account-hint";
 import type { RoleDefinitionOption } from "@/components/members/role-picker-fields";
 import { RolePickerFields } from "@/components/members/role-picker-fields";
 import { Button } from "@/components/ui/button";
@@ -39,6 +41,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
 import { useSyncedDefaults } from "@/components/use-synced-defaults";
+import type { DiscordLookupResult } from "@/lib/access/discord-lookup";
 import { handleFormSubmit } from "@/lib/form-submit";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
@@ -86,6 +89,7 @@ export function MemberForm({
   memberId,
   fullAccess,
   isOwnProfile = false,
+  discordLookup = false,
   sections,
   roleDefinitions,
   boardTerms,
@@ -99,6 +103,8 @@ export function MemberForm({
   fullAccess: boolean;
   /** Members (the board too) can't change their own Discord link. */
   isOwnProfile?: boolean;
+  /** Create form: look the typed Discord name up on the scanned server. */
+  discordLookup?: boolean;
   sections: { id: string; name: string }[];
   roleDefinitions: RoleDefinitionOption[];
   boardTerms: { id: string; name: string }[];
@@ -117,6 +123,12 @@ export function MemberForm({
 }) {
   const router = useRouter();
   const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [discordMatch, setDiscordMatch] = useState<
+    (DiscordLookupResult & { canLink: boolean }) | null
+  >(null);
+  const lookupToken = useRef(0);
+  // The name the shown result belongs to; the same name is never looked up twice.
+  const lookedUpName = useRef<string | null>(null);
   const confirmAccess = useAccessConfirmedSubmit();
 
   const memberSelfEditResolver: Resolver<
@@ -202,6 +214,11 @@ export function MemberForm({
     setSubmitSuccess(false);
     const isStillHere = confirmAccess.trackPage();
     try {
+      // Enter without leaving the field skips the blur: look the name up now
+      // and let the person see the result before anything is saved.
+      if (mode === "create" && (await lookupDiscord())) {
+        return;
+      }
       if (mode === "create") {
         const values = memberFormSchema.parse(submittedValues);
         const result = await confirmAccess.run({
@@ -237,6 +254,50 @@ export function MemberForm({
       console.error("MemberForm onSubmit error:", error);
       showActionError(error);
       router.refresh();
+    }
+  }
+
+  function discordName() {
+    return (form.getValues("discordHandleHint") ?? "").trim();
+  }
+
+  /** Typing makes the found account stale: forget it and ignore late answers. */
+  function forgetDiscordMatch() {
+    lookupToken.current += 1;
+    lookedUpName.current = null;
+    setDiscordMatch(null);
+    form.setValue("discordAccountId", "");
+  }
+
+  /** Returns whether anything was found and is now shown for confirmation. */
+  async function lookupDiscord(): Promise<boolean> {
+    const handle = discordName();
+    if (!discordLookup || mode !== "create" || handle === "") {
+      return false;
+    }
+    if (lookedUpName.current === handle) {
+      return false;
+    }
+    const token = ++lookupToken.current;
+    try {
+      const result = await findDiscordAccountsForNewMember(
+        handle,
+        form.getValues("fullName"),
+      );
+      if (token !== lookupToken.current) {
+        return false;
+      }
+      lookedUpName.current = handle;
+      setDiscordMatch(result);
+      // Confirmed by default, like the other suggested actions.
+      form.setValue(
+        "discordAccountId",
+        result.exact !== null && result.canLink ? result.exact.id : "",
+      );
+      return result.exact !== null || result.candidates.length > 0;
+    } catch {
+      // A hint only: failing to look up must not get in the way of saving.
+      return false;
     }
   }
 
@@ -387,10 +448,34 @@ export function MemberForm({
                   id={field.name}
                   disabled={!fullAccess || isOwnProfile}
                   aria-invalid={fieldState.invalid}
+                  onChange={(event) => {
+                    field.onChange(event);
+                    forgetDiscordMatch();
+                  }}
+                  onBlur={() => {
+                    field.onBlur();
+                    void lookupDiscord();
+                  }}
                 />
                 <FieldDescription>
                   Ułatwia znalezienie konta na serwerze. Konto połączy zarząd.
                 </FieldDescription>
+                {discordMatch === null ? null : (
+                  <DiscordAccountHint
+                    result={discordMatch}
+                    canLink={discordMatch.canLink}
+                    checked={(form.watch("discordAccountId") ?? "") !== ""}
+                    onCheckedChange={(checked) => {
+                      form.setValue(
+                        "discordAccountId",
+                        checked && discordMatch.exact !== null
+                          ? discordMatch.exact.id
+                          : "",
+                        { shouldDirty: true },
+                      );
+                    }}
+                  />
+                )}
                 {fieldState.invalid ? (
                   <FieldError errors={[fieldState.error]} />
                 ) : null}

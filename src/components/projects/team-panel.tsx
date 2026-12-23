@@ -23,8 +23,8 @@ import { DeleteButton } from "@/components/delete-button";
 import { MultiSelect } from "@/components/multi-select";
 import { AddTeamMemberForm } from "@/components/projects/add-team-member-form";
 import { TeamForm } from "@/components/projects/team-form";
-import { TeamGithubChipControl } from "@/components/projects/team-github-chip";
 import { TeamMemberDetailsForm } from "@/components/projects/team-member-details-form";
+import { TeamTargetChipControl } from "@/components/projects/team-target-chip";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -43,6 +43,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { TeamGithubChip } from "@/lib/access/github-teams-view";
+import type { TeamTargetChip } from "@/lib/access/team-chips";
 import type { AccessTargetRow } from "@/lib/access/views";
 import { CLUB_TIME_ZONE, toClubFormDate } from "@/lib/form-dates";
 import { membershipVersion } from "@/lib/projects/membership-version";
@@ -90,6 +91,8 @@ export function TeamPanel({
   hasAccessProviders = true,
   githubChip,
   githubTargets = [],
+  discordChip,
+  discordTargets = [],
   canEditMappings = false,
   roleDefinitions,
   projectStartedAt,
@@ -108,6 +111,8 @@ export function TeamPanel({
   hasAccessProviders?: boolean;
   githubChip?: TeamGithubChip;
   githubTargets?: AccessTargetRow[];
+  discordChip?: TeamTargetChip;
+  discordTargets?: AccessTargetRow[];
   canEditMappings?: boolean;
   roleDefinitions: { id: string; name: string }[];
   projectStartedAt?: string;
@@ -246,13 +251,28 @@ export function TeamPanel({
 
   return (
     <div className="space-y-2">
-      {githubChip === undefined ? null : (
-        <TeamGithubChipControl
-          teamId={teamId}
-          chip={githubChip}
-          targets={githubTargets}
-          canEdit={canEditMappings}
-        />
+      {githubChip === undefined && discordChip === undefined ? null : (
+        <div className="flex flex-wrap gap-2">
+          {githubChip === undefined ? null : (
+            <TeamTargetChipControl
+              platform="github"
+              teamId={teamId}
+              chip={githubChip}
+              conventionName={githubChip.conventionName}
+              targets={githubTargets}
+              canEdit={canEditMappings}
+            />
+          )}
+          {discordChip === undefined ? null : (
+            <TeamTargetChipControl
+              platform="discord"
+              teamId={teamId}
+              chip={discordChip}
+              targets={discordTargets}
+              canEdit={canEditMappings}
+            />
+          )}
+        </div>
       )}
       {canManage ? (
         <div className="space-y-2">

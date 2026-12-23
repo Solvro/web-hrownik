@@ -25,6 +25,7 @@ import {
   listOpenOperations,
   listTargetDelegations,
   loadDiscrepancyView,
+  loadMemberNames,
   loadSubjectOptions,
   loadTargetLabels,
 } from "@/lib/access/views";
@@ -257,9 +258,12 @@ const HISTORY_PAGE_SIZE = 25;
 export async function IntegrationHistorySection({
   provider,
   page = 1,
+  memberId,
 }: {
   provider: AccessProviderKey;
   page?: number;
+  /** Only this person's operations; comes from `?osoba=`. */
+  memberId?: string;
 }) {
   const permissions = await viewerPermissions();
   if (permissions === null || !can(permissions, "integrations", "read")) {
@@ -267,15 +271,32 @@ export async function IntegrationHistorySection({
   }
   const currentPage = Math.max(1, Math.floor(page));
   const [operations, events] = await Promise.all([
-    listOpenOperations(permissions, provider),
+    listOpenOperations(permissions, provider, memberId),
     listAccessEvents(permissions, {
       provider,
+      memberId,
       page: currentPage,
       pageSize: HISTORY_PAGE_SIZE,
     }),
   ]);
+  const personNames =
+    memberId === undefined ? {} : await loadMemberNames([memberId]);
+  const personName = memberId === undefined ? null : personNames[memberId];
   return (
     <div className="space-y-6">
+      {memberId === undefined ? null : (
+        <p className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">
+          <span>
+            Tylko operacje dotyczące: {personName ?? "nieznanej osoby"}.
+          </span>
+          <Link
+            href={`/settings/${provider}/history`}
+            className="text-foreground hover:underline"
+          >
+            Pokaż wszystkich
+          </Link>
+        </p>
+      )}
       <section className="space-y-2">
         <h2 className="text-lg font-medium">Do ponowienia</h2>
         <OpenOperationsList

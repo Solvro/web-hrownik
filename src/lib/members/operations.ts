@@ -5,6 +5,8 @@ import { db } from "@/db";
 import { externalAccount } from "@/db/schema/access";
 import { member, memberEmail } from "@/db/schema/members";
 import { roleAssignment } from "@/db/schema/roles";
+import { linkAccountToMember } from "@/lib/access/accounts";
+import { requireLinkableDiscordAccount } from "@/lib/access/discord-lookup";
 import type { PreparedChange } from "@/lib/access/prepared-change";
 import { resolveGithubAccount } from "@/lib/access/providers/github-identity";
 import { recordGithubLoginCheck } from "@/lib/access/providers/github-missing-logins";
@@ -16,6 +18,7 @@ import { runOnboardingAutomations } from "@/lib/onboarding";
 import { OperationError } from "@/lib/operation-error";
 import { can, canEditOwnProfile } from "@/lib/permissions";
 import {
+  assertCanLinkAccounts,
   assertCouldHandOutRolesOf,
   assertNotHigherMember,
   computeAuthority,
@@ -281,8 +284,17 @@ export async function prepareCreateMember(
   // Resolved up front: the mutation runs in a transaction (twice, for the preview).
   const { account: githubAccount, unavailable: githubUnavailable } =
     await resolveGithubAccount(values.githubUsername ?? null);
-  const mutate = async (tx: Transaction) =>
-    createMemberRecord(tx, {
+  const discordAccountId = emptyToNull(values.discordAccountId);
+  if (discordAccountId !== null) {
+    assertActorCan(
+      actor,
+      "integrations",
+      "write",
+      "Tylko zarząd może powiązać konto na Discordzie.",
+    );
+  }
+  const mutate = async (tx: Transaction) => {
+    const created = await createMemberRecord(tx, {
       githubAccount,
       values: {
         fullName: values.fullName,
@@ -305,6 +317,22 @@ export async function prepareCreateMember(
       emails: values.emails,
       roleAssignments,
     });
+    if (discordAccountId !== null) {
+      await requireLinkableDiscordAccount(
+        tx,
+        discordAccountId,
+        values.discordHandleHint ?? "",
+      );
+      await assertCanLinkAccounts(tx, actor.permissions.memberId, created.id);
+      await linkAccountToMember(
+        tx,
+        { accountId: discordAccountId },
+        created.id,
+        actor.permissions.memberId,
+      );
+    }
+    return created;
+  };
   return {
     change: {
       actor,

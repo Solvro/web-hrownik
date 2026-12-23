@@ -33,54 +33,93 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import type { TeamGithubChip } from "@/lib/access/github-teams-view";
+import type { TeamTargetChip } from "@/lib/access/team-chips";
 import type { AccessTargetRow } from "@/lib/access/views";
 import type { AccessRuleFormValues } from "@/lib/schemas/access";
 import { showActionError } from "@/lib/show-action-error";
 import { cn } from "@/lib/utils";
 
-const stateStyles: Record<TeamGithubChip["state"], string> = {
+const stateStyles: Record<TeamTargetChip["state"], string> = {
   ok: "bg-success/15 text-success",
   missing: "bg-warning/15 text-warning",
   deleted: "bg-destructive/10 text-destructive",
   unmapped: "bg-muted text-muted-foreground",
 };
 
-const stateHints: Record<TeamGithubChip["state"], string> = {
-  ok: "Zespół istnieje na GitHubie.",
-  missing: "HRownik nie widzi tego zespołu. Uruchom skan albo zmień zespół.",
-  deleted: "Zespół został usunięty na GitHubie.",
-  unmapped: "Ten zespół nie ma jeszcze odpowiednika na GitHubie.",
-};
+const platforms = {
+  github: {
+    kind: "github_team",
+    name: "GitHub",
+    level: "member",
+    emptyLabel: "GitHub: brak zespołu",
+    changeTitle: "Zmiana zespołu na GitHubie",
+    unlinkTitle: "Odłączenie zespołu od GitHuba",
+    hints: {
+      ok: "Zespół istnieje na GitHubie.",
+      missing:
+        "HRownik nie widzi tego zespołu. Uruchom skan albo zmień zespół.",
+      deleted: "Zespół został usunięty na GitHubie.",
+      unmapped: "Ten zespół nie ma jeszcze odpowiednika na GitHubie.",
+    },
+    unknown: "nieznany zespół",
+  },
+  discord: {
+    kind: "discord_role",
+    name: "Discord",
+    level: "",
+    emptyLabel: "Discord: brak roli",
+    changeTitle: "Zmiana roli na Discordzie",
+    unlinkTitle: "Odłączenie roli od Discorda",
+    hints: {
+      ok: "Rola istnieje na serwerze Discord.",
+      missing: "HRownik nie widzi tej roli. Uruchom skan albo zmień rolę.",
+      deleted: "Rola została usunięta na Discordzie.",
+      unmapped: "Ten zespół nie ma jeszcze odpowiedniej roli na Discordzie.",
+    },
+    unknown: "nieznana rola",
+  },
+} as const;
+
+export type TeamChipPlatform = keyof typeof platforms;
 
 function ruleFor(
+  platform: TeamChipPlatform,
   teamId: string,
   target: { externalId: string; label: string },
 ): AccessRuleFormValues {
   return {
-    provider: "github",
+    provider: platform,
     subjectType: "team",
     subjectId: teamId,
     statuses: [],
-    targetKind: "github_team",
+    targetKind: platforms[platform].kind,
     targetId: target.externalId,
     targetLabel: target.label,
-    accessLevel: "member",
+    accessLevel: platforms[platform].level,
   };
 }
 
-/** The GitHub team an HRownik team is mapped to, with „Zmień / Utwórz / Odłącz". */
-export function TeamGithubChipControl({
+/**
+ * The GitHub team or Discord role an HRownik team is mapped to, with
+ * „Zmień / Utwórz / Odłącz". Only GitHub teams can be created from here.
+ */
+export function TeamTargetChipControl({
+  platform,
   teamId,
   chip,
+  conventionName,
   targets,
   canEdit,
 }: {
+  platform: TeamChipPlatform;
   teamId: string;
-  chip: TeamGithubChip;
+  chip: TeamTargetChip;
+  /** Name for „Utwórz"; without it the target can only be picked. */
+  conventionName?: string;
   targets: AccessTargetRow[];
   canEdit: boolean;
 }) {
+  const config = platforms[platform];
   const router = useRouter();
   const confirmAccess = useAccessConfirmedSubmit();
   const [open, setOpen] = useState(false);
@@ -100,18 +139,18 @@ export function TeamGithubChipControl({
   }
 
   async function map(target: { externalId: string; label: string }) {
-    const input = ruleFor(teamId, target);
+    const input = ruleFor(platform, teamId, target);
     const { ruleId } = chip;
     return await (ruleId === null
       ? confirmAccess.run({
           preview: async () => previewCreateAccessRule(input),
           commit: async (approved) => createAccessRule(input, approved),
-          title: "Zmiana zespołu na GitHubie",
+          title: config.changeTitle,
         })
       : confirmAccess.run({
           preview: async () => previewUpdateAccessRule(ruleId, input),
           commit: async (approved) => updateAccessRule(ruleId, input, approved),
-          title: "Zmiana zespołu na GitHubie",
+          title: config.changeTitle,
         }));
   }
 
@@ -132,7 +171,7 @@ export function TeamGithubChipControl({
     await confirmAccess.run({
       preview: async () => previewDeleteAccessRule(ruleId),
       commit: async (approved) => deleteAccessRule(ruleId, approved),
-      title: "Odłączenie zespołu od GitHuba",
+      title: config.unlinkTitle,
       confirmLabel: "Odłącz",
       destructive: true,
     });
@@ -140,8 +179,8 @@ export function TeamGithubChipControl({
 
   const label =
     chip.state === "unmapped"
-      ? "GitHub: brak zespołu"
-      : `GitHub: ${chip.label ?? "nieznany zespół"}`;
+      ? config.emptyLabel
+      : `${config.name}: ${chip.label ?? config.unknown}`;
 
   return (
     <>
@@ -156,7 +195,7 @@ export function TeamGithubChipControl({
         <PopoverContent className="w-72 space-y-3">
           <PopoverHeader>
             <PopoverTitle>{label}</PopoverTitle>
-            <PopoverDescription>{stateHints[chip.state]}</PopoverDescription>
+            <PopoverDescription>{config.hints[chip.state]}</PopoverDescription>
           </PopoverHeader>
           {canEdit ? (
             <div className="space-y-2">
@@ -171,19 +210,21 @@ export function TeamGithubChipControl({
                 }}
               />
               <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={pending}
-                  onClick={() => {
-                    setOpen(false);
-                    setConfirmingCreate(true);
-                  }}
-                >
-                  <Plus aria-hidden="true" data-icon="inline-start" />
-                  Utwórz
-                </Button>
+                {conventionName === undefined ? null : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => {
+                      setOpen(false);
+                      setConfirmingCreate(true);
+                    }}
+                  >
+                    <Plus aria-hidden="true" data-icon="inline-start" />
+                    Utwórz
+                  </Button>
+                )}
                 {chip.ruleId === null ? null : (
                   <Button
                     type="button"
@@ -213,9 +254,8 @@ export function TeamGithubChipControl({
           <DialogHeader>
             <DialogTitle>Utworzyć zespół na GitHubie?</DialogTitle>
             <DialogDescription>
-              Powstanie zespół {chip.conventionName} (i zespół nadrzędny
-              projektu, jeśli go brakuje). Potem zobaczysz, kogo dotyczy
-              mapowanie.
+              Powstanie zespół {conventionName} (i zespół nadrzędny projektu,
+              jeśli go brakuje). Potem zobaczysz, kogo dotyczy mapowanie.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

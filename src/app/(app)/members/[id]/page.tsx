@@ -36,6 +36,7 @@ import {
   getMemberDailyActivity,
 } from "@/lib/integrations/github-activity";
 import { buildProjectHistory } from "@/lib/members/project-history";
+import { listActiveMembersWithoutTeam } from "@/lib/members/team-info";
 import {
   can,
   canEditOwnProfile,
@@ -164,6 +165,11 @@ export default async function MemberProfilePage({
   });
 
   const isOwnProfile = currentMember?.id === id;
+  const withoutTeam =
+    canManageMembers || isOwnProfile
+      ? await listActiveMembersWithoutTeam(db, [id])
+      : [];
+  const showNoTeamNote = withoutTeam.length > 0;
   const showGithubConnect = isOwnProfile && isGithubOAuthConfigured();
   const [githubAccount, pendingGithubRequest] = showGithubConnect
     ? await Promise.all([
@@ -204,6 +210,13 @@ export default async function MemberProfilePage({
           {githubWarnings.map((warning) => (
             <p key={warning}>{warning}</p>
           ))}
+        </div>
+      ) : null}
+
+      {showNoTeamNote ? (
+        <div className="bg-muted text-muted-foreground rounded-md p-3 text-sm">
+          Ta osoba jest aktywna, ale nie należy do żadnego zespołu projektowego.
+          To tylko informacja: nie zmienia statusu ani dostępów.
         </div>
       ) : null}
 
@@ -344,7 +357,14 @@ export default async function MemberProfilePage({
         />
       ) : null}
 
-      <MemberAccessCard providers={memberAccess} canAct={canActOnAccess} />
+      <MemberAccessCard
+        providers={memberAccess}
+        canAct={canActOnAccess}
+        memberId={id}
+        canReadHistory={
+          permissions !== null && can(permissions, "integrations", "read")
+        }
+      />
 
       <MemberActivityCard counts={dailyActivity} />
 

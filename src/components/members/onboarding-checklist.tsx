@@ -3,7 +3,7 @@ import { Mail, MailOpen } from "lucide-react";
 import Link from "next/link";
 import type { ComponentProps, ComponentType } from "react";
 
-import { GithubIcon } from "@/components/social-icons";
+import { DiscordIcon, GithubIcon } from "@/components/social-icons";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/db";
@@ -11,6 +11,7 @@ import { externalAccount, externalMembership } from "@/db/schema/access";
 import { memberEmail } from "@/db/schema/members";
 import { env } from "@/env";
 import { isGithubOAuthConfigured } from "@/lib/github-oauth";
+import { isDiscordConfigured } from "@/lib/integrations/discord";
 
 interface ChecklistItem {
   key: string;
@@ -41,7 +42,30 @@ export async function OnboardingChecklist({
     }),
   ]);
   const githubAccount = accounts.find(({ provider }) => provider === "github");
+  const discordAccount = accounts.find(
+    ({ provider }) => provider === "discord",
+  );
   const items: ChecklistItem[] = [];
+
+  if (isDiscordConfigured()) {
+    const onServer =
+      discordAccount !== undefined &&
+      (await db.query.externalMembership.findFirst({
+        where: and(
+          eq(externalMembership.externalAccountId, discordAccount.id),
+          eq(externalMembership.targetKind, "discord_guild"),
+          eq(externalMembership.state, "member"),
+        ),
+        columns: { id: true },
+      })) !== undefined;
+    if (!onServer) {
+      items.push({
+        key: "discord",
+        icon: DiscordIcon,
+        text: "Dołącz do serwera Discord. Zaproszenie wysyła zarząd. Jeśli go jeszcze nie masz, napisz do zarządu.",
+      });
+    }
+  }
 
   if (githubAccount === undefined && isGithubOAuthConfigured()) {
     items.push({

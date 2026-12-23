@@ -40,6 +40,7 @@ import { db } from "@/db";
 import {
   accessOperation,
   accessRule,
+  externalAccount,
   externalMembership,
 } from "@/db/schema/access";
 import { member } from "@/db/schema/members";
@@ -64,7 +65,7 @@ import {
   membershipsOf,
   resetAccessTables,
 } from "./access-helpers";
-import { resetMembersAndSections } from "./helpers";
+import { createMemberWithoutGrants, resetMembersAndSections } from "./helpers";
 
 const actor = vi.hoisted(() => ({ memberId: null as string | null }));
 vi.mock("@/lib/current-member", async () => {
@@ -202,6 +203,75 @@ describe("actions changing expected access", () => {
         memberId: result.id,
       });
       expect(operation.inviteUrl).toMatch(/^https:\/\/discord\.gg\//);
+    });
+
+    it("links a found Discord account and offers no invitation", async () => {
+      const foundId = await linkAccount(discord, null, "77", [discord.root]);
+      const form = memberForm({
+        discordAccountId: foundId,
+        discordHandleHint: "user-77",
+      });
+
+      const preview = await previewCreateMember(form);
+      expect(operationsOf(preview)).toEqual([]);
+
+      const result = await createMember(form, approve(preview));
+
+      expect(result.executions.flatMap(({ operations }) => operations)).toEqual(
+        [],
+      );
+      const linked = await db.query.externalAccount.findFirst({
+        where: eq(externalAccount.id, foundId),
+      });
+      expect(linked?.memberId).toBe(result.id);
+    });
+
+    it("refuses an account that no longer fits the submitted name", async () => {
+      const foundId = await linkAccount(discord, null, "77", [discord.root]);
+      const botId = await linkAccount(discord, null, "78", [discord.root]);
+      const ignoredId = await linkAccount(discord, null, "79", [discord.root]);
+      const leftId = await linkAccount(discord, null, "80", []);
+      await db
+        .update(externalAccount)
+        .set({ isBot: true })
+        .where(eq(externalAccount.id, botId));
+      await db
+        .update(externalAccount)
+        .set({ disposition: "ignored" })
+        .where(eq(externalAccount.id, ignoredId));
+      const attempts = [
+        { id: foundId, name: "user-anna" },
+        { id: foundId, name: "" },
+        { id: botId, name: "user-78" },
+        { id: ignoredId, name: "user-79" },
+        { id: leftId, name: "user-80" },
+        { id: janAccountId, name: "user-1" },
+      ];
+      for (const { id, name } of attempts) {
+        await expect(
+          createMember(
+            memberForm({ discordAccountId: id, discordHandleHint: name }),
+          ),
+        ).rejects.toThrow();
+      }
+      expect(
+        await db.query.member.findFirst({
+          where: eq(member.fullName, "Nowa Osoba"),
+        }),
+      ).toBeUndefined();
+    });
+
+    it("refuses to link the account without integration rights", async () => {
+      const foundId = await linkAccount(discord, null, "77", [discord.root]);
+      actor.memberId = await createMemberWithoutGrants();
+      await expect(
+        createMember(memberForm({ discordAccountId: foundId })),
+      ).rejects.toThrow();
+      expect(
+        await db.query.member.findFirst({
+          where: eq(member.fullName, "Nowa Osoba"),
+        }),
+      ).toBeUndefined();
     });
 
     it("rejects a stale preview and creates nothing", async () => {

@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import {
@@ -11,6 +11,8 @@ import { project, team } from "@/db/schema/projects";
 
 import type { ProjectTeamPlan } from "./github-conventions";
 import { missingProjectTeams, planProjectTeams } from "./github-conventions";
+import type { TeamTargetChip } from "./team-chips";
+import { loadTeamTargetChips } from "./team-chips";
 
 export interface GithubTeamNode {
   id: string;
@@ -135,20 +137,12 @@ export async function loadProjectTeamSetups(): Promise<ProjectTeamSetup[]> {
     });
 }
 
-export interface TeamGithubChip {
-  state: "ok" | "missing" | "deleted" | "unmapped";
-  ruleId: string | null;
-  targetId: string | null;
-  label: string | null;
+export interface TeamGithubChip extends TeamTargetChip {
   /** The GitHub team name the naming convention gives this team. */
   conventionName: string;
 }
 
-/**
- * The GitHub team mapped to each HRownik team of a project: whether the
- * team exists, was deleted on GitHub, is unknown to the catalogue, or no
- * rule maps it.
- */
+/** The GitHub team mapped to each HRownik team of a project, see {@link loadTeamTargetChips}. */
 export async function loadTeamGithubChips(
   projectId: string,
 ): Promise<Record<string, TeamGithubChip>> {
@@ -162,67 +156,15 @@ export async function loadTeamGithubChips(
   if (projectRow === undefined || teams.length === 0) {
     return {};
   }
-  const [rules, targets] = await Promise.all([
-    db
-      .select()
-      .from(accessRule)
-      .where(
-        and(
-          eq(accessRule.provider, "github"),
-          eq(accessRule.subjectType, "team"),
-          eq(accessRule.targetKind, "github_team"),
-          inArray(
-            accessRule.subjectId,
-            teams.map(({ id }) => id),
-          ),
-        ),
-      ),
-    db
-      .select()
-      .from(accessTarget)
-      .where(
-        and(
-          eq(accessTarget.provider, "github"),
-          eq(accessTarget.kind, "github_team"),
-        ),
-      ),
-  ]);
-  const byExternalId = new Map(targets.map((row) => [row.externalId, row]));
+  const chips = await loadTeamTargetChips(projectId, "github", "github_team");
   const plan = planProjectTeams(projectRow, teams);
   return Object.fromEntries(
-    teams.map(({ id }): [string, TeamGithubChip] => {
-      const rule = rules.find(({ subjectId }) => subjectId === id);
-      const conventionName =
-        plan.find(({ teamId }) => teamId === id)?.name ?? "";
-      if (rule === undefined) {
-        return [
-          id,
-          {
-            state: "unmapped",
-            ruleId: null,
-            targetId: null,
-            label: null,
-            conventionName,
-          },
-        ];
-      }
-      const target = byExternalId.get(rule.targetId);
-      let state: TeamGithubChip["state"] = "ok";
-      if (target === undefined) {
-        state = "missing";
-      } else if (target.deletedAt !== null) {
-        state = "deleted";
-      }
-      return [
-        id,
-        {
-          state,
-          ruleId: rule.id,
-          targetId: rule.targetId,
-          label: target?.label ?? rule.targetLabel,
-          conventionName,
-        },
-      ];
-    }),
+    teams.map(({ id }): [string, TeamGithubChip] => [
+      id,
+      {
+        ...chips[id],
+        conventionName: plan.find(({ teamId }) => teamId === id)?.name ?? "",
+      },
+    ]),
   );
 }

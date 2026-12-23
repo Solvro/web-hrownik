@@ -6,6 +6,7 @@ import { boardTerm } from "@/db/schema/boards";
 import { member } from "@/db/schema/members";
 import { roleDefinition } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
+import { listIntegrationProviders } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
 import { getGithubUserProfile } from "@/lib/integrations/github";
 import { getUniversityInfoOptions } from "@/lib/integrations/topwr";
@@ -30,6 +31,7 @@ const emptyValues: MemberFormInput = {
   bio: "",
   hrNotes: "",
   status: "new",
+  discordAccountId: "",
   emails: [{ email: "", kind: "login" }],
   roleAssignments: [],
 };
@@ -86,6 +88,9 @@ export default async function NewMemberPage({
         assignmentAccess={assignmentAccess}
         mode="create"
         fullAccess
+        discordLookup={listIntegrationProviders().some(
+          ({ key }) => key === "discord",
+        )}
         sections={sections}
         roleDefinitions={roleDefinitions}
         boardTerms={boardTerms}

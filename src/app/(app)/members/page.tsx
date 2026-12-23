@@ -16,6 +16,7 @@ import {
   listIntegrationProviders,
 } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
+import { listActiveMembersWithoutTeam } from "@/lib/members/team-info";
 import { can, getMemberPermissions } from "@/lib/permissions";
 import { getHigherMemberIds } from "@/lib/roles/authority";
 
@@ -34,24 +35,26 @@ export default async function MembersPage() {
       ? null
       : await getVisibleDiscrepancies(permissions);
 
-  // GitHub data comes from the stored scan only: no GitHub API calls here.
-  const [members, githubLoginCheck, githubWarnings] = await Promise.all([
-    db.query.member.findMany({
-      orderBy: asc(member.fullName),
-      with: {
-        roleAssignments: { with: { roleDefinition: true, section: true } },
-      },
-    }),
-    permissions === null ? null : loadGithubLoginCheck(),
-    canReadIntegrations
-      ? loadGithubMemberWarnings(undefined, {
-          discrepancies: discrepancies ?? [],
-        })
-      : {},
-  ]);
-
   const canWriteMembers =
     permissions !== null && can(permissions, "members", "write");
+  // GitHub data comes from the stored scan only: no GitHub API calls here.
+  const [members, githubLoginCheck, githubWarnings, withoutTeamIds] =
+    await Promise.all([
+      db.query.member.findMany({
+        orderBy: asc(member.fullName),
+        with: {
+          roleAssignments: { with: { roleDefinition: true, section: true } },
+        },
+      }),
+      permissions === null ? null : loadGithubLoginCheck(),
+      canReadIntegrations
+        ? loadGithubMemberWarnings(undefined, {
+            discrepancies: discrepancies ?? [],
+          })
+        : {},
+      canWriteMembers ? listActiveMembersWithoutTeam() : undefined,
+    ]);
+
   const bulkEdit =
     currentMember !== null && canWriteMembers
       ? {
@@ -91,6 +94,7 @@ export default async function MembersPage() {
             ? undefined
             : countDiscrepancies(discrepancies).byMember
         }
+        withoutTeamIds={withoutTeamIds}
         githubLoginCheck={githubLoginCheck}
         githubWarnings={githubWarnings}
         members={members.map((memberRow) => ({
