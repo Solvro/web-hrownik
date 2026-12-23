@@ -147,3 +147,13 @@ export const accessLinkRequestStatusEnum = pgEnum(
   "access_link_request_status",
   ["pending", "approved", "rejected", "superseded"],
 );
+
+// What an API key may do on top of its owner's permissions.
+export const apiKeyAccessEnum = pgEnum("api_key_access", ["read", "write"]);
+
+export const apiAuditSourceEnum = pgEnum("api_audit_source", ["api", "mcp"]);
+
+export const apiAuditOutcomeEnum = pgEnum("api_audit_outcome", [
+  "saved",
+  "rejected",
+]);

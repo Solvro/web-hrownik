@@ -1,3 +1,4 @@
+import { refusalMessage } from "@/lib/operation-error";
 import {
   BOARD_TERM_SWITCH_DENIED,
   ROLE_HIERARCHY_DENIED,
@@ -64,11 +65,6 @@ const relatedDataError: ActionErrorMessage = {
     "Ten element jest powiązany z innymi danymi. Usuń najpierw powiązania lub odśwież stronę.",
 };
 
-const repoNotFoundError: ActionErrorMessage = {
-  title: "Nie znaleziono",
-  description: "Nie znaleziono repozytorium na GitHubie.",
-};
-
 const forbiddenTitle = "Brak uprawnień";
 const notFoundTitle = "Nie znaleziono";
 const failedTitle = "Nie udało się wykonać operacji";
@@ -115,11 +111,6 @@ const technicalRules: Rule[] = [
       description: "Integracja z GitHubem nie jest skonfigurowana.",
     },
   },
-  // Has no Polish diacritics, so it would otherwise fall back to the generic message.
-  {
-    test: /^nie znaleziono repozytorium na githubie\.$/iu,
-    result: repoNotFoundError,
-  },
   {
     test: /could not serialize access|serialization failure/iu,
     result: {
@@ -152,6 +143,10 @@ function isZodLike(error: unknown): boolean {
 }
 
 function messageOf(error: unknown): string {
+  const refusal = refusalMessage(error);
+  if (refusal !== null) {
+    return refusal.trim();
+  }
   if (error instanceof Error) {
     return error.message.trim();
   }
@@ -209,7 +204,8 @@ export function describeActionError(error: unknown): ActionErrorMessage {
   }
 
   const isUserFacing =
-    polishLetters.test(message) &&
+    // Our "Nie znaleziono …" messages often have no Polish diacritics.
+    (polishLetters.test(message) || /^nie znaleziono\s/iu.test(message)) &&
     !technicalMarkers.test(message) &&
     message.length <= 300;
   if (!isUserFacing) {

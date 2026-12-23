@@ -27,7 +27,8 @@ export default async function ApiKeysSettingsPage() {
       <div>
         <h1 className="text-2xl font-semibold">Klucze API</h1>
         <p className="text-muted-foreground text-sm">
-          Klucze uprawniają zewnętrzne usługi do odczytu danych przez /api/v1.
+          Klucze pozwalają zewnętrznym usługom korzystać z danych przez /api/v1.
+          Klucz z dostępem do zapisu działa w imieniu osoby, która go utworzyła.
           Każdy klucz jest pokazywany w pełni tylko raz, zaraz po wygenerowaniu.
         </p>
       </div>
@@ -36,6 +37,7 @@ export default async function ApiKeysSettingsPage() {
           id: key.id,
           name: key.name,
           keyPrefix: key.keyPrefix,
+          access: key.access,
           requestCount: key.requestCount,
           endpointStats: key.endpointStats
             .filter((stat) => stat.requestCount > 0)

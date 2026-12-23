@@ -5,12 +5,22 @@ import { db } from "@/db";
 import { apiKey, apiKeyEndpointStat } from "@/db/schema/api-keys";
 import { hashApiKeySecret } from "@/lib/api-keys";
 
-type ApiKeyAuthResult = { ok: true } | { ok: false; response: NextResponse };
+export type AuthenticatedApiKey = Pick<
+  typeof apiKey.$inferSelect,
+  "id" | "name" | "keyPrefix" | "access" | "createdByMemberId"
+>;
+
+type ApiKeyAuthResult =
+  | { ok: true; key: AuthenticatedApiKey }
+  | { ok: false; response: NextResponse };
 
 function unauthorized(message: string): ApiKeyAuthResult {
   return {
     ok: false,
-    response: NextResponse.json({ error: message }, { status: 401 }),
+    response: NextResponse.json(
+      { code: "unauthorized", error: message },
+      { status: 401 },
+    ),
   };
 }
 
@@ -64,5 +74,6 @@ export async function authenticateApiKey(
       }),
   ]);
 
-  return { ok: true };
+  const { id, name, keyPrefix, access, createdByMemberId } = found;
+  return { ok: true, key: { id, name, keyPrefix, access, createdByMemberId } };
 }
