@@ -109,7 +109,11 @@ async function main() {
     }
 
     const socials = imported.sociale ?? [];
-    const patch: Record<string, string | null> = {};
+    const patch: Partial<typeof member.$inferInsert> = {};
+    // Directus Team is what the website publishes today.
+    if (!memberRow.showOnWebsite) {
+      patch.showOnWebsite = true;
+    }
 
     let websiteSet = memberRow.websiteUrl !== null;
     for (const social of socials) {
@@ -180,7 +184,11 @@ async function main() {
     if (Object.keys(patch).length > 0) {
       updated++;
       if (!dryRun) {
-        await db.update(member).set(patch).where(eq(member.id, memberRow.id));
+        await db
+          .update(member)
+          // Bumped so a form opened before the import can't undo it.
+          .set({ ...patch, updatedAt: new Date() })
+          .where(eq(member.id, memberRow.id));
       }
       console.info(
         `${dryRun ? "Would update" : "Updated"}: ${memberRow.fullName}`,

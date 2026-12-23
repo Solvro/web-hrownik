@@ -32,6 +32,7 @@ const emptyValues: MemberFormInput = {
   hrNotes: "",
   status: "new",
   discordAccountId: "",
+  showOnWebsite: false,
   emails: [{ email: "", kind: "login" }],
   roleAssignments: [],
 };

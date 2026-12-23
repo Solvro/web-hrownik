@@ -312,6 +312,7 @@ export async function prepareCreateMember(
         studyYear: emptyToNull(values.studyYear),
         bio: emptyToNull(values.bio),
         status: values.status,
+        showOnWebsite: values.showOnWebsite ?? false,
       },
       hrNotes: emptyToNull(values.hrNotes),
       emails: values.emails,

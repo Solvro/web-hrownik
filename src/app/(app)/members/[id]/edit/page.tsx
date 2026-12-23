@@ -134,6 +134,7 @@ export default async function EditMemberPage({
           bio: profile.bio ?? "",
           hrNotes: hrNote?.content ?? "",
           status: profile.status,
+          showOnWebsite: profile.showOnWebsite,
           emails: profile.emails.map((email) => ({
             email: email.email,
             kind: email.kind,
