@@ -32,7 +32,11 @@ import type {
 import { GithubRateLimitError } from "@/lib/integrations/github-rate-limit";
 
 import type { TargetRef } from "../types";
-import { INVITATION_TTL_MS } from "./github-scan";
+import {
+  INVITATION_TTL_MS,
+  emailAccountId,
+  isEmailAccountId,
+} from "./github-scan";
 import type {
   ExecutableOperation,
   MembershipUpdate,
@@ -301,6 +305,20 @@ class OwnerRemovalError extends Error {
   }
 }
 
+async function cancelEmailInvite(externalId: string): Promise<Success> {
+  const invitations = await listOrgInvitations();
+  const current = invitations.find(
+    ({ email }) => email !== null && emailAccountId(email) === externalId,
+  );
+  if (current !== undefined) {
+    const { alreadyDone } = await cancelOrgInvitation(current.id);
+    if (!alreadyDone) {
+      return { status: "succeeded" };
+    }
+  }
+  return { status: "succeeded", detail: "Zaproszenia już nie ma." };
+}
+
 async function cancelInvite(operation: ExecutableOperation): Promise<Success> {
   const reference = Number(operation.actual?.externalRef);
   if (Number.isSafeInteger(reference) && reference > 0) {
@@ -313,6 +331,11 @@ async function cancelInvite(operation: ExecutableOperation): Promise<Success> {
   // one (sent again since the last scan): DELETE of the membership also
   // withdraws a pending invitation, but would remove someone who accepted in
   // the meantime, so only a still-pending one is touched.
+  // An invitation sent to an e-mail address has no user to check instead.
+  const externalId = operation.account?.externalId;
+  if (externalId !== undefined && isEmailAccountId(externalId)) {
+    return cancelEmailInvite(externalId);
+  }
   const login = await currentLogin(operation);
   const membership =
     login === null ? null : await getOrgMembershipDetails(login);
