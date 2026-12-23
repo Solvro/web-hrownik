@@ -32,7 +32,7 @@
 2. **Auth — `src/lib/auth.ts`** (better-auth, eksport `auth`; klient `authClient` w `src/lib/auth-client.ts`):
    - `genericOAuth` z helperem `keycloak` → Solvro Auth, rejestrowany tylko gdy ustawione są wszystkie trzy zmienne `OIDC_*`,
    - `usosAuth` z `better-auth-usos` (`userFields`: `studentNumber`, `usosId`, imię/nazwisko z profilu USOS),
-   - `emailAndPassword` jako fallback dla konta bootstrapowego.
+   - `emailAndPassword` tylko w trybie deweloperskim (`NODE_ENV === "development"`), bez rejestracji.
 3. **Schemat DB** — katalog `src/db/schema/` (`members.ts`, `sections.ts`, `roles.ts`, `boards.ts`, `projects.ts`, `github.ts`, `api-keys.ts`, `enums.ts`, `relations.ts`, `columns.helpers.ts`), `src/db/schema.ts` jako barrel, `src/db/auth-schema.ts` (tabele better-auth) bez zmian. Migracje Drizzle w `drizzle/`.
 4. **Seed** — `pnpm db:seed` (`src/db/seed.ts`): domyślne definicje ról (sekcja: przewodniczący/wiceprzewodniczący/członek; zarząd: prezes/wiceprezes/sekretarz; zespół projektu: Project Manager/Tech Lead/programista/UI/UX designer/członek zespołu; projekt: Product Owner), grupy uprawnień („Zarząd", „Liderzy projektów", „Właściciele projektów"), kadencja „Aktualna kadencja" ustawiona jako aktywna, konto administratora z `ADMIN_EMAIL`/`ADMIN_PASSWORD` (`seedAdminUser`).
 5. **Komponenty shadcn** w `src/components/ui/` (m.in. `table`, `dialog`, `dropdown-menu`, `badge`, `tabs`, `avatar`, `command`, `popover`, `combobox`, `field`, `select`, `sheet`, `sidebar`, `chart`) + własny `src/components/multi-select.tsx` (`command` + `popover` + `badge`, bo shadcn nie ma natywnego multi-selecta).
@@ -47,10 +47,10 @@
 member (src/db/schema/members.ts)
   id, user_id -> user.id (nullable, unique; powiązany przy pierwszym logowaniu)
   parent_id -> member.id (nullable; „rodzic" — osoba wprowadzająca do koła)
-  full_name, github_username, discord_id
+  full_name, github_username, discord_handle_hint  -- wskazówka do powiązania; konto Discord jest w external_account
   facebook_url, linkedin_url, instagram_url, website_url, photo_url
   student_index, study_department, study_field, study_year
-  bio
+  bio, show_on_website (Faza 8)
   status: enum member_status('new','active','inactive','honorary'), domyślnie 'active'
   created_at, updated_at
 
@@ -74,7 +74,7 @@ member_section (src/db/schema/sections.ts)
 
 role_definition (src/db/schema/roles.ts)
   id, scope: enum role_scope('section','project_team','project','board')
-  name (unique per scope), github_team_slug (nullable), discord_role_id (nullable)
+  name (unique per scope)
 
 role_assignment (src/db/schema/roles.ts)
   id, member_id -> member.id
@@ -90,13 +90,15 @@ project (src/db/schema/projects.ts)
   status: enum('active','completed','suspended'), visibility: enum('internal','public')
   production_url, drive_folder_url, project_card_drive_url
   report_drive_url (zapisywane tylko przy statusie 'completed')
+  github_project_node_id, github_project_number, github_project_title, github_project_url
+  readme_auto_update (Faza 8)
   started_at, ended_at
   leaderboard_limit (domyślnie 5), leaderboard_include_external, leaderboard_include_bots
   created_at, updated_at
 
 team (src/db/schema/projects.ts)
   id, project_id -> project.id
-  name, github_team_slug (nullable), discord_role_id (nullable)
+  name                    -- zespół GitHuba i rolę Discorda wskazują reguły dostępu (access_rule)
 
 team_member (src/db/schema/projects.ts)
   id, team_id -> team.id, member_id -> member.id
@@ -122,7 +124,7 @@ Uwagi:
 
 ### Strony / trasy (App Router)
 
-- `/login` — Solvro Auth (OIDC), USOS, e-mail/hasło.
+- `/login` — Solvro Auth (OIDC), USOS; w trybie deweloperskim także `/login/email` (e-mail/hasło).
 - `/` — strona startowa z kafelkami nawigacji filtrowanymi przez `filterNavItems`.
 - `/members` — lista członków (filtry, polskie statusy).
 - `/members/new` — formularz onboardingu (`member-form.tsx`, RHF + zod + shadcn), z checkboxami wysyłki zaproszeń GitHub/Discord.
@@ -149,16 +151,9 @@ Server actions (`src/actions/`):
 
 ### Automatyzacje onboardingu — `src/lib/onboarding.ts`
 
-`runOnboardingAutomations({ member, sendGithubInvite, sendDiscordInvite })` wołane z `createMember` (i z importu rekrutacji, Faza 4) po zapisaniu członka; każdy krok fail-soft (ostrzeżenie w logu, rekord członka zostaje):
+`runOnboardingAutomations()` wołane po utworzeniu członka (`createMember`, import rekrutacji) robi już tylko jedno: **no-op** `addToMailingGroup()` — „grupka", do podpięcia po ustaleniu celu integracji.
 
-1. Zaproszenie do organizacji GitHub — `inviteMemberToOrg(githubUsername)` (`src/lib/integrations/github.ts`, GitHub App przez `@octokit/auth-app`).
-2. Link zaproszenia na Discorda — `createOnboardingInvite()` (`src/lib/integrations/discord.ts`, kanał `DISCORD_INVITE_CHANNEL_ID`); wynik pokazywany po utworzeniu członka. Role discordowe nie są nadawane przy onboardingu, tylko przez sync zespołów.
-3. **No-op**: `addToMailingGroup()` — „grupka", do podpięcia po ustaleniu celu integracji.
-
-Sync zespołów — `src/lib/team-sync.ts`:
-
-- `grantTeamAccess` przy dodaniu do zespołu → `addMemberToTeam` (GitHub team `github_team_slug`) + `addGuildMemberRole` (rola `discord_role_id`, gdy członek ma `discord_id`),
-- `revokeTeamAccess` przy zakończeniu członkostwa / usunięciu członka → `removeMemberFromTeam` + `removeGuildMemberRole`; historia w bazie zostaje.
+Zaproszenia i dostępy na platformach (GitHub, Discord, Dysk) nie dzieją się automatycznie: wynikają z potwierdzanego diffu zmiany (`src/lib/access/`, Fazy 5–7). Dawne `src/lib/team-sync.ts` usunięto.
 
 ---
 
@@ -172,19 +167,17 @@ project_repository (src/db/schema/github.ts)
 
 team_repository (src/db/schema/github.ts)
   id, team_id -> team.id, project_repository_id -> project_repository.id (unique para)
+  permission: enum('pull','triage','push','maintain'), domyślnie 'push'
 
 github_activity_event (src/db/schema/github.ts)
   id, project_repository_id, project_id (zdenormalizowane), member_id (nullable)
-  github_login, type: enum('commit','pull_request','issue')
+  github_login (nullable), author_name, author_email (nullable), type: enum('commit','pull_request','issue')
   external_id (SHA / numer PR/issue), occurred_at, url, title (nullable)
   unique(project_repository_id, type, external_id)
-
-github_external_contributor (src/db/schema/github.ts)
-  id, github_login (unique), type, noted_at  -- tabela zdefiniowana, na razie nieużywana w kodzie
 ```
 
-- `POST /api/v1/webhooks/github` — odbiornik GitHub App (`push`, `pull_request` opened, `issues` opened), weryfikacja HMAC SHA-256 (`GITHUB_WEBHOOK_SECRET`). Główne źródło danych.
-- Backfill REST (`src/lib/integrations/github-activity.ts`): `syncRepositories` / `syncProjectRepositoryActivity`, uruchamiany **ręcznie** przyciskiem „Synchronizuj aktywność" na stronie projektu (`syncProjectActivity`, zarząd/liderzy). Automatyczny backfill przy podpięciu repo nie jest zaimplementowany.
+- `POST /api/v1/webhooks/github` — odbiornik GitHub App (`push`, `pull_request` opened, `issues` opened; od Fazy 6 także zdarzenia organizacji, zespołów, repozytoriów i instalacji), weryfikacja HMAC SHA-256 (`GITHUB_WEBHOOK_SECRET`). Główne źródło danych.
+- Backfill REST (`src/lib/integrations/github-activity.ts`): `syncRepositories` / `syncProjectRepositoryActivity`, uruchamiany przyciskiem „Synchronizuj aktywność" na stronie projektu (`syncProjectActivity`, zarząd/liderzy), a także sam po zapisaniu projektu z repozytoriami i po powiązaniu repozytorium w ustawieniach.
 - `reattributeActivityForMember(memberId, githubUsername)` — przypisuje wcześniejsze zdarzenia do członka po ustawieniu/zmianie loginu GitHub.
 - Filtrowanie botów: `isBotLogin` (login kończący się na `[bot]`); tytuł zastępczy: `fallbackActivityTitle`.
 - Heatmapa/timeline: `getMemberDailyActivity`, `getProjectDailyActivity` (zakresy dat w `src/lib/activity-range.ts`), komponenty `contribution-heatmap.tsx`, `activity-timeline.tsx`, `activity-trend-chart.tsx`.
@@ -221,7 +214,7 @@ permission_grant (src/db/schema/roles.ts)            id, permission_group_id, re
 role_definition_permission_group (src/db/schema/roles.ts)  role_definition_id, permission_group_id (unique para)
 ```
 
-- Katalog grantów w kodzie — `src/lib/permissions/catalog.ts` (`PERMISSION_RESOURCES`, `PERMISSION_MATRIX_COLUMNS`, `grantKey`, `isValidGrant`): `members`, `boards`, `sections`, `projects`, `roles` (`read`/`write`) oraz `project_team:lead`. Kto ma które granty — tylko w bazie.
+- Katalog grantów w kodzie — `src/lib/permissions/catalog.ts` (`PERMISSION_RESOURCES`, `PERMISSION_MATRIX_COLUMNS`, `grantKey`, `isValidGrant`): `members`, `boards`, `sections`, `projects`, `roles`, `integrations`, `finances`, `meetings` (`read`/`write`), `knowledge:write` oraz `project_team:lead`. Kto ma które granty — tylko w bazie.
 - Akcje `src/actions/permission-groups.ts`: `createPermissionGroup`, `updatePermissionGroup`, `deletePermissionGroup`, `setPermissionGrant`; UI: `roles-permissions-tabs.tsx`, `permission-matrix.tsx`, `permission-group-form.tsx`, `role-list.tsx`, `role-form.tsx` (`src/components/settings/`).
 
 ### API i MCP (`/api/v1`, `/settings/api-keys`)
@@ -241,7 +234,7 @@ api_audit_event (src/db/schema/api-keys.ts)
 
 - Klucze: `createApiKey`, `deleteApiKey` (`src/actions/api-keys.ts`), `generateApiKeySecret`, `hashApiKeySecret`, `getApiKeyDisplayPrefix` (`src/lib/api-keys.ts`); surowy klucz pokazywany tylko raz.
 - Autoryzacja: `authenticateApiKey` (`src/lib/api/authenticate.ts`) — `Authorization: Bearer <klucz>`, zliczanie użyć per zasób.
-- Odczyt (`GET`): `/api/v1/members[/id]`, `/api/v1/projects[/id]`, `/api/v1/sections[/id]`, `/api/v1/boards[/id]`, `/api/v1/boards/active`, `/api/v1/roles` — przez `listReadOnly` / `getReadOnly` (`src/lib/api/read-only.ts`; paginacja `page`/`pageSize` lub `limit`/`offset`, relacje przez `include`) z konfiguracjami `memberApiConfig`, `projectApiConfig`, `sectionApiConfig`, `boardApiConfig` (`src/lib/api/resources.ts`). E-maile i notatki HR nie są zwracane, poza `GET /members/:id` dla klucza `write`, którego właściciel ma `members:write` (patrz niżej). `endedAt` projektu znaczy coś tylko przy statusie `completed`.
+- Odczyt (`GET`): `/api/v1/members[/id]`, `/api/v1/projects[/id]`, `/api/v1/sections[/id]`, `/api/v1/boards[/id]`, `/api/v1/boards/active`, `/api/v1/roles` (oraz `/api/v1/public/team`, Faza 8) — przez `listReadOnly` / `getReadOnly` (`src/lib/api/read-only.ts`; paginacja `page`/`pageSize` lub `limit`/`offset`, relacje przez `include`) z konfiguracjami `memberApiConfig`, `projectApiConfig`, `sectionApiConfig`, `boardApiConfig` (`src/lib/api/resources.ts`). E-maile i notatki HR nie są zwracane, poza `GET /members/:id` dla klucza `write`, którego właściciel ma `members:write` (patrz niżej). `endedAt` projektu znaczy coś tylko przy statusie `completed`.
 - Zapis (`POST`, `PATCH`): komendy z `src/lib/api/commands/` (`WRITE_COMMANDS`) przez `handleCommand`. Klucz musi mieć dostęp `write` i działa z uprawnieniami osoby, która go utworzyła. Zmiany na platformach wymagają potwierdzenia (`runConfirmedChange`), a każda próba zapisu trafia do `api_audit_event`. Bez trwałego usuwania.
 - MCP: `/api/v1/mcp` (`src/lib/mcp/`), te same komendy jako narzędzia oraz narzędzia odczytu oparte na `src/lib/api/queries/`. E-maile, numer indeksu, podany login Discord i notatki HR widzi tylko klucz `write`, którego właściciel ma `members:write`. E-maile i notatki HR ten sam klucz dostaje też w `GET /members/:id`.
 - `GET /api/v1/commands` zwraca schematy treści wszystkich endpointów zapisu (`src/lib/api/rest-routes.ts`).
@@ -357,7 +350,7 @@ Deduplikacja, „skąd przyszedł" (na profilu — później) i klucz przyszłej
 - Stan na 2026-12-23 ([backend-eventownik-v3](https://github.com/Solvro/backend-eventownik-v3), gałęzie `develop` i `main`): **nie ma kluczy API, kont serwisowych ani webhooków**. Jest tylko logowanie administratora: JWT ([`jwt.strategy.ts`](https://github.com/Solvro/backend-eventownik-v3/blob/develop/src/auth/jwt.strategy.ts), czas życia z `JWT_EXPIRES_IN`) i rotowany refresh token w ciasteczku (`REFRESH_TOKEN_TTL_DAYS`). Eksport uczestników wymaga uprawnienia `MANAGE_PARTICIPANT` do wydarzenia ([kontroler](https://github.com/Solvro/backend-eventownik-v3/blob/develop/src/import-export/import-export.controller.ts)).
 - Wymaga więc zmian w Eventowniku (klucze API / webhooki). Po ich wprowadzeniu: wybór wydarzenia w ustawieniach + synchronizacja uczestników zamiast uploadu pliku. Wiersze podglądu, normalizacja, mapowanie sekcji/ToPWR, deduplikacja (`member_recruitment.external_participant_id`) i commit zostają bez zmian — zmienia się tylko źródło tabeli (atrybuty z API zamiast nagłówków XLSX).
 
-## Wspólny fundament faz 5–7: dostępy, inwentarz kont i rozbieżności
+## Wspólny fundament faz 5–7: dostępy, inwentarz kont i rozbieżności ✅ zrobione
 
 Fazy 5–7 (Discord, GitHub, Dysk Google) realizują issue [#11](https://github.com/Solvro/web-hrownik/issues/11) „synchronizacja z Discordem, GitHubem i Google Drive" na jednym wspólnym mechanizmie, budowanym razem z Fazą 5 i reużywanym w 6 i 7.
 
@@ -368,13 +361,13 @@ Fazy 5–7 (Discord, GitHub, Dysk Google) realizują issue [#11](https://github.
 - Potwierdzenie może być częścią operacji w HRowniku. Discord korzysta z podglądu i domyślnie zaznaczonego pola przed zapisem, zgodnie z Fazą 5. Usunięcie członka również pokazuje wybór dostępów do odebrania.
 - **Inwentarz kont spoza HRownika**: skan każdej platformy zbiera wszystkie konta (członkowie serwera Discord, członkowie i zaproszenia organizacji GitHub, członkowie zespołów, uprawnienia na dysku), a konta niepowiązane z żadnym członkiem są osobną kategorią rozbieżności.
 
-### Stan obecny (punkt wyjścia)
+### Stan obecny
 
-- `team.github_team_slug` / `team.discord_role_id` i `role_definition.github_team_slug` / `role_definition.discord_role_id` to wolny tekst; pola ról da się wpisać w `role-form.tsx`, pól zespołu nie da się ustawić z UI.
-- Automatycznie synchronizują się tylko zespoły (`grantTeamAccess` / `revokeTeamAccess` z akcji w `projects.ts` i z `deleteMember`) — to zachowanie zostaje zastąpione sugerowanymi akcjami, zgodnie z zasadą „nic automatycznie".
-- `member.discord_id` to wolny tekst (najczęściej username), a API Discorda wymaga numerycznego ID (snowflake).
-- `github_external_contributor` — tabela zdefiniowana, nieużywana; zostaje wchłonięta przez inwentarz kont (`external_account`).
-- Błędy integracji są tylko w `console.warn`.
+- Silnik jest w `src/lib/access/`, z providerami `discord`, `github` i `google_drive`. Co komu się należy, mówią reguły `access_rule`; kolumny z wolnym tekstem (`github_team_slug`, `discord_role_id`, `member.discord_id`) i `src/lib/team-sync.ts` usunięto. Dawne slugi zespołów czekają na zmapowanie w `github_legacy_team_slug`.
+- Żadna zmiana na platformie nie dzieje się bez potwierdzonego diffu; błędy operacji są w historii i przy operacji (`access_event`, `access_operation`).
+- `github_external_contributor` wchłonął inwentarz `external_account`.
+- Poniższy model to plan; w kodzie doszły m.in. `access_target`, `access_operation_batch`, `access_operation` i `access_link_request`.
+- Dialog usuwania członka ma jedno pole na platformę, nie osobne na każdy dostęp.
 
 ### Model danych (`src/db/schema/access.ts`)
 
@@ -503,7 +496,7 @@ Odpowiadające reguły: `member_status ≠ inactive` → `github_org`, `drive` (
 - Powiązanie konta integracji i logowanie do HRownika mają osobne uprawnienia oraz kryteria akceptacji. Samodzielne powiązanie i wymiana konta Discord pozostają poza MVP.
 - Zarząd może powiązać konto ręcznie (z inwentarza albo wpisując handle, weryfikowany u platformy).
 
-### Wskazówki dla członków (zrobione)
+### Wskazówki dla członków ✅ zrobione
 
 - **Członek `active` bez zespołu projektowego**: notatka informacyjna na profilu (dla `members:write` i właściciela profilu) oraz filtr „Bez zespołu projektowego” na liście członków (`members:write`). Zespoły ukończonych projektów nie liczą się, tak jak w regułach dostępów. Niczego nie zmienia: status, dostęp do serwera i sugerowane akcje zostają bez zmian (test).
 - **Checklista pierwszego logowania** ma krok „Dołącz do serwera Discord”: znika, gdy powiązane konto jest na serwerze; bez konfiguracji Discorda krok się nie pokazuje. HRownik nie przechowuje linków zaproszeń, więc tekst odsyła do zarządu.
@@ -511,9 +504,11 @@ Odpowiadające reguły: `member_status ≠ inactive` → `github_org`, `drive` (
 - **Wiersz zespołu na stronie projektu** ma obok chipa GitHuba chip roli Discorda (wspólny komponent `team-target-chip.tsx`, dane z `loadTeamTargetChips`). Roli nie da się stąd utworzyć, tylko wybrać lub odłączyć.
 - **Dodawanie członka**: nazwa z Discorda jest sprawdzana w zeskanowanym inwentarzu. Dokładne dopasowanie nazwy użytkownika pokazuje konto (awatar, nazwy) do potwierdzenia i łączy je przy zapisie (wymaga `integrations:write`; podgląd nie proponuje wtedy zaproszenia). Bez dokładnego dopasowania widać do 5 podpowiedzi (początek nazwy, pseudonim, imię i nazwisko), bez powiązania. Poza zakresem: ten sam odnośnik per wiersz w imporcie rekrutacji, bo tabela podglądu jest już gęsta, a powiązanie wymagałoby osobnego zatwierdzania dla każdego wiersza.
 
-## Faza 5 — Discord: serwer, role i rozbieżności
+## Faza 5 — Discord: serwer, role i rozbieżności ✅ zrobione
 
 Faza realizuje [#213](https://github.com/Solvro/web-hrownik/issues/213) w ramach [#11](https://github.com/Solvro/web-hrownik/issues/11). Rola członka honorowego z [#216](https://github.com/Solvro/web-hrownik/issues/216) jest pierwszym przypadkiem akceptacyjnym. Ta faza określa docelowe potwierdzanie zaproszeń i ról Discorda opisanych w [koncepcji](FEATURES.md).
+
+Stan: wdrożone (provider `src/lib/access/providers/discord.ts`, strony `/settings/discord/*`). W toku: edycja zbiorcza innych pól niż status i jej odpowiednik w API/MCP (niżej). Rozszerzenia bez wdrożenia: tworzenie ról i synchronizacja nicków.
 
 ### Źródło prawdy i obliczanie zmian
 
@@ -565,15 +560,26 @@ Konfiguracja wykorzystuje `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `DISCORD_INVI
 ### Decyzje otwarte przed wdrożeniem
 
 - **Mapowania projektów i sekcji.** Ustalić, czy projektową rolę Discorda daje bezpośrednie przypisanie, dowolny aktywny zespół lub obie ścieżki oraz które przypisania kwalifikują do roli sekcji. Uwzględnić daty przypisań i cykl projektu. Faza 10 przyjmuje, że zakończony projekt przestaje dawać dostęp. Są to reguły ról Discorda, niezależne od ustalanego przez człowieka statusu członka.
+  - Rozstrzygnięte (`src/lib/access/facts.ts`): projekt to bezpośrednie przypisanie **albo** dowolny aktywny zespół; sekcję daje każde jej niezakończone przypisanie roli. Liczy się brak daty końca (API nie przyjmuje przyszłych dat). Projekt zakończony nie daje nic, zawieszony daje.
 - **Usunięcie mapowania i wyjątki.** Wybrać, czy wycofanie mapowania prowadzi do osobno zatwierdzanego sprzątania, czy zostawia aktualnych posiadaczy. Ustalić, czy wprowadzić odrębne wyjątki dla ról i czy mają termin oraz powód.
+  - Rozstrzygnięte: poprawiane są tylko cele, które mają choć jedną regułę (`src/lib/access/plan.ts`, `state.ts`). Usunięcie jednej z kilku reguł pokazuje odebranie w diffie do zatwierdzenia; po usunięciu ostatniej reguły obecni posiadacze zostają. Wyjątki (`keep`/`skip`) są per cel, z wymaganym powodem i opcjonalnym terminem (`access_exception`, `src/lib/schemas/access.ts`).
 - **Zaproszenia i zamiana konta przez zarząd.** Ustalić ważność i ponawianie zaproszeń, obsługę ponownego dołączenia po usunięciu i kolejność operacji przy wymianie konta, w tym stan po błędzie częściowym. Zaproszenie jest krokiem oczekującym na obserwację właściwego konta.
+  - Rozstrzygnięte (`providers/discord-execute.ts`, `executor.ts`): link ważny 7 dni, na jedno użycie, nie jest zapisywany ani ponawiany w tle; „Wyślij ponownie" robi to ręcznie. Po usunięciu z serwera skan znów pokazuje brak dostępu i proponuje zaproszenie. Przy wymianie konta każda operacja ma osobny wynik, nieudane zostają widoczne i są ponawiane.
+  - Otwarte: czy przy wymianie wymusić kolejność „najpierw stare konto" (dziś jej nie ma).
 - **Granica potwierdzenia.** Ustalić, czy usunięcie z serwera jest osobnym domyślnie zaznaczonym polem, jak zatwierdza się operacje masowe i jak pokazać wynik obejmujący jednocześnie role delegowane i zmiany wymagające udziału zarządu. Brak zgody przy zapisie pozostawia rozbieżność. Utworzenie trwałego wyjątku wymaga osobnej decyzji.
+  - Rozstrzygnięte (`operations.ts`, `access-diff-panel.tsx`): jedno pole na platformę obejmuje też usunięcie z serwera; operacje wymagające zarządu są wyszarzone i nie wykonują się; zmiany zbiorcze i importy pokazują diff per osoba; bez zgody zostaje rozbieżność, a wyjątek dodaje się osobno.
 - **Odporność i wdrożenie.** Ustalić maksymalny wiek danych dla zapisu, harmonogram skanu, zapobieganie konfliktom skanu z akcją, limity paczek, trwałość potwierdzonej operacji po awarii i zasady ponowienia. Przed włączeniem zapisu przejrzeć pierwszą migawkę, mapowania, listę wyjątków, nierozwiązane konta i hierarchię bota na serwerze testowym.
+  - Rozstrzygnięte (`executor.ts`, `worker.ts`, `locks.ts`): skan i wykonanie mają blokadę per platforma; diff ma odcisk i nieaktualny jest odrzucany; operacje są zapisane trwale, ponawiane do 5 razy, przerwane wracają po 15 minutach, worker bierze do 50 paczek na przebieg. Harmonogram jest zewnętrzny (endpointy `/api/v1/cron/*`, przykład w README).
+  - Otwarte: maksymalny wiek danych skanu dopuszczający zapis (dziś bez limitu). Przegląd pierwszej migawki przed zapisem to krok wdrożeniowy właściciela.
 - **Prywatność i historia.** Ustalić szczegółową widoczność niepowiązanych kont, danych audytu, powodów spoza projektu i historycznych identyfikatorów oraz dostęp z API po migracji `member.discord_id`. Kody zaproszeń wymagają ograniczonego dostępu i pozostają poza audytem.
+  - Rozstrzygnięte (`views.ts`, `src/lib/api/private-data.ts`): konta i historię widzi `integrations:read`, członek swoje dostępy, lider tylko cele delegowane jego projektom; kody zaproszeń nie trafiają do audytu; API nie ma ID Discorda, a wpisaną nazwę (`discord_handle_hint`) zwraca tylko MCP kluczowi do zapisu z `members:write`.
+  - Otwarte: jak długo trzymać historię z identyfikatorami kont (dziś bez limitu).
 
-## Faza 6 — GitHub: organizacja, zespoły, repozytoria i rozbieżności
+## Faza 6 — GitHub: organizacja, zespoły, repozytoria i rozbieżności ✅ zrobione
 
 Faza realizuje część GitHuba z [#11](https://github.com/Solvro/web-hrownik/issues/11) na wspólnym mechanizmie z Fazy 5 i stosuje ten sam przepływ: stan oczekiwany przed i po operacji, diff przed zapisem, domyślnie zaznaczone pole, skan wyłącznie wykrywający rozbieżności i audyt. Interfejs rozbudowuje istniejącą stronę `/settings/github`, a backend dodaje do obecnego klienta GitHub App inwentarz, mapowania i wykonawcę operacji. Zdarzenia aktywności z Fazy 2 zostają osobnym strumieniem danych i nie wpływają na dostępy.
+
+Stan: wdrożone (provider `src/lib/access/providers/github.ts`, strony `/settings/github/*`). W toku: podgląd dostępów przy zmianie grantów roli (niżej) i archiwizacja repozytoriów zakończonych projektów.
 
 ### Stan widoków i sygnałów
 
@@ -674,7 +680,7 @@ Konfiguracja wykorzystuje `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG
 3. **Zespoły projektów, sekcji i repozytoria.** Macierz mapowań, tworzenie zespołów według konwencji, chipy w `team-panel.tsx`, poziomy uprawnień w `team_repository`, rozbieżności repozytoriów i współpracowników, delegowanie liderom, przejście `team-sync.ts` na potwierdzany przepływ, zakończenie projektu. Testy obejmują kilka powodów jednego zespołu, odejście z zespołu projektu przy zachowaniu `<slug>`, dodanie do zespołu osoby spoza organizacji przez lidera (krok zarządu), dziedziczenie uprawnień rodzica, zmianę nazwy zespołu na GitHubie, odpięcie repozytorium i projekt `completed`.
 4. **Samodzielne powiązanie przez OAuth i wymiana konta.** „Połącz GitHub", checklista pierwszego logowania, wymiana konta z diffem, blokada samodzielnej edycji loginu. Testy obejmują powiązanie tego samego i innego konta, konto już powiązane z kimś innym i cofnięcie autoryzacji aplikacji.
 
-### Zespoły projektów i cykl życia projektu (zrobione)
+### Zespoły projektów i cykl życia projektu ✅ zrobione
 
 - **Liderzy jako podmiot reguły** `project_leads` („Liderzy projektu"): role z grantem `project_team:lead` w aktywnym zespole projektu albo z zakresem `project` (Product Owner), bez projektów zakończonych. Zespół GitHuba z taką regułą dostaje oczekiwane `maintain` do wszystkich repozytoriów projektu (nigdy `admin`), a delegowanie i „Nie deleguj" działają jak dla reguł projektu.
 - **Mapowanie** automatyczne (pole przy dodawaniu) obejmuje tylko zespół utworzony w tej samej chwili. Zespoły istniejące wcześniej mapują świadome „Przypisz liderów" i „Przypisz zespół" w narzędziu zespołów projektów, chyba że wskazują je już reguły innego projektu. Skan niczego sam nie mapuje. Nazwa zespołu „leads" jest zarezerwowana dla liderów.
@@ -686,12 +692,21 @@ Konfiguracja wykorzystuje `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG
 ### Decyzje otwarte przed wdrożeniem
 
 - **Członkowie `new` i `honorary` w organizacji.** #11 przewiduje organizację od utworzenia członka. Ustalić, czy `new` dostaje zaproszenie od razu, czy dopiero po pierwszym zespole projektu, oraz czy honorowi zostają w organizacji bezterminowo.
+  - Rozstrzygnięte jako reguła domyślna do dodania (`providers/github.ts`): `new`, `active` i `honorary` → organizacja, więc zaproszenie przysługuje od utworzenia (gdy jest powiązane konto), a honorowi zostają bez terminu. Regułę można zmienić.
 - **Uprawnienia zespołu nadrzędnego projektu** (`brak` czy `triage`) i domyślne uprawnienie zespołów podrzędnych (`push` czy `triage` dla zespołów nieprogramistycznych, np. UI/UX). Czy istniejące, ręcznie skonfigurowane zespoły zostają zaadoptowane jako mapowania, czy przebudowane według konwencji.
+  - Rozstrzygnięte (`github-conventions.ts`, `github-project-teams.ts`): zespół nadrzędny nie ma uprawnień do repozytoriów; przypisanie repozytorium ma domyślnie `push` i można wybrać inny poziom. Istniejące zespoły nie są przebudowywane: mapuje je zarząd (lider nie), świadomie.
 - **Zespoły sekcji.** Czy sekcje mają mieć zespoły GitHuba i czy mają dostęp do repozytoriów, czy tylko służą do wzmianek.
+  - Częściowo: regułę sekcji można skierować na istniejący zespół; HRownik nie tworzy zespołów sekcji, a uprawnienia do repozytoriów ustawia tylko zespołom projektów.
+  - Otwarte: czy sekcje mają mieć zespoły.
 - **Zakończenie projektu.** Przyjęte domyślnie (do potwierdzenia): członkostwa z projektu przestają być oczekiwane, a żaden zespół nie powinien mieć do repozytoriów projektu więcej niż `pull`. Projekt zawieszony zachowuje uprawnienia. Otwarte zostaje, czy repozytoria archiwizować (osobna akcja w diffie zakończenia, Faza 10).
+  - Rozstrzygnięte (`facts.ts`, `providers/github-repos.ts`): jak przyjęto, najwyżej `pull`; zawieszony zachowuje uprawnienia.
+  - Otwarte: czy archiwizować repozytoria.
 - **Współpracownicy repozytoriów.** Czy outside collaborators mają być w MVP tylko informacją, czy także celem mapowań (np. zewnętrzny klient projektu).
+  - W MVP tylko informacja (`direct_repo_access`: usuń albo zostaw). Otwarte: czy mają być celem mapowań.
 - **Odporność.** Harmonogram pełnego skanu (koszt GraphQL i REST przy liczbie repozytoriów organizacji), maksymalny wiek migawki dopuszczający zapis i zapobieganie konfliktom skanu z wykonaniem. Przed włączeniem zapisu przejrzeć pierwszą migawkę, wyniki migracji loginów, proponowane mapowania i listę kont bez przypisania na organizacji testowej, a potem na produkcyjnej w trybie tylko do odczytu.
+  - Jak w Fazie 5: harmonogram zewnętrzny, blokada per platforma, trwałe operacje. Otwarte: maksymalny wiek migawki (dziś bez limitu); przegląd migawki i mapowań przed zapisem należy do właściciela.
 - **Prywatność.** Widoczność kont bez przypisania i audytu dla liderów projektów oraz to, czy publiczne API ma zwracać powiązane ID GitHuba (dziś zwraca `githubUsername`).
+  - Rozstrzygnięte: konta i audyt jak w Fazie 5; publiczne API zwraca `githubUsername`, nie numeryczne ID (`src/lib/api/resources.ts`).
 
 ### Pliki
 
@@ -729,7 +744,7 @@ Provider `google_drive` na wspólnym mechanizmie dostępów (bez migracji bazy �
 - Foldery i uprawnienia do pojedynczych plików; podpowiadanie reguł z `project.drive_folder_url`.
 - Jeśli „grupka" z onboardingu okaże się Grupą Google, może zostać kolejną platformą w tym samym mechanizmie (wymaga Workspace + Admin SDK).
 
-## Faza 8 — Publikowanie danych HRownika (README, `.github`, strona, docs)
+## Faza 8 — Publikowanie danych HRownika (README, `.github`, strona, docs) (po stronie HRownika zrobione)
 
 **Zrobione po stronie HRownika (8.3 i 8.4):**
 
@@ -753,7 +768,7 @@ Pozostała część issue #11 („Dodatkowe miejsca do synchronizacji") i issue 
 
 ### Publiczne dane i zgody
 
-- Pole `member.show_on_website` (boolean, domyślnie `false` dla nowych, `true` dla zaimportowanych z Directusa `pnpm import:directus-team`), edytowalne przez członka w profilu („Pokazuj mnie na stronie Solvro i w dokumentacji").
+- Pole `member.show_on_website` (boolean, domyślnie `false` dla wszystkich; `pnpm import:directus-team` włącza je tylko z `--grant-consent`), edytowalne przez członka w profilu („Pokazuj mnie na stronie Solvro i w dokumentacji").
 - Do publikacji tylko pola publiczne: `full_name`, `photo_url`, `bio`, sociale (`github_username`, `linkedin_url`, …), sekcje, role, zespoły projektów — nigdy e-maile, indeks, dane studiów, notatki HR.
 
 ### 8.1 README repozytoriów projektów (HRownik pcha — #63)
@@ -763,7 +778,7 @@ Pozostała część issue #11 („Dodatkowe miejsca do synchronizacji") i issue 
   <!-- hrownik-team-section-start -->
   <!-- hrownik-team-section-end -->
   ```
-- Silnik `src/lib/publishing/readme.ts`: dla repo z `project_repository` pobiera README (`GET /repos/{owner}/{repo}/readme`), podmienia treść między markerami na wygenerowaną tabelę/listę zespołu (zespoły, osoby, role, linki do GitHuba; tylko `show_on_website` lub członkowie z kontem GitHub — do ustalenia), commituje przez GitHub App (`PUT /repos/{owner}/{repo}/contents/{path}`, `docs: update team section [hrownik]`). Brak zmian → brak commita.
+- Silnik `src/lib/publishing/readme.ts`: dla repo z `project_repository` pobiera README (`GET /repos/{owner}/{repo}/readme`), podmienia treść między markerami na wygenerowaną tabelę/listę zespołu (zespoły, osoby, role, linki do GitHuba; kto i jak jest wymieniany, opisuje „Zrobione (8.1 i 8.2)"), commituje przez GitHub App (`PUT /repos/{owner}/{repo}/contents/{path}`, `docs: update team section [hrownik]`). Brak zmian → brak commita.
 - Gdy gałąź domyślna jest chroniona → zamiast commita PR z gałęzi `hrownik/team-section`.
 - Wyzwalanie: po zmianie składu zespołu (w `after()`, z debounce per projekt) i ręcznie przyciskiem. Na stronie projektu karta „README" z listą repo (markery znalezione / brak / ostatnia aktualizacja / błąd) i podglądem diffu przed ręcznym wypchnięciem; przełącznik per projekt „Aktualizuj automatycznie".
 - Uprawnienie GitHub App: `Contents: Read & write`.
@@ -771,7 +786,7 @@ Pozostała część issue #11 („Dodatkowe miejsca do synchronizacji") i issue 
 ### 8.2 `Solvro/.github` i `Solvro/.github-private` (HRownik pcha)
 
 - Ten sam silnik markerów, inne bloki: `<!-- hrownik-board-section-start/end -->` (aktualny zarząd), `<!-- hrownik-projects-section-start/end -->` (projekty publiczne, linki), `<!-- hrownik-members-section-start/end -->` (tylko w `.github-private`).
-- Wyzwalanie: zmiana aktywnej kadencji / ról zarządowych, statusu lub widoczności projektu, statusu członka + ręcznie z `/settings/github` (zakładka „Publikowanie" z listą miejsc, stanem i podglądem diffu).
+- Wyzwalanie: ręcznie z `/settings/github/publishing` (zakładka „Publikowanie" z listą miejsc, stanem i podglądem diffu). Automatycznie po zmianach tylko usuwane są osoby bez zgody, nieaktywne i usunięte.
 
 ### 8.3 Strona Solvro — `/team` (strona pobiera z HRownika)
 
@@ -814,7 +829,7 @@ Pozostała część issue #11 („Dodatkowe miejsca do synchronizacji") i issue 
 - Otwarte: przypomnienia o zaległych sprawozdaniach i zbiorczy widok procedur.
 - Po zakończeniu projektu: zespoły przestają dawać dostęp, więc ich role Discord, zespoły GitHub i dyski projektu pojawiają się jako rozbieżności (Fazy 5–7) z sugerowanymi akcjami: odebrać, zostawić (wyjątek) albo obniżyć do `reader`/archiwum; sekcja zespołu w README (Faza 8) dostaje oznaczenie „projekt zakończony".
 
-## Faza 11 — Wiedza, finanse i spotkania zarządu
+## Faza 11 — Wiedza, finanse i spotkania zarządu ✅ zrobione
 
 Celem tej fazy jest dalsze ograniczenie rozproszonych Exceli, dokumentów i notatek. HRownik ma stać się miejscem, w którym zarząd i kierownicy projektów utrzymują wiedzę operacyjną, budżety oraz historię spotkań/decyzji.
 
@@ -1019,9 +1034,9 @@ Grupy w Keycloaku nadawane z HRownika miałyby sens najwyżej jako bramka logowa
 
 ## Otwarte pytania (do ustalenia przed odpowiednią fazą, nie blokują Fazy 1)
 
-- Czy `emailAndPassword` w better-auth zostaje na stałe (np. dla kont serwisowych) czy docelowo tylko OIDC + USOS?
+Odpowiedziane w kodzie: logowanie e-mail/hasło działa tylko w trybie deweloperskim (`src/lib/auth.ts`); `.github-private` dostaje listę wszystkich poza `inactive` (imię i nazwisko, login GitHub, bez kontaktów), a w pozostałych sekcjach README imię i nazwisko mają tylko osoby ze zgodą (`src/lib/publishing/section-data.ts`, Faza 8). Otwarte pytania z Faz 5 i 6 są przy tych fazach.
+
 - Jaki jest faktyczny cel „grupki" w onboardingu?
 - Bezpośrednie API Eventownika (Faza 4.2) — czy dodać klucze API/webhooki po stronie Eventownika (dziś ich nie ma).
-- Jakie dane ma zawierać `.github-private` (pełna lista członków? kontakty?) i kto z zespołu ma trafiać do sekcji README — wszyscy czy tylko osoby z `show_on_website` (Faza 8)?
 - Gdzie przechowywać zdjęcia członków po odejściu od Directusa (Faza 8)?
 - Czy przyjąć rekomendację dla Coolify (logowanie przez Solvro Auth, HRownik tylko czyta i pokazuje rozbieżności), które zespoły skanować i kto da tokeny (Faza 12)?
