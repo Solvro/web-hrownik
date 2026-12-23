@@ -199,7 +199,7 @@ export function AccessRulesTable({
                     : levelLabel(rule.accessLevel)}
                 </TableCell>
                 {delegations.length === 0 ? null : (
-                  <TableCell className="space-y-1 text-xs">
+                  <TableCell className="min-w-48 space-y-1 text-xs whitespace-normal">
                     {delegation === undefined ? null : (
                       <>
                         <p className="text-muted-foreground">
