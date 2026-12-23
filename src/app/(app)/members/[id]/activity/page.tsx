@@ -1,21 +1,29 @@
-import { desc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 
 import { ActivityTimeline } from "@/components/activity-timeline";
+import {
+  MemberActivityPagination,
+  MemberActivityProjectFilter,
+} from "@/components/members/member-activity-filters";
 import { PageNavigation } from "@/components/page-navigation";
 import { db } from "@/db";
-import { githubActivityEvent } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
 import { fallbackActivityTitle } from "@/lib/integrations/github-activity";
-
-const ACTIVITY_LIMIT = 200;
+import {
+  getMemberActivityPage,
+  getMemberActivityProjects,
+} from "@/lib/members/activity";
 
 export default async function MemberActivityPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ project?: string; page?: string }>;
 }) {
   const { id } = await params;
+  const { project: projectParameter, page: pageParameter } = await searchParams;
 
   const memberRow = await db.query.member.findFirst({
     where: eq(member.id, id),
@@ -25,12 +33,13 @@ export default async function MemberActivityPage({
     notFound();
   }
 
-  const activityEvents = await db.query.githubActivityEvent.findMany({
-    where: eq(githubActivityEvent.memberId, id),
-    orderBy: desc(githubActivityEvent.occurredAt),
-    limit: ACTIVITY_LIMIT,
-    with: { project: true, projectRepository: true },
-  });
+  const projects = await getMemberActivityProjects(id);
+  const projectId = projects.find((row) => row.id === projectParameter)?.id;
+  const { events, total, page, pageCount, pageSize } =
+    await getMemberActivityPage(id, {
+      projectId,
+      page: Number.parseInt(pageParameter ?? "1", 10) || 1,
+    });
 
   return (
     <div className="max-w-2xl space-y-4">
@@ -41,11 +50,17 @@ export default async function MemberActivityPage({
           { href: `/members/${memberRow.id}/activity`, label: "Aktywność" },
         ]}
       />
-      <div>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-2xl font-semibold">Aktywność</h1>
+        {projects.length > 1 ? (
+          <MemberActivityProjectFilter
+            projects={projects}
+            value={projectId ?? "all"}
+          />
+        ) : null}
       </div>
       <ActivityTimeline
-        items={activityEvents.map((event) => ({
+        items={events.map((event) => ({
           id: event.id,
           type: event.type,
           url: event.url,
@@ -54,6 +69,14 @@ export default async function MemberActivityPage({
           subtitle: `${event.project.name} · ${event.projectRepository.githubRepoFullName}`,
         }))}
       />
+      {total > 0 ? (
+        <MemberActivityPagination
+          currentPage={page}
+          pageCount={pageCount}
+          pageSize={pageSize}
+          total={total}
+        />
+      ) : null}
     </div>
   );
 }
