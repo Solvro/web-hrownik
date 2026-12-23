@@ -303,13 +303,16 @@ class OwnerRemovalError extends Error {
 
 async function cancelInvite(operation: ExecutableOperation): Promise<Success> {
   const reference = Number(operation.actual?.externalRef);
-  if (Number.isSafeInteger(reference)) {
-    await cancelOrgInvitation(reference);
-    return { status: "succeeded" };
+  if (Number.isSafeInteger(reference) && reference > 0) {
+    const { alreadyDone } = await cancelOrgInvitation(reference);
+    if (!alreadyDone) {
+      return { status: "succeeded" };
+    }
   }
-  // No invitation id on record (e.g. created by a team grant): DELETE of the
-  // membership also withdraws a pending invitation, but would remove someone
-  // who accepted in the meantime, so only a still-pending one is touched.
+  // No invitation id on record (e.g. created by a team grant), or an outdated
+  // one (sent again since the last scan): DELETE of the membership also
+  // withdraws a pending invitation, but would remove someone who accepted in
+  // the meantime, so only a still-pending one is touched.
   const login = await currentLogin(operation);
   const membership =
     login === null ? null : await getOrgMembershipDetails(login);

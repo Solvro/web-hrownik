@@ -190,6 +190,36 @@ describe("executeGithubOperation", () => {
     expect(client.removeOrgMember).toHaveBeenCalledWith("fresh-login");
   });
 
+  it("withdraws a pending invitation whose stored id is missing or outdated", async () => {
+    client.getOrgMembershipDetails.mockResolvedValue({
+      state: "pending",
+      role: "member",
+    });
+    client.removeOrgMember.mockResolvedValue({ alreadyDone: false });
+    // Gone on GitHub: the invitation was sent again since the last scan.
+    client.cancelOrgInvitation.mockResolvedValue({ alreadyDone: true });
+
+    for (const externalRef of [null, "77"]) {
+      client.removeOrgMember.mockClear();
+      await executeGithubOperation(
+        operation({
+          kind: "cancel_invite",
+          actual: {
+            accountId: "acc",
+            target: { provider: "github", kind: "github_org", id: "Solvro" },
+            state: "invited",
+            level: null,
+            externalRef,
+            expiresAt: null,
+            detail: null,
+          },
+        }),
+      );
+      expect(client.removeOrgMember).toHaveBeenCalledWith("fresh-login");
+    }
+    expect(client.cancelOrgInvitation).toHaveBeenCalledTimes(1);
+  });
+
   it("removes members using their current login", async () => {
     client.getOrgMembershipDetails.mockResolvedValue({
       state: "active",
