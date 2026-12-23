@@ -354,7 +354,8 @@ Deduplikacja, „skąd przyszedł" (na profilu — później) i klucz przyszłej
 
 ### 4.2 — przyszłość: bezpośrednie API Eventownika
 
-- Wymaga zmian w Eventowniku (klucze API / webhooki — dziś jest tylko login admina → JWT 60 min z rotującym refresh tokenem). Po ich wprowadzeniu: wybór wydarzenia w ustawieniach + synchronizacja uczestników zamiast uploadu pliku. Wiersze podglądu, normalizacja, mapowanie sekcji/ToPWR, deduplikacja (`member_recruitment.external_participant_id`) i commit zostają bez zmian — zmienia się tylko źródło tabeli (atrybuty z API zamiast nagłówków XLSX).
+- Stan na 2026-12-23 ([backend-eventownik-v3](https://github.com/Solvro/backend-eventownik-v3), gałęzie `develop` i `main`): **nie ma kluczy API, kont serwisowych ani webhooków**. Jest tylko logowanie administratora: JWT ([`jwt.strategy.ts`](https://github.com/Solvro/backend-eventownik-v3/blob/develop/src/auth/jwt.strategy.ts), czas życia z `JWT_EXPIRES_IN`) i rotowany refresh token w ciasteczku (`REFRESH_TOKEN_TTL_DAYS`). Eksport uczestników wymaga uprawnienia `MANAGE_PARTICIPANT` do wydarzenia ([kontroler](https://github.com/Solvro/backend-eventownik-v3/blob/develop/src/import-export/import-export.controller.ts)).
+- Wymaga więc zmian w Eventowniku (klucze API / webhooki). Po ich wprowadzeniu: wybór wydarzenia w ustawieniach + synchronizacja uczestników zamiast uploadu pliku. Wiersze podglądu, normalizacja, mapowanie sekcji/ToPWR, deduplikacja (`member_recruitment.external_participant_id`) i commit zostają bez zmian — zmienia się tylko źródło tabeli (atrybuty z API zamiast nagłówków XLSX).
 
 ## Wspólny fundament faz 5–7: dostępy, inwentarz kont i rozbieżności
 
@@ -992,22 +993,35 @@ Granularność widoczności: całe spotkanie (bez widoczności per punkt). Typy 
 
 ---
 
-## Faza 12 — Coolify: dostępy do infrastruktury (wymaga researchu)
+## Faza 12 — Coolify: dostępy do infrastruktury (research zrobiony, czeka na decyzję)
 
-Propozycja z dyskusji w issue #11. Coolify (hosting aplikacji Solvro) jako kolejna platforma we wspólnym mechanizmie dostępów z Faz 5–7: inwentarz kont, reguły (np. liderzy projektu / sekcja DevOps → dostęp do zespołu/projektu w Coolify), rozbieżności z sugerowanymi akcjami.
+Propozycja z dyskusji w issue #11: Coolify (hosting aplikacji Solvro) jako kolejna platforma we wspólnym mechanizmie dostępów z Faz 5–7.
 
-Do zbadania przed planowaniem szczegółów:
+### Wyniki researchu (2026-12-23, Coolify v4.7.13)
 
-- czy API Coolify pozwala listować i zarządzać członkami zespołów (zaproszenia, role, usuwanie) — czy tylko zasobami (aplikacje, serwery),
-- jak konta Coolify mapują się na członków (e-mail? logowanie przez GitHub/OAuth?),
-- granularność dostępu (zespół Coolify per projekt? role `owner`/`admin`/`member`) i czy da się ją wyrazić przez `access_rule`,
-- czy zamiast zarządzania kontami wystarczy logowanie do Coolify przez Solvro Auth (Keycloak) z grupami nadawanymi z HRownika.
+- **API tylko czyta zespoły i ich członków**: `GET /teams`, `GET /teams/{id}`, `GET /teams/{id}/members`, `GET /team`, `GET /team/members` (`PATCH /team` zmienia sam zespół). Nie ma endpointów zapraszania, usuwania ani zmiany ról ([routes/api.php](https://github.com/coollabsio/coolify/blob/v4.7.13/routes/api.php)). Token należy do jednego zespołu i działa w nim ([Authorization](https://coolify.io/docs/api/authorization)), więc odczyt wielu zespołów wymaga tokenu na każdy.
+- **Odpowiedź o członkach** ma `id`, `name`, `email` i dane konta, ale **nie ma roli ani informacji o dostawcy logowania** ([TeamController](https://github.com/coollabsio/coolify/blob/v4.7.13/app/Http/Controllers/Api/TeamController.php)). Konto da się dopasować do członka tylko po e-mailu.
+- **Zaproszenia i role** obsługuje panel: zaproszenie na adres e-mail z rolą `Owner`/`Admin`/`Member` ([Add a member](https://coolify.io/docs/core/team/members/add-a-member)). `Member` może mieć dostęp ograniczony do wybranych projektów, środowisk i zasobów ([Set member access](https://coolify.io/docs/core/team/members/set-member-access)); role opisuje [Roles & Permissions](https://coolify.io/docs/core/team/roles-and-permissions).
+- **Logowanie** (tylko self-hosted): GitHub, GitLab, Google, Azure, Bitbucket, Discord, Infomaniak ([OAuth](https://coolify.io/docs/core/security/authentication/oauth/overview)) oraz Authentik, Clerk, Zitadel i **dowolny dostawca OIDC** ([SSO](https://coolify.io/docs/core/security/authentication/sso/overview), [OpenID Connect](https://coolify.io/docs/core/security/authentication/sso/oidc)). Keycloak nie ma osobnej instrukcji; pasuje ogólne OIDC, a więc Solvro Auth. Istniejące konto jest wiązane po zweryfikowanym e-mailu, a jedno konto ma jednego dostawcę.
+- **Grupy i claimy z dostawcy nie nadają ról ani zespołów** ([SSO overview](https://coolify.io/docs/core/security/authentication/sso/overview)). Jedyny automat to opcjonalne dołączanie nowych kont do zespołu Root jako `Member`, który domyślnie ma odczyt całego zespołu.
+- **Odebranie dostępu u dostawcy** blokuje tylko następne logowanie. Sesje, członkostwa w zespołach i tokeny API zostają i trzeba je usunąć w Coolify (tamże).
+- **Czego dokumentacja nie mówi**: jak w Keycloaku ograniczyć, kto może wejść do aplikacji (to konfiguracja Keycloaka, Coolify odsyła do „polityk dostawcy"); czy planowane są zapisy członków przez API albo mapowanie grup. Nie sprawdzono, jaka wersja i konfiguracja działa w Solvro.
+
+### Rekomendacja
+
+Logowanie do Coolify przez Solvro Auth (OIDC), **bez zarządzania kontami z HRownika**, bo API tego nie pozwala. Sugerowany zakres po stronie HRownika:
+
+- provider tylko do odczytu: inwentarz członków wskazanych zespołów, dopasowanie po e-mailu z `member_email`,
+- rozbieżności „konto spoza HRownika" i „nieaktywny członek nadal w zespole" z akcją ręczną w Coolify (bez wykonawcy, bez porównywania ról),
+- dostęp i role nadaje administrator w Coolify; auto-dołączanie do zespołu Root wyłączone.
+
+Grupy w Keycloaku nadawane z HRownika miałyby sens najwyżej jako bramka logowania i wymagałyby nowej integracji HRownika z Keycloakiem; nie zastępują ról ani usuwania w Coolify.
 
 ## Otwarte pytania (do ustalenia przed odpowiednią fazą, nie blokują Fazy 1)
 
 - Czy `emailAndPassword` w better-auth zostaje na stałe (np. dla kont serwisowych) czy docelowo tylko OIDC + USOS?
 - Jaki jest faktyczny cel „grupki" w onboardingu?
-- Bezpośrednie API Eventownika (Faza 4.2) — wymaga kluczy API/webhooków po stronie Eventownika.
+- Bezpośrednie API Eventownika (Faza 4.2) — czy dodać klucze API/webhooki po stronie Eventownika (dziś ich nie ma).
 - Jakie dane ma zawierać `.github-private` (pełna lista członków? kontakty?) i kto z zespołu ma trafiać do sekcji README — wszyscy czy tylko osoby z `show_on_website` (Faza 8)?
 - Gdzie przechowywać zdjęcia członków po odejściu od Directusa (Faza 8)?
-- Czy Coolify pozwala zarządzać członkami zespołów przez API, czy lepiej oprzeć dostęp o Solvro Auth (Faza 12)?
+- Czy przyjąć rekomendację dla Coolify (logowanie przez Solvro Auth, HRownik tylko czyta i pokazuje rozbieżności), które zespoły skanować i kto da tokeny (Faza 12)?
