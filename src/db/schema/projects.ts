@@ -7,7 +7,11 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { id } from "./columns.helpers";
-import { projectStatusEnum, projectVisibilityEnum } from "./enums";
+import {
+  projectReportReviewEnum,
+  projectStatusEnum,
+  projectVisibilityEnum,
+} from "./enums";
 import { member } from "./members";
 import { roleDefinition } from "./roles";
 
@@ -45,6 +49,42 @@ export const projectStatus = pgTable("project_status_history", {
     .references(() => project.id, { onDelete: "cascade" }),
   status: projectStatusEnum("status").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+/**
+ * Procedure of closing a completed project. Kept when the project is reopened.
+ * Step 2 (the report link) is `project.report_drive_url`.
+ */
+export const projectClosing = pgTable("project_closing", {
+  projectId: text("project_id")
+    .primaryKey()
+    .references(() => project.id, { onDelete: "cascade" }),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  documentCreatedAt: timestamp("document_created_at"),
+  documentCreatedById: text("document_created_by_id").references(
+    () => member.id,
+    { onDelete: "set null" },
+  ),
+  reportFilledAt: timestamp("report_filled_at"),
+  reportFilledById: text("report_filled_by_id").references(() => member.id, {
+    onDelete: "set null",
+  }),
+  submittedAt: timestamp("submitted_at"),
+  submittedById: text("submitted_by_id").references(() => member.id, {
+    onDelete: "set null",
+  }),
+  review: projectReportReviewEnum("review"),
+  reviewedAt: timestamp("reviewed_at"),
+  reviewedById: text("reviewed_by_id").references(() => member.id, {
+    onDelete: "set null",
+  }),
+  reviewComment: text("review_comment"),
+  githubIssueUrl: text("github_issue_url"),
+  /** Held while the issue is being created, so it's never created twice. */
+  githubIssueClaimedAt: timestamp("github_issue_claimed_at"),
+  githubIssueClosedAt: timestamp("github_issue_closed_at"),
+  /** What last went wrong with GitHub, in words for the project's leaders. */
+  githubNotice: text("github_notice"),
 });
 
 export const team = pgTable("team", {
