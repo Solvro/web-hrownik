@@ -3,6 +3,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import type * as z from "zod";
 
 import type { Transaction } from "@/db";
@@ -40,6 +41,16 @@ import {
 } from "@/lib/projects/closing";
 import type { ProjectStatusValue } from "@/lib/projects/mutations";
 import {
+  STALE_REPOSITORY_PLAN_MESSAGE,
+  createProjectRepository,
+  loadRepositoryTemplates,
+  planNewRepository,
+} from "@/lib/projects/new-repository";
+import type {
+  CreatedProjectRepository,
+  NewRepositoryPlan,
+} from "@/lib/projects/new-repository";
+import {
   prepareAddProjectStatus,
   prepareCreateProject,
   prepareDeleteProject,
@@ -70,6 +81,8 @@ import type {
   TeamMemberDetailsFormValues,
   assignProjectMemberToTeamSchema,
 } from "@/lib/schemas/projects";
+import { REPOSITORY_CHECK_FAILED_PREFIX } from "@/lib/schemas/repositories";
+import type { NewRepositoryValues } from "@/lib/schemas/repositories";
 
 async function requireProjectManager(projectId: string): Promise<Actor> {
   const actor = await requireCurrentActor();
@@ -84,6 +97,8 @@ const PROJECT_PAGE = "/(app)/projects/[id]";
 export interface CreationOptions {
   /** Also create the conventional GitHub teams. */
   createGithubTeams?: boolean;
+  /** Plan fingerprint the person confirmed for `input.newRepository`. */
+  newRepositoryFingerprint?: string;
 }
 
 /** Refuses before anything is saved. */
@@ -119,24 +134,119 @@ async function tryGithub(create: () => Promise<string[]>): Promise<string[]> {
 /** Redirects to the project unless there is a GitHub result to report. */
 export async function createProject(
   input: ProjectFormValues,
-  { createGithubTeams = false }: CreationOptions = {},
-): Promise<{ redirectTo: string; githubNotices: string[] }> {
+  { createGithubTeams = false, newRepositoryFingerprint }: CreationOptions = {},
+): Promise<{
+  redirectTo: string;
+  githubNotices: string[];
+  createdRepository: string | null;
+}> {
+  const { newRepository, ...values } = input;
   const actor = await requireCurrentActor();
-  const change = await prepareCreateProject(actor, input);
+  const change = await prepareCreateProject(actor, values);
   if (createGithubTeams) {
     assertCanCreateGithubTeams(actor);
   }
+  if (newRepository !== undefined) {
+    // Refused before anything is saved: the confirmed plan must still hold.
+    try {
+      const plan = await planNewRepository(actor, null, newRepository);
+      if (plan.fingerprint !== newRepositoryFingerprint) {
+        throw new OperationError("conflict", STALE_REPOSITORY_PLAN_MESSAGE);
+      }
+    } catch (error) {
+      if (error instanceof OperationError) {
+        throw new OperationError(
+          error.code,
+          `${REPOSITORY_CHECK_FAILED_PREFIX}${error.message}`,
+        );
+      }
+      console.warn("[github] checking the new repository failed:", error);
+      throw new OperationError(
+        "conflict",
+        `${REPOSITORY_CHECK_FAILED_PREFIX}GitHub nie odpowiedział. Spróbuj ponownie za chwilę.`,
+      );
+    }
+  }
   const { result } = await commitChange(change, {});
   const redirectTo = `/projects/${result.project.slug}${result.repositoryCount > 0 ? "?ingestActivity=1" : ""}`;
-  if (!createGithubTeams) {
+  if (!createGithubTeams && newRepository === undefined) {
     redirect(redirectTo);
   }
-  const githubNotices = await tryGithub(async () =>
-    createProjectGithubTeams(result.project, actor.permissions.memberId),
-  );
+  const githubNotices = createGithubTeams
+    ? await tryGithub(async () =>
+        createProjectGithubTeams(result.project, actor.permissions.memberId),
+      )
+    : [];
+  let createdRepository: string | null = null;
+  if (newRepository !== undefined) {
+    try {
+      const created = await createProjectRepository(
+        actor,
+        result.project.id,
+        newRepository,
+        newRepositoryFingerprint ?? "",
+      );
+      createdRepository = created.fullName;
+    } catch (error) {
+      console.warn("[github] creating the project's repository failed:", error);
+      githubNotices.push(
+        error instanceof OperationError
+          ? error.message
+          : "Nie udało się utworzyć repozytorium na GitHubie. Utwórz je na stronie projektu.",
+      );
+    }
+  }
   revalidatePath("/projects");
   revalidatePath("/settings/github", "layout");
-  return { redirectTo, githubNotices };
+  return { redirectTo, githubNotices, createdRepository };
+}
+
+/** The templates for the dialog, read when it opens. */
+export async function listRepositoryTemplates() {
+  const actor = await requireCurrentActor();
+  return loadRepositoryTemplates(actor);
+}
+
+/** What creating a repository would do on GitHub; changes nothing. */
+export async function previewNewRepository(
+  projectId: string | null,
+  input: NewRepositoryValues,
+): Promise<NewRepositoryPlan> {
+  const actor = await requireCurrentActor();
+  if (projectId !== null) {
+    assertCanManageProject(actor, projectId);
+  }
+  return planNewRepository(actor, projectId, input);
+}
+
+/** Creates the confirmed repository for an existing project and links it. */
+export async function createNewProjectRepository(
+  projectId: string,
+  input: NewRepositoryValues,
+  confirmedFingerprint: string,
+): Promise<CreatedProjectRepository> {
+  const actor = await requireCurrentActor();
+  assertCanManageProject(actor, projectId);
+  const created = await createProjectRepository(
+    actor,
+    projectId,
+    input,
+    confirmedFingerprint,
+  );
+  revalidatePath(PROJECT_PAGE, "page");
+  revalidatePath("/settings/github", "layout");
+  after(async () => {
+    try {
+      const repos = await db.query.projectRepository.findMany({
+        where: eq(projectRepository.id, created.projectRepositoryId),
+      });
+      await syncRepositories(repos);
+    } catch (error) {
+      // A repository GitHub is still filling is read again later.
+      console.warn("[github] activity backfill failed:", error);
+    }
+  });
+  return created;
 }
 
 /** Platform changes of saving the project form (status, project roles). */
@@ -460,6 +570,59 @@ async function prepareAssignRepoToTeam(
       });
   };
   return { repo, permissions, mutate };
+}
+
+/** Assigns a new repository to several teams of its project in one step. */
+async function prepareAssignRepoToTeams(
+  projectRepositoryId: string,
+  assignments: { teamId: string; permission: TeamRepositoryPermission }[],
+) {
+  const prepared = await Promise.all(
+    assignments.map(async ({ teamId, permission }) =>
+      prepareAssignRepoToTeam(projectRepositoryId, teamId, permission),
+    ),
+  );
+  const first = prepared.at(0);
+  if (first === undefined) {
+    throw new OperationError("invalid", "Wybierz zespół.");
+  }
+  const { permissions } = first;
+  const mutate = async (tx: Transaction) => {
+    for (const { mutate: step } of prepared) {
+      await step(tx);
+    }
+  };
+  return { permissions, mutate };
+}
+
+export async function previewAssignRepoToTeams(
+  projectRepositoryId: string,
+  assignments: { teamId: string; permission: TeamRepositoryPermission }[],
+): Promise<AccessPreview> {
+  const { permissions, mutate } = await prepareAssignRepoToTeams(
+    projectRepositoryId,
+    assignments,
+  );
+  return previewAccessChanges(mutate, { memberIds: [], permissions });
+}
+
+export async function assignRepoToTeams(
+  projectRepositoryId: string,
+  assignments: { teamId: string; permission: TeamRepositoryPermission }[],
+  approved: AccessApprovals = {},
+) {
+  const { permissions, mutate } = await prepareAssignRepoToTeams(
+    projectRepositoryId,
+    assignments,
+  );
+  const { executions } = await commitWithAccessChanges(mutate, {
+    memberIds: [],
+    permissions,
+    approved: accessApprovalsSchema.parse(approved),
+    origin: "team.repositories.assign",
+  });
+  revalidatePath(PROJECT_PAGE, "page");
+  return { executions };
 }
 
 export async function previewAssignRepoToTeam(

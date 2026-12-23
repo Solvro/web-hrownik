@@ -10,6 +10,7 @@ import { ProjectKnowledgeCard } from "@/components/knowledge/project-knowledge-c
 import { PageNavigation } from "@/components/page-navigation";
 import { AssignActivityMemberToTeam } from "@/components/projects/assign-activity-member-to-team";
 import { ContributorLeaderboardCard } from "@/components/projects/contributor-leaderboard";
+import { CreateRepositoryDialog } from "@/components/projects/create-repository-dialog";
 import { ProjectActivityPanel } from "@/components/projects/project-activity-panel";
 import { ProjectClosingSection } from "@/components/projects/project-closing-section";
 import { ProjectLinkPills } from "@/components/projects/project-link-pills";
@@ -32,6 +33,7 @@ import {
 } from "@/lib/budgets/queries";
 import { getCurrentMember } from "@/lib/current-member";
 import { toOptionalFormDate } from "@/lib/form-dates";
+import { isGithubConfigured } from "@/lib/integrations/github";
 import {
   fallbackActivityTitle,
   getContributorRanking,
@@ -42,6 +44,7 @@ import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import { declineNumeric } from "@/lib/polish";
 import { projectEndDate } from "@/lib/project-dates";
 import { getRoleAssignmentAccess } from "@/lib/roles/authority";
+import { defaultRepositoryVisibility } from "@/lib/schemas/repositories";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RECENT_ACTIVITY_PREVIEW_LIMIT = 5;
@@ -324,6 +327,20 @@ export default async function ProjectPage({
           status: repo.githubStatus,
         }))}
         projectSlug={projectRow.slug}
+        action={
+          canWriteProjects && isGithubConfigured() ? (
+            <CreateRepositoryDialog
+              mode="existing"
+              projectId={projectId}
+              projectVisibility={projectRow.visibility}
+              teams={teamOptions}
+              defaultName={projectRow.slug}
+              defaultVisibility={defaultRepositoryVisibility(
+                projectRow.visibility,
+              )}
+            />
+          ) : null
+        }
       />
 
       {projectRow.status === "completed" ? (

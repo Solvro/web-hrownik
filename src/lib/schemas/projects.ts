@@ -4,6 +4,7 @@ import {
   isFormDateRangeOrdered,
   optionalFormDateSchema,
 } from "@/lib/schemas/dates";
+import { newRepositorySchema } from "@/lib/schemas/repositories";
 
 const projectRoleFormSchema = z
   .object({
@@ -44,6 +45,8 @@ export const projectFormSchema = z.object({
   /** Edit form only: also create the report task when completing. */
   createReportTask: z.boolean().optional(),
   repositoryIds: z.array(z.string().trim()),
+  /** Create form only: also create this repository on GitHub. */
+  newRepository: newRepositorySchema.optional(),
   projectRoles: z.array(projectRoleFormSchema),
   /** Edit form only: the roles it was opened with (`roleRowsVersion`). */
   projectRolesVersion: z.string().trim().optional(),
@@ -77,6 +80,7 @@ export const projectFormWithDatesSchema = projectFormSchema.superRefine(
 /** The project's own fields, without roles and repositories. */
 export const projectDetailsSchema = projectFormSchema.omit({
   repositoryIds: true,
+  newRepository: true,
   projectRoles: true,
   createReportTask: true,
 });
