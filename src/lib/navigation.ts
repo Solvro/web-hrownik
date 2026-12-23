@@ -70,6 +70,7 @@ for (const [provider, label] of [
           contributors: "Kontrybutorzy",
           repositories: "Repozytoria bez projektu",
           "project-repos": "Repozytoria projektów",
+          publishing: "Publikowanie",
         }
       : { ...integrationPages, mappings: "Reguły dostępu" };
   for (const [segment, title] of Object.entries(pages)) {

@@ -25,6 +25,8 @@ const boardItems = [
   { href: `${BASE}/history`, label: "Historia" },
 ];
 
+const publishingTab = { href: `${BASE}/publishing`, label: "Publikowanie" };
+
 export default async function GithubSettingsLayout({
   children,
 }: {
@@ -42,7 +44,15 @@ export default async function GithubSettingsLayout({
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">GitHub</h1>
-      <ProviderSubnav items={isBoardViewer ? boardItems : [discrepanciesTab]} />
+      <ProviderSubnav
+        items={
+          isBoardViewer
+            ? can(permissions, "integrations", "write")
+              ? [...boardItems, publishingTab]
+              : boardItems
+            : [discrepanciesTab]
+        }
+      />
       {children}
     </div>
   );
