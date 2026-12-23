@@ -6,6 +6,11 @@ export interface NavigationCrumb {
 const dashboard: NavigationCrumb = { href: "/", label: "Dashboard" };
 const members: NavigationCrumb = { href: "/members", label: "Członkowie" };
 
+const meetings: NavigationCrumb = {
+  href: "/board/meetings",
+  label: "Spotkania zarządu",
+};
+
 /** Only real pages belong here: /settings and /repos are not routes. */
 export const staticNavigation: Partial<Record<string, NavigationCrumb[]>> = {
   "/": [],
@@ -44,6 +49,15 @@ export const staticNavigation: Partial<Record<string, NavigationCrumb[]>> = {
   "/budget/new": [
     { href: "/budget", label: "Budżet" },
     { href: "/budget/new", label: "Dodaj pozycję" },
+  ],
+  "/board/meetings": [meetings],
+  "/board/meetings/new": [
+    meetings,
+    { href: "/board/meetings/new", label: "Nowe spotkanie" },
+  ],
+  "/board/meetings/report": [
+    meetings,
+    { href: "/board/meetings/report", label: "Raport" },
   ],
   "/settings/roles": [{ href: "/settings/roles", label: "Role i uprawnienia" }],
   "/settings/api-keys": [{ href: "/settings/api-keys", label: "Klucze API" }],
