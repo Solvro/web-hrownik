@@ -10,6 +10,7 @@ import {
   DashboardCards,
   IntegrationStatus,
 } from "@/components/dashboard/dashboard-cards";
+import { MyActionItemsCard } from "@/components/meetings/my-action-items-card";
 import { OnboardingChecklist } from "@/components/members/onboarding-checklist";
 import {
   DiscordIcon,
@@ -22,7 +23,12 @@ import { project } from "@/db/schema/projects";
 import { section } from "@/db/schema/sections";
 import type { AccessProviderKey } from "@/lib/access/types";
 import { getDashboardAccessSummary } from "@/lib/access/views";
+import { loadActor } from "@/lib/actor";
 import { getCurrentMember } from "@/lib/current-member";
+import {
+  countUpcomingMeetings,
+  listMyOpenActionItems,
+} from "@/lib/meetings/queries";
 import { can, filterNavItems, getMemberPermissions } from "@/lib/permissions";
 
 const PROVIDER_ICONS = {
@@ -53,6 +59,16 @@ export default async function DashboardPage() {
       db.$count(project),
     ]);
 
+  const canViewMeetings = navItems.some(
+    ({ href }) => href === "/board/meetings",
+  );
+  const [upcomingMeetings, myActionItems] = await Promise.all([
+    canViewMeetings
+      ? countUpcomingMeetings(await loadActor(currentMember.id, "ui"))
+      : 0,
+    listMyOpenActionItems(currentMember.id),
+  ]);
+
   const boardName = boardSettings?.activeBoardTerm?.name;
   const summaries = new Map([
     [
@@ -68,6 +84,10 @@ export default async function DashboardPage() {
             ? "Brak aktywnej kadencji"
             : "Aktywna kadencja",
       },
+    ],
+    [
+      "/board/meetings",
+      { value: upcomingMeetings, description: "Zaplanowane spotkania" },
     ],
     ["/sections", { value: sectionCount, description: "Wszystkie sekcje" }],
     ["/projects", { value: projectCount, description: "Wszystkie projekty" }],
@@ -122,6 +142,9 @@ export default async function DashboardPage() {
         memberId={currentMember.id}
         status={currentMember.status}
       />
+      {myActionItems.length > 0 ? (
+        <MyActionItemsCard items={myActionItems} />
+      ) : null}
       <DashboardCards
         integrations={integrations}
         cards={navItems

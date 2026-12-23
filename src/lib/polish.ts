@@ -68,6 +68,12 @@ export const polishNouns = {
     plural: "artykułów",
     genitiveSingular: "artykułu",
   },
+  spotkanie: {
+    singular: "spotkanie",
+    paucal: "spotkania",
+    plural: "spotkań",
+    genitiveSingular: "spotkania",
+  },
   element: {
     singular: "element",
     paucal: "elementy",

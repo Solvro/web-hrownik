@@ -923,62 +923,61 @@ Zostaje otwarte:
 - API/MCP dla finansów (pozostałe moduły mają je w `/api/v1`).
 - Powiązanie z faktycznym bilansem konta bankowego koła.
 
-### 11.3 Agendy i spotkania zarządowe
+### 11.3 Agendy i spotkania zarządowe ✅ zrobione
 
-Zakres:
+Rejestr spotkań zarządu z agendą, obecnością, decyzjami i zadaniami. Pozostałe fragmenty Fazy 11 (11.1, 11.2) są poza tym zakresem.
 
-- Rejestr spotkań zarządu i spotkań strategicznych.
-- Agenda jako lista punktów przygotowywanych przed spotkaniem.
-- Notatki, decyzje i action itemy uzupełniane po spotkaniu.
-- Obecność członków na spotkaniach, w tym informacja „kto pojawił się na strategicznym”.
-- Action itemy mają właściciela, termin i status, żeby dało się wracać do ustaleń z poprzednich spotkań.
-
-Proponowany model danych:
+#### Model danych
 
 ```
-board_meeting
-  id, title
-  type: enum('board','strategic','operational','other')
-  status: enum('planned','completed','cancelled')
-  scheduled_at, completed_at
-  summary
-  created_by_member_id -> member.id
-  created_at, updated_at
+board_meeting (src/db/schema/meetings.ts, migracja 0038_board_meetings)
+  id, title, type: enum meeting_type('board','strategic','operational','other')
+  status: enum meeting_status('planned','completed','cancelled')
+  scheduled_at (data i godzina, strefa Europe/Warsaw), summary
+  created_by_member_id -> member.id (set null), created_at, updated_at
 
-board_meeting_attendee
-  meeting_id -> board_meeting.id
-  member_id -> member.id
-  presence: enum('present','absent','excused')
+board_meeting_attendee  (PK: meeting_id + member_id)
+  meeting_id -> board_meeting.id (cascade), member_id -> member.id (cascade)
+  presence: enum meeting_presence('present','absent','excused'), puste do czasu oznaczenia
 
 board_meeting_agenda_item
-  id, meeting_id -> board_meeting.id
-  title, description
-  owner_member_id (nullable, fk -> member.id)
-  position
-  decision_notes
+  id, meeting_id (cascade), title, description, position
+  owner_member_id -> member.id (set null), decision_notes
+  needs_follow_up (boolean), updated_at
 
 board_meeting_action_item
-  id, meeting_id -> board_meeting.id
-  agenda_item_id (nullable, fk -> board_meeting_agenda_item.id)
-  title, description
-  owner_member_id -> member.id
-  due_at
-  status: enum('open','done','cancelled')
+  id, meeting_id (cascade), agenda_item_id -> agenda_item.id (set null)
+  title, description, owner_member_id -> member.id (set null)
+  due_at (dzień jako lokalna północ), status: enum meeting_action_status('open','done','cancelled'), updated_at
 ```
 
-Trasy:
+Usunięcie członka usuwa jego wiersze obecności, a w punktach agendy i zadaniach zeruje właściciela; spotkania zostają.
 
-- `/board/meetings` — lista spotkań zarządu.
-- `/board/meetings/new` — utworzenie spotkania i agendy.
-- `/board/meetings/[id]` — agenda, obecność, notatki, decyzje i action itemy.
-- `/board/meetings/[id]/edit` — edycja spotkania.
-- `/members/[id]` — sekcja z historią obecności na spotkaniach zarządu/strategicznych, widoczna zgodnie z uprawnieniami.
+#### Uprawnienia
 
-Uprawnienia:
+- Nowy zasób `meetings` (`read`, `write`; etykieta „Spotkania zarządu”) w `src/lib/permissions/catalog.ts`. Grupa „Zarząd” dostaje oba (seed i SQL na końcu migracji). Wszystko o spotkaniach widzi tylko `meetings:read`, zmienia `meetings:write`; bez widoczności per punkt.
+- Wyjątek: właściciel zadania widzi swoje otwarte zadania (tytuł, opis, termin, status — bez nazwy spotkania, agendy, notatek ani podsumowania) i może je oznaczyć jako zrobione albo otworzyć ponownie, nawet bez `meetings:read` (`listMyOpenActionItems`, `setActionItemStatus`). Nie może ich anulować, edytować ani usuwać. Zadania odwołanego spotkania znikają z pulpitu i właściciel nie może ich zmieniać (wracają, gdy spotkanie przestanie być odwołane). Dla innych osób takie zadanie „nie istnieje”. Na pulpicie karta „Twoje zadania ze spotkań” pojawia się tylko wtedy, gdy są jakieś zadania.
+- Historia obecności na profilu członka (tytuł, rodzaj, data, obecność; tylko oznaczone i nieodwołane spotkania) dla `meetings:read` i dla samej osoby.
 
-- Zarząd zarządza spotkaniami, agendami, obecnością i action itemami.
-- Członek przypisany do action itemu może aktualizować status własnego zadania, jeśli zarząd zdecyduje, że ma to być dostępne poza zarządem.
-- Dane ze spotkań strategicznych domyślnie są board-only, dopóki konkretny typ notatek nie zostanie oznaczony jako widoczny szerzej.
+#### Trasy i działanie
+
+- `/board/meetings` — lista: filtry (rodzaj, status, okres od–do, tekst), nadchodzące zaplanowane na górze (od najbliższego), reszta od najnowszych, paginacja po 15; pozycja „Spotkania” w menu dla `meetings:read`, kafelek na pulpicie z liczbą zaplanowanych.
+- `/board/meetings/new` — formularz (tytuł, rodzaj, status, data, godzina, uczestnicy, notatki); uczestnicy są domyślnie podpowiadani z aktywnej kadencji zarządu.
+- `/board/meetings/[id]` — agenda (kolejność strzałkami w górę/w dół, osoba prowadząca, decyzje, znacznik „wymaga działań”), obecność (przyciski obecny/nieobecny/usprawiedliwiony, „oznacz pozostałych jako obecnych”, dodawanie i usuwanie uczestników), zadania (właściciel, termin, status, opcjonalny punkt agendy; po terminie oznaczone na czerwono), notatki. `/board/meetings/[id]/edit` — edycja; usunięcie spotkania wymaga potwierdzenia.
+- `/board/meetings/report` — raport dla wybranej kadencji (domyślnie aktywnej) albo własnego okresu: frekwencja osób wg rodzaju spotkania (obecności / spotkania, na których osoba była na liście, i odsetek spośród oznaczonych), otwarte i przeterminowane zadania, decyzje wymagające działań. Spotkania odwołane nie są liczone w niczym. Do frekwencji i liczby spotkań wchodzą tylko spotkania, które już się zaczęły albo są odbyte; zadania i decyzje bez tego ograniczenia. Okres kadencji bez dat obejmuje wszystkie spotkania; zadania i decyzje są brane ze spotkań z wybranego okresu.
+- Data i godzina to czas ścienny w Europe/Warsaw niezależnie od strefy serwera i przeglądarki (`src/lib/meetings/datetime.ts`); godzina pominięta przy zmianie czasu wiosną przesuwa się do przodu (02:30 → 03:30). Terminy zadań to dni (`form-dates`).
+- Ochrona przed nieaktualnym formularzem (`loadedUpdatedAt`) dla spotkania, punktu agendy i zadania, jak w projektach i członkach.
+
+#### Przyjęte domyślne decyzje
+
+Granularność widoczności: całe spotkanie (bez widoczności per punkt). Typy spotkań i statusów jak w modelu; „wymaga działań” to zwykła flaga logiczna. Kolejność agendy bez biblioteki przeciągania. Notatki, podsumowanie i opisy to zwykły tekst (bez Markdowna).
+
+#### Zostaje otwarte
+
+- Brak powiadomień o zbliżających się terminach zadań.
+- Brak szerszej widoczności wybranych typów spotkań (strategiczne są tak samo tylko dla zarządu).
+- Flaga „wymaga działań” nie ma stanu „załatwione” — znika razem z odznaczeniem w punkcie.
+- API/MCP nie obejmują jeszcze spotkań.
 
 ---
 
@@ -999,7 +998,6 @@ Do zbadania przed planowaniem szczegółów:
 - Jaki jest faktyczny cel „grupki" w onboardingu?
 - Jakie tech-stacki/template-repo mają być dostępne przy tworzeniu nowego projektu (Faza 9)?
 - Bezpośrednie API Eventownika (Faza 4.2) — wymaga kluczy API/webhooków po stronie Eventownika.
-- Czy notatki ze spotkań zarządu mają mieć granularną widoczność per punkt agendy, czy wystarczy widoczność całego spotkania?
 - Jaki domyślny poziom dostępu do dysku współdzielonego koła (`writer` / `fileOrganizer`) i czy członkowie honorowi mają go zachować (Faza 7)?
 - Jakie dane ma zawierać `.github-private` (pełna lista członków? kontakty?) i kto z zespołu ma trafiać do sekcji README — wszyscy czy tylko osoby z `show_on_website` (Faza 8)?
 - Gdzie przechowywać zdjęcia członków po odejściu od Directusa (Faza 8)?

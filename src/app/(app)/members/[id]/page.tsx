@@ -10,6 +10,7 @@ import { ActivityTimeline } from "@/components/activity-timeline";
 import { DeleteButton } from "@/components/delete-button";
 import { GithubConnectCard } from "@/components/github/github-connect-card";
 import { GithubLinkNotice } from "@/components/github/github-link-notice";
+import { MemberAttendanceCard } from "@/components/meetings/member-attendance-card";
 import { MemberActivityCard } from "@/components/members/member-activity-card";
 import { MemberContactPills } from "@/components/members/member-contact-pills";
 import { RoleManager } from "@/components/members/role-manager";
@@ -29,12 +30,14 @@ import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
 import { loadGithubMemberWarnings } from "@/lib/access/providers/github-warnings";
 import { getMemberAccess, listIntegrationProviders } from "@/lib/access/views";
+import { loadActor } from "@/lib/actor";
 import { getCurrentMember } from "@/lib/current-member";
 import { isGithubOAuthConfigured } from "@/lib/github-oauth";
 import {
   fallbackActivityTitle,
   getMemberDailyActivity,
 } from "@/lib/integrations/github-activity";
+import { getMemberAttendanceHistory } from "@/lib/meetings/queries";
 import { buildProjectHistory } from "@/lib/members/project-history";
 import { listActiveMembersWithoutTeam } from "@/lib/members/team-info";
 import {
@@ -138,6 +141,18 @@ export default async function MemberProfilePage({
         db.query.section.findMany({ orderBy: asc(section.name) }),
       ])
     : [[], [], []];
+
+  // Only for board readers of meetings and the person themselves.
+  const canSeeAttendance =
+    permissions !== null &&
+    (can(permissions, "meetings", "read") || permissions.memberId === id);
+  const attendance =
+    currentMember !== null && canSeeAttendance
+      ? await getMemberAttendanceHistory(
+          await loadActor(currentMember.id, "ui"),
+          id,
+        )
+      : null;
 
   const memberAccess =
     permissions === null ? [] : await getMemberAccess(id, permissions);
@@ -426,6 +441,8 @@ export default async function MemberProfilePage({
           </CardContent>
         </Card>
       ) : null}
+
+      {attendance === null ? null : <MemberAttendanceCard rows={attendance} />}
 
       <Card size="sm">
         <CardHeader>

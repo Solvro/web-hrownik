@@ -1,6 +1,7 @@
 import {
   BookOpen,
   Building2,
+  CalendarDays,
   FolderKanban,
   KeyRound,
   Shapes,
@@ -44,6 +45,12 @@ export const appNavItems: {
     label: "Zarządy",
     icon: Building2,
     requiredGrant: { resource: "boards", action: "read" },
+  },
+  {
+    href: "/board/meetings",
+    label: "Spotkania",
+    icon: CalendarDays,
+    requiredGrant: { resource: "meetings", action: "read" },
   },
   { href: "/sections", label: "Sekcje", icon: Shapes },
   { href: "/projects", label: "Projekty", icon: FolderKanban },

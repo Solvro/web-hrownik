@@ -23,6 +23,12 @@ import {
   knowledgeArticleTag,
   knowledgeTag,
 } from "./knowledge";
+import {
+  boardMeeting,
+  boardMeetingActionItem,
+  boardMeetingAgendaItem,
+  boardMeetingAttendee,
+} from "./meetings";
 import { member, memberEmail, memberHrNote } from "./members";
 import { project, projectStatus, team, teamMember } from "./projects";
 import { memberRecruitment } from "./recruitment";
@@ -369,6 +375,33 @@ export const knowledgeArticleTagRelations = relations(
   }),
 );
 
+export const boardMeetingRelations = relations(
+  boardMeeting,
+  ({ one, many }) => ({
+    createdBy: one(member, {
+      fields: [boardMeeting.createdByMemberId],
+      references: [member.id],
+    }),
+    attendees: many(boardMeetingAttendee),
+    agendaItems: many(boardMeetingAgendaItem),
+    actionItems: many(boardMeetingActionItem),
+  }),
+);
+
+export const boardMeetingAttendeeRelations = relations(
+  boardMeetingAttendee,
+  ({ one }) => ({
+    meeting: one(boardMeeting, {
+      fields: [boardMeetingAttendee.meetingId],
+      references: [boardMeeting.id],
+    }),
+    member: one(member, {
+      fields: [boardMeetingAttendee.memberId],
+      references: [member.id],
+    }),
+  }),
+);
+
 export const budgetRelations = relations(budget, ({ one, many }) => ({
   project: one(project, {
     fields: [budget.projectId],
@@ -394,3 +427,35 @@ export const budgetEntryRelations = relations(budgetEntry, ({ one }) => ({
     references: [budgetCategory.id],
   }),
 }));
+
+export const boardMeetingAgendaItemRelations = relations(
+  boardMeetingAgendaItem,
+  ({ one }) => ({
+    meeting: one(boardMeeting, {
+      fields: [boardMeetingAgendaItem.meetingId],
+      references: [boardMeeting.id],
+    }),
+    owner: one(member, {
+      fields: [boardMeetingAgendaItem.ownerMemberId],
+      references: [member.id],
+    }),
+  }),
+);
+
+export const boardMeetingActionItemRelations = relations(
+  boardMeetingActionItem,
+  ({ one }) => ({
+    meeting: one(boardMeeting, {
+      fields: [boardMeetingActionItem.meetingId],
+      references: [boardMeeting.id],
+    }),
+    agendaItem: one(boardMeetingAgendaItem, {
+      fields: [boardMeetingActionItem.agendaItemId],
+      references: [boardMeetingAgendaItem.id],
+    }),
+    owner: one(member, {
+      fields: [boardMeetingActionItem.ownerMemberId],
+      references: [member.id],
+    }),
+  }),
+);
