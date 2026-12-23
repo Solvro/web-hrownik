@@ -260,13 +260,9 @@ export default async function ProjectPage({
       <ProjectLinkPills
         productionUrl={projectRow.productionUrl}
         driveFolderUrl={projectRow.driveFolderUrl}
+        projectCardUrl={projectRow.projectCardDriveUrl}
         reportUrl={
-          projectRow.status === "completed"
-            ? projectRow.reportDriveUrl
-            : projectRow.projectCardDriveUrl
-        }
-        reportLabel={
-          projectRow.status === "completed" ? "Sprawozdanie" : "Karta projektu"
+          projectRow.status === "completed" ? projectRow.reportDriveUrl : null
         }
         repositories={projectRow.repositories.map((repo) => ({
           id: repo.id,
