@@ -132,11 +132,16 @@ describe("member hints", () => {
   it("looks up only unlinked server accounts", async () => {
     const owner = await createTestMember("Zajęty", "active");
     await linkAccount(provider, owner, "1", []);
-    await linkAccount(provider, null, "2", []);
+    await linkAccount(provider, null, "2", [provider.root]);
+    // Left the server: neither matched nor suggested.
+    await linkAccount(provider, null, "3", []);
 
     const result = await lookupDiscordAccounts("user-2", "");
     expect(result.exact?.handle).toBe("user-2");
     const linked = await lookupDiscordAccounts("user-1", "");
     expect(linked.exact).toBeNull();
+    const left = await lookupDiscordAccounts("user-3", "");
+    expect(left.exact).toBeNull();
+    expect(left.candidates).toEqual([]);
   });
 });

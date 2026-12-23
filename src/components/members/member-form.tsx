@@ -127,6 +127,8 @@ export function MemberForm({
     (DiscordLookupResult & { canLink: boolean }) | null
   >(null);
   const lookupToken = useRef(0);
+  // The name the shown result belongs to; the same name is never looked up twice.
+  const lookedUpName = useRef<string | null>(null);
   const confirmAccess = useAccessConfirmedSubmit();
 
   const memberSelfEditResolver: Resolver<
@@ -212,6 +214,11 @@ export function MemberForm({
     setSubmitSuccess(false);
     const isStillHere = confirmAccess.trackPage();
     try {
+      // Enter without leaving the field skips the blur: look the name up now
+      // and let the person see the result before anything is saved.
+      if (mode === "create" && (await lookupDiscord())) {
+        return;
+      }
       if (mode === "create") {
         const values = memberFormSchema.parse(submittedValues);
         const result = await confirmAccess.run({
@@ -250,25 +257,47 @@ export function MemberForm({
     }
   }
 
-  async function lookupDiscord() {
-    if (!discordLookup || mode !== "create") {
-      return;
+  function discordName() {
+    return (form.getValues("discordHandleHint") ?? "").trim();
+  }
+
+  /** Typing makes the found account stale: forget it and ignore late answers. */
+  function forgetDiscordMatch() {
+    lookupToken.current += 1;
+    lookedUpName.current = null;
+    setDiscordMatch(null);
+    form.setValue("discordAccountId", "");
+  }
+
+  /** Returns whether anything was found and is now shown for confirmation. */
+  async function lookupDiscord(): Promise<boolean> {
+    const handle = discordName();
+    if (!discordLookup || mode !== "create" || handle === "") {
+      return false;
+    }
+    if (lookedUpName.current === handle) {
+      return false;
     }
     const token = ++lookupToken.current;
-    const { discordHandleHint: handle = "", fullName } = form.getValues();
-    form.setValue("discordAccountId", "");
     try {
-      const result = await findDiscordAccountsForNewMember(handle, fullName);
-      if (token === lookupToken.current) {
-        setDiscordMatch(result);
-        // Confirmed by default, like the other suggested actions.
-        if (result.exact !== null && result.canLink) {
-          form.setValue("discordAccountId", result.exact.id);
-        }
+      const result = await findDiscordAccountsForNewMember(
+        handle,
+        form.getValues("fullName"),
+      );
+      if (token !== lookupToken.current) {
+        return false;
       }
+      lookedUpName.current = handle;
+      setDiscordMatch(result);
+      // Confirmed by default, like the other suggested actions.
+      form.setValue(
+        "discordAccountId",
+        result.exact !== null && result.canLink ? result.exact.id : "",
+      );
+      return result.exact !== null || result.candidates.length > 0;
     } catch {
       // A hint only: failing to look up must not get in the way of saving.
-      setDiscordMatch(null);
+      return false;
     }
   }
 
@@ -419,6 +448,10 @@ export function MemberForm({
                   id={field.name}
                   disabled={!fullAccess || isOwnProfile}
                   aria-invalid={fieldState.invalid}
+                  onChange={(event) => {
+                    field.onChange(event);
+                    forgetDiscordMatch();
+                  }}
                   onBlur={() => {
                     field.onBlur();
                     void lookupDiscord();

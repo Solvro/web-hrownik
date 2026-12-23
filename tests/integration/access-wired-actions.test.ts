@@ -207,7 +207,10 @@ describe("actions changing expected access", () => {
 
     it("links a found Discord account and offers no invitation", async () => {
       const foundId = await linkAccount(discord, null, "77", [discord.root]);
-      const form = memberForm({ discordAccountId: foundId });
+      const form = memberForm({
+        discordAccountId: foundId,
+        discordHandleHint: "user-77",
+      });
 
       const preview = await previewCreateMember(form);
       expect(operationsOf(preview)).toEqual([]);
@@ -221,6 +224,41 @@ describe("actions changing expected access", () => {
         where: eq(externalAccount.id, foundId),
       });
       expect(linked?.memberId).toBe(result.id);
+    });
+
+    it("refuses an account that no longer fits the submitted name", async () => {
+      const foundId = await linkAccount(discord, null, "77", [discord.root]);
+      const botId = await linkAccount(discord, null, "78", [discord.root]);
+      const ignoredId = await linkAccount(discord, null, "79", [discord.root]);
+      const leftId = await linkAccount(discord, null, "80", []);
+      await db
+        .update(externalAccount)
+        .set({ isBot: true })
+        .where(eq(externalAccount.id, botId));
+      await db
+        .update(externalAccount)
+        .set({ disposition: "ignored" })
+        .where(eq(externalAccount.id, ignoredId));
+      const attempts = [
+        { id: foundId, name: "user-anna" },
+        { id: foundId, name: "" },
+        { id: botId, name: "user-78" },
+        { id: ignoredId, name: "user-79" },
+        { id: leftId, name: "user-80" },
+        { id: janAccountId, name: "user-1" },
+      ];
+      for (const { id, name } of attempts) {
+        await expect(
+          createMember(
+            memberForm({ discordAccountId: id, discordHandleHint: name }),
+          ),
+        ).rejects.toThrow();
+      }
+      expect(
+        await db.query.member.findFirst({
+          where: eq(member.fullName, "Nowa Osoba"),
+        }),
+      ).toBeUndefined();
     });
 
     it("refuses to link the account without integration rights", async () => {

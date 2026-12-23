@@ -6,6 +6,7 @@ import { externalAccount } from "@/db/schema/access";
 import { member, memberEmail } from "@/db/schema/members";
 import { roleAssignment } from "@/db/schema/roles";
 import { linkAccountToMember } from "@/lib/access/accounts";
+import { requireLinkableDiscordAccount } from "@/lib/access/discord-lookup";
 import type { PreparedChange } from "@/lib/access/prepared-change";
 import { resolveGithubAccount } from "@/lib/access/providers/github-identity";
 import { recordGithubLoginCheck } from "@/lib/access/providers/github-missing-logins";
@@ -317,6 +318,11 @@ export async function prepareCreateMember(
       roleAssignments,
     });
     if (discordAccountId !== null) {
+      await requireLinkableDiscordAccount(
+        tx,
+        discordAccountId,
+        values.discordHandleHint ?? "",
+      );
       await assertCanLinkAccounts(tx, actor.permissions.memberId, created.id);
       await linkAccountToMember(
         tx,

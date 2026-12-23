@@ -500,7 +500,6 @@ Odpowiadające reguły: `member_status ≠ inactive` → `github_org`, `drive` (
 
 - Powiązanie konta integracji i logowanie do HRownika mają osobne uprawnienia oraz kryteria akceptacji. Samodzielne powiązanie i wymiana konta Discord pozostają poza MVP.
 - Zarząd może powiązać konto ręcznie (z inwentarza albo wpisując handle, weryfikowany u platformy).
-- **Samodzielne powiązanie Discorda jest zablokowane po stronie serwera**: powiązanie, wymiana i odłączenie własnego konta Discord przez akcje integracji są odrzucane (`assertCanChangeOwnDiscordLink`), chyba że ktoś jest jedyną osobą z najwyższą rangą. Samodzielne powiązanie GitHuba przez OAuth zostaje.
 
 ### Wskazówki dla członków (zrobione)
 
