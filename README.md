@@ -109,3 +109,63 @@ curl -X POST -H "Authorization: Bearer $CRON_SECRET" "$NEXT_PUBLIC_APP_URL/api/v
 1. Deploy with the variables above and run the migrations.
 2. Run the first scan (`access-scan`).
 3. Review the discovered accounts, proposed mappings and rules in the integration settings before applying anything. Nothing is changed on Discord or GitHub until you confirm a diff.
+
+## API and MCP
+
+Both use keys from **Ustawienia → Klucze API**, sent as `Authorization: Bearer hrk_…`. A key's own access is either read-only or read and write. Writes act on behalf of the member who created the key, with their current permissions. Reads, like the app's pages, show the club's data to any key; only e-mails and HR notes (and, over MCP, the student index and Discord name) need a write key whose owner manages members.
+
+### REST
+
+`GET` endpoints under `/api/v1` (`/members`, `/projects`, `/sections`, `/boards`, `/roles`) work with any key. Write endpoints use `POST` to create and `PATCH` to edit, and need a write key. Permanent deletion is only available in the app.
+
+| Request                                                  | Same as MCP tool                        |
+| -------------------------------------------------------- | --------------------------------------- |
+| `POST /members`, `PATCH /members/:id`                    | `create_member`, `update_member`        |
+| `POST /role-assignments`, `PATCH /role-assignments/:id`  | `assign_role`, `update_role_assignment` |
+| `POST /sections`, `PATCH /sections/:id`                  | `create_section`, `update_section`      |
+| `POST /projects`, `PATCH /projects/:id`                  | `create_project`, `update_project`      |
+| `POST /projects/:id/teams`, `PATCH /teams/:id`           | `create_team`, `update_team`            |
+| `POST /teams/:id/members`, `PATCH /team-memberships/:id` | `add_team_member`, `update_team_member` |
+
+The body is that tool's input without the ID from the path. `GET /api/v1/commands` returns every endpoint with the JSON schema of its body. For example, putting someone in a section:
+
+```bash
+curl -X POST "$NEXT_PUBLIC_APP_URL/api/v1/role-assignments" \
+  -H "Authorization: Bearer hrk_…" -H "Content-Type: application/json" \
+  -d '{"memberId":"…","roleDefinitionId":"<„członek” from /roles?scope=section>","sectionId":"…"}'
+```
+
+Edits need the IDs of existing assignments. Read them with `include`, e.g. `GET /members/:id?include=roleAssignments,teamMemberships`, `GET /sections/:id?include=roleAssignments` (section membership is the „członek” role; `include=members` reads an old table that is no longer written), `GET /projects/:id?include=teams.members` or `GET /boards/active?include=roleAssignments`.
+
+An edit changes only the fields you send; `null` clears a field. `emails` replaces the whole list; `GET /members/:id` shows it to keys that may edit it. A project's `endedAt` from REST reads only counts while its `status` is `completed` (a reopened project keeps the date of its last completion). Writes take days (`YYYY-MM-DD`, Europe/Warsaw); REST reads return timestamps, so convert them to Europe/Warsaw before taking the day. Run the server with `TZ=Europe/Warsaw` so stored days match. A role works as soon as it is saved, so start and end dates can't be in the future, except for roles in an upcoming board term. Such a role can be withdrawn before it starts by sending only an end date of today.
+
+A change that affects Discord or GitHub answers `428` and saves nothing. The response lists the platform changes. Repeat the same request with a decision for each platform:
+
+```json
+{
+  "name": "…",
+  "confirmation": {
+    "platforms": {
+      "github": { "apply": true, "fingerprint": "<from the response>" },
+      "discord": { "apply": false }
+    }
+  }
+}
+```
+
+### MCP
+
+The MCP server is at `/api/v1/mcp` (Streamable HTTP). Every write endpoint is also a tool, next to tools for searching and reading. A read-only key doesn't see the write tools.
+
+```bash
+claude mcp add --transport http hrownik "$NEXT_PUBLIC_APP_URL/api/v1/mcp" \
+  --header "Authorization: Bearer hrk_…"
+```
+
+The client has to support custom headers; OAuth isn't available.
+
+### Adding an operation
+
+1. Put the permission check, validation and database change in `src/lib/<domain>/operations.ts` and call it from the server action.
+2. Describe it with `defineCommand` in `src/lib/api/commands/` and add it to `WRITE_COMMANDS`. This makes it an MCP tool.
+3. Add a REST route that calls `handleCommand`.
