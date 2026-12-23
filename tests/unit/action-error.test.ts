@@ -130,6 +130,20 @@ describe("describeActionError", () => {
     });
   });
 
+  it("keeps the link in a refusal written for the person", () => {
+    const message =
+      "Repozytorium Solvro/x mogło jednak powstać (https://github.com/Solvro/x). Nie twórz go ponownie.";
+    expect(
+      describeActionError(new OperationError("conflict", message)),
+    ).toEqual({
+      title: "Nie udało się wykonać operacji",
+      description: message,
+    });
+    expect(describeActionError(new Error(`oops ${message}`)).title).toBe(
+      "Coś poszło nie tak",
+    );
+  });
+
   it("shows a refusal whose message production stripped", () => {
     const { digest } = new OperationError(
       "conflict",

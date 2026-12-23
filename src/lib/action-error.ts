@@ -220,11 +220,13 @@ export function describeActionError(error: unknown): ActionErrorMessage {
     }
   }
 
+  // A refusal is written by hand for the person, so a link in it is meant.
+  const intentional = refusalMessage(error) !== null;
   const isUserFacing =
     // Our "Nie znaleziono …" messages often have no Polish diacritics.
     (polishLetters.test(message) || /^nie znaleziono\s/iu.test(message)) &&
-    !technicalMarkers.test(message) &&
-    message.length <= 300;
+    (intentional || !technicalMarkers.test(message)) &&
+    message.length <= (intentional ? 500 : 300);
   if (!isUserFacing) {
     return genericActionError;
   }

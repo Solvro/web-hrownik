@@ -274,10 +274,16 @@ function DialogBody(props: Props & { onClose: () => void }) {
     return (
       <>
         <DialogHeader>
-          <DialogTitle>Utworzyć repozytorium na GitHubie?</DialogTitle>
+          <DialogTitle>
+            {props.mode === "collect"
+              ? "Repozytorium do utworzenia"
+              : "Utworzyć repozytorium na GitHubie?"}
+          </DialogTitle>
           <DialogDescription>
-            To zostanie utworzone. HRownik nigdy nie usuwa ani nie nadpisuje
-            repozytoriów.
+            {props.mode === "collect"
+              ? "Powstanie dopiero po zapisaniu projektu. "
+              : "To zostanie utworzone. "}
+            HRownik nigdy nie usuwa ani nie nadpisuje repozytoriów.
           </DialogDescription>
         </DialogHeader>
         <PlanSummary plan={plan} projectVisibility={props.projectVisibility} />
