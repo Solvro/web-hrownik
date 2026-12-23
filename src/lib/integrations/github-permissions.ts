@@ -23,10 +23,11 @@ function isRepoPermission(value: string | undefined): value is RepoPermission {
   return PERMISSION_ORDER.includes(value as RepoPermission);
 }
 
-export function highestPermission(
+/** Null when neither the flags nor the role name say what is allowed. */
+export function statedPermission(
   permissions: Partial<Record<RepoPermission, boolean>> | undefined,
   roleName: string | undefined,
-): RepoPermission {
+): RepoPermission | null {
   const fromFlags = PERMISSION_ORDER.find(
     (level) => permissions?.[level] === true,
   );
@@ -34,5 +35,12 @@ export function highestPermission(
     return fromFlags;
   }
   const normalized = normalizeRoleName(roleName);
-  return isRepoPermission(normalized) ? normalized : "pull";
+  return isRepoPermission(normalized) ? normalized : null;
+}
+
+export function highestPermission(
+  permissions: Partial<Record<RepoPermission, boolean>> | undefined,
+  roleName: string | undefined,
+): RepoPermission {
+  return statedPermission(permissions, roleName) ?? "pull";
 }

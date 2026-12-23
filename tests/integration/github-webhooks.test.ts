@@ -12,7 +12,11 @@ import { invalidateGithubClient } from "@/lib/integrations/github";
 import * as githubOrg from "@/lib/integrations/github-org";
 import { handleGithubWebhook } from "@/lib/integrations/github-webhooks";
 
-import { createTestMember, resetAccessTables } from "./access-helpers";
+import {
+  createTestMember,
+  insertRule,
+  resetAccessTables,
+} from "./access-helpers";
 
 vi.mock("@/lib/integrations/github-org", async (importOriginal) => {
   const original =
@@ -268,6 +272,10 @@ describe("gitHub webhooks update the snapshot", () => {
   });
 
   it("keeps the team's repository permission from the payload", async () => {
+    await insertRule(
+      { provider: "github", kind: "github_team", id: "7" },
+      { subjectType: "member_status", statuses: ["active"], level: "member" },
+    );
     await sendTeamRepo("added_to_repository", {
       id: 90,
       permissions: { pull: true, push: true, admin: false },
@@ -284,8 +292,38 @@ describe("gitHub webhooks update the snapshot", () => {
     await sendTeamRepo("added_to_repository", { id: 91 });
     expect(await repoPermissions()).toEqual(["7|90|maintain"]);
 
+    // Flags that grant nothing say nothing about the level.
+    await sendTeamRepo("added_to_repository", {
+      id: 92,
+      permissions: { pull: false, push: false },
+    });
+    expect(await repoPermissions()).toEqual(["7|90|maintain"]);
+
     await sendTeamRepo("removed_from_repository", { id: 90 });
     expect(await repoPermissions()).toEqual([]);
+  });
+
+  it("stores permissions only for teams the scan reads", async () => {
+    const added = { id: 90, permissions: { push: true } };
+    await sendTeamRepo("added_to_repository", added);
+    expect(await repoPermissions()).toEqual([]);
+
+    // The parent of a managed team is read by the scan, for inheritance.
+    await insertRule(
+      { provider: "github", kind: "github_team", id: "8" },
+      { subjectType: "member_status", statuses: ["active"], level: "member" },
+    );
+    await handleGithubWebhook("team", {
+      action: "created",
+      organization,
+      team,
+    });
+    await db
+      .update(accessTarget)
+      .set({ parentExternalId: "7" })
+      .where(eq(accessTarget.externalId, "8"));
+    await sendTeamRepo("added_to_repository", added);
+    expect(await repoPermissions()).toEqual(["7|90|push"]);
   });
 
   it("keeps the account link when its app authorization is revoked", async () => {

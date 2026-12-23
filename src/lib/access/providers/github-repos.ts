@@ -1,5 +1,5 @@
 import { RequestError } from "@octokit/request-error";
-import { and, eq } from "drizzle-orm";
+import { and, eq, lt } from "drizzle-orm";
 
 import type { DatabaseExecutor, Transaction } from "@/db";
 import { db } from "@/db";
@@ -175,14 +175,26 @@ export async function collectRepoSnapshot(
   }
 }
 
-/** Replaces the team → repository snapshot inside the scan's transaction. */
+/**
+ * Replaces the team → repository snapshot inside the scan's transaction,
+ * keeping rows a webhook wrote after the scan started reading. As with
+ * memberships, a webhook removal during the scan can be undone until the next.
+ */
 export async function persistTeamRepos(
   tx: Transaction,
   rows: readonly TeamRepoRow[],
+  scanStartedAt: Date,
 ): Promise<void> {
-  await tx.delete(githubTeamRepoPermission);
+  await tx
+    .delete(githubTeamRepoPermission)
+    .where(lt(githubTeamRepoPermission.seenAt, scanStartedAt));
   if (rows.length > 0) {
-    await tx.insert(githubTeamRepoPermission).values([...rows]);
+    // Set here, not by the column default, to compare with the same clock.
+    const seenAt = new Date();
+    await tx
+      .insert(githubTeamRepoPermission)
+      .values(rows.map((row) => ({ ...row, seenAt })))
+      .onConflictDoNothing();
   }
 }
 

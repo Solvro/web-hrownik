@@ -10,6 +10,7 @@ import {
 import { member } from "@/db/schema/members";
 import { targetLabel } from "@/lib/access/describe";
 import { getDiscrepancies } from "@/lib/access/discrepancies";
+import type { Discrepancy } from "@/lib/access/types";
 import { loadTargetLabels } from "@/lib/access/views";
 import { normalizeGithubLogin } from "@/lib/integrations/github-members";
 
@@ -26,7 +27,14 @@ const IN_ORG_STATUSES = new Set(["new", "active", "honorary"]);
  */
 export async function loadGithubMemberWarnings(
   memberId?: string,
-  { teams: includeTeams = true }: { teams?: boolean } = {},
+  {
+    teams: includeTeams = true,
+    discrepancies,
+  }: {
+    teams?: boolean;
+    /** Already computed ones covering these members, to not compute twice. */
+    discrepancies?: readonly Discrepancy[];
+  } = {},
 ): Promise<Record<string, string[]>> {
   const [rows, orgRows, teamDifferences] = await Promise.all([
     db
@@ -50,7 +58,7 @@ export async function loadGithubMemberWarnings(
       .from(externalMembership)
       .where(eq(externalMembership.targetKind, "github_org")),
     includeTeams
-      ? loadTeamDifferences(memberId)
+      ? loadTeamDifferences(memberId, discrepancies)
       : new Map<string, Set<string>>(),
   ]);
   // Without a scan every linked member would look absent.
@@ -99,9 +107,10 @@ export async function loadGithubMemberWarnings(
  */
 async function loadTeamDifferences(
   memberId?: string,
+  computed?: readonly Discrepancy[],
 ): Promise<Map<string, Set<string>>> {
   const [discrepancies, labels] = await Promise.all([
-    getDiscrepancies({ provider: "github", memberId }),
+    computed ?? getDiscrepancies({ provider: "github", memberId }),
     loadTargetLabels("github"),
   ]);
   const teams = new Map<string, Set<string>>();

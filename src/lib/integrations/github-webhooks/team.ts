@@ -4,8 +4,9 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { accessTarget, externalMembership } from "@/db/schema/access";
 import { githubTeamRepoPermission } from "@/db/schema/github";
+import { isScannedRepoTeam } from "@/lib/access/providers/github";
 import type { RepoPermission } from "@/lib/integrations/github-org";
-import { highestPermission } from "@/lib/integrations/github-permissions";
+import { statedPermission } from "@/lib/integrations/github-permissions";
 import { isOwnOrganization } from "@/lib/integrations/github-webhooks/accounts";
 
 /**
@@ -24,10 +25,14 @@ async function storeRepoPermission(
   if (repository?.permissions === undefined) {
     return;
   }
-  const values = {
-    permission: highestPermission(repository.permissions, repository.role_name),
-    seenAt: new Date(),
-  };
+  const permission = statedPermission(
+    repository.permissions,
+    repository.role_name,
+  );
+  if (permission === null || !(await isScannedRepoTeam(teamId))) {
+    return;
+  }
+  const values = { permission, seenAt: new Date() };
   await db
     .insert(githubTeamRepoPermission)
     .values({ teamId, repoId: String(repository.id), ...values })

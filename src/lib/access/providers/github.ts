@@ -468,6 +468,47 @@ async function loadReferencedTeamIds(): Promise<Set<string>> {
   return new Set(rows.map(({ id }) => id));
 }
 
+/**
+ * Whether a full scan reads the team's repositories: a managed team or an
+ * ancestor of one.
+ */
+export async function isScannedRepoTeam(teamId: string): Promise<boolean> {
+  const [referenced, teams] = await Promise.all([
+    loadReferencedTeamIds(),
+    db
+      .select()
+      .from(accessTarget)
+      .where(
+        and(
+          eq(accessTarget.provider, "github"),
+          eq(accessTarget.kind, "github_team"),
+          isNull(accessTarget.deletedAt),
+        ),
+      ),
+  ]);
+  const parents = new Map(
+    teams.map((row) => [row.externalId, row.parentExternalId]),
+  );
+  const seen = new Set<string>();
+  return teams
+    .filter(
+      (row) => referenced.has(row.externalId) || row.label === KN_SOLVRO_TEAM,
+    )
+    .some((row) => {
+      for (
+        let current: string | null | undefined = row.externalId;
+        current !== null && current !== undefined && !seen.has(current);
+        current = parents.get(current)
+      ) {
+        if (current === teamId) {
+          return true;
+        }
+        seen.add(current);
+      }
+      return false;
+    });
+}
+
 /** Stored teams whose membership matters for planning: those referenced by rules plus "KN Solvro". */
 async function loadManagedTeams(): Promise<
   { id: string; slug: string; label: string }[]
@@ -623,6 +664,7 @@ function orgMembershipOf(
 async function persistGithubScan(
   tx: Transaction,
   result: ScanResult,
+  scanStartedAt: Date,
 ): Promise<void> {
   const accounts = await tx
     .select()
@@ -662,7 +704,7 @@ async function persistGithubScan(
       });
     }
     if (result.extra.teamRepos !== undefined) {
-      await persistTeamRepos(tx, result.extra.teamRepos);
+      await persistTeamRepos(tx, result.extra.teamRepos, scanStartedAt);
     }
   }
 }
