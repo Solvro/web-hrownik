@@ -438,6 +438,7 @@ describe("creating GitHub teams with a project or team", () => {
     expect(result).toEqual({
       redirectTo: `/projects/${slug}`,
       githubNotices: [],
+      createdRepository: null,
     });
     expect(orgTeams.map(({ name }) => name)).toEqual([slug, `${slug}-leads`]);
     expect(orgTeams[1].parentId).toBe(orgTeams[0].id);

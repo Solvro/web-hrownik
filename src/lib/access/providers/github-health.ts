@@ -85,7 +85,7 @@ export function buildGithubHealth(health: InstallationHealth): ProviderHealth {
     ),
     check(
       "repository_permissions",
-      "Uprawnienia zespołów do repozytoriów",
+      "Uprawnienia zespołów i tworzenie repozytoriów",
       missingPermissions(health, [
         ["administration", "write", "Administration (zapis)"],
       ]),

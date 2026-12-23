@@ -791,11 +791,19 @@ Pozostała część issue #11 („Dodatkowe miejsca do synchronizacji") i issue 
 - `src/app/api/v1/public/team/route.ts`, `src/components/publishing/**`,
 - `publication_target` (miejsce, ostatni commit/PR, ostatni błąd, ostatnia aktualizacja) w `src/db/schema/publishing.ts`.
 
-## Faza 9 — Szablony projektów i generowanie repo
+## Faza 9 — Szablony projektów i generowanie repo ✅ zrobione
 
-- Wybór tech-stacku przy `/projects/new` → tworzenie repo w organizacji Solvro z template repo (GitHub API `generateRepository` z template), wstępnie skonfigurowanego `@solvro/config`.
-- Wymaga katalogu znanych template-repo per stack (do ustalenia z zarządem, jakie stacki/szablony istnieją).
-- Korzysta z Fazy 6: nowe repo od razu dostaje uprawnienia zespołu projektu na GitHubie (`team_repository` + `setTeamRepoPermission`).
+- Zrobione: zarząd (`projects:write`) tworzy repozytorium w organizacji z poziomu strony projektu („Utwórz nowe repozytorium”) i przy dodawaniu projektu (ten sam dialog, projekt zapisuje się pierwszy). Liderzy projektów przycisku nie widzą, a serwer odmawia im też bezpośrednio (`planNewRepository`).
+- Katalog szablonów nie jest w HRowniku: to repozytoria organizacji oznaczone na GitHubie jako szablon (`is_template`, bez zarchiwizowanych), więc zarząd steruje nim na GitHubie (dziś Solvro/web-template i Solvro/ml-template-pytorch-research). Pokazujemy nazwę, opis i język; wybór „Puste repozytorium z plikiem README” jest zawsze dostępny, także gdy GitHub nie zwróci listy szablonów.
+- Dialog: szablon, nazwa (domyślnie slug projektu; reguły GitHuba sprawdzane na serwerze, zajętość przez GitHuba), opis, widoczność (prywatne dla projektu wewnętrznego, publiczne dla publicznego) i, przy istniejącym projekcie, zespoły z poziomem uprawnień. Przed utworzeniem pokazuje się podsumowanie („To zostanie utworzone”); publiczne repozytorium ma osobne ostrzeżenie.
+- Wykonuje się dokładnie to, co potwierdzono: serwer liczy plan jeszcze raz (szablon, nazwa, widoczność, zespoły) i porównuje jego odcisk z potwierdzonym. Zmiana widoczności lub szablonu między podglądem a kliknięciem, albo szablon, który przestał nim być, kończy się odmową z prośbą o ponowny podgląd. Przy dodawaniu projektu ta kontrola odbywa się przed zapisem projektu.
+- Wywołania: `POST /orgs/{org}/repos` (`auto_init`, README) albo `POST /repos/{template_owner}/{template_repo}/generate` (bez innych gałęzi). Obie mieszczą się w uprawnieniu Administration (zapis) aplikacji, które już jest wymagane (generowanie z szablonu czyta jeszcze szablon: Contents); README i karta zdrowia to mówią. Do GitHuba tylko tworzymy: HRownik nadal nigdy nie usuwa ani nie nadpisuje repozytoriów.
+- GitHub kopiuje pliki z szablonu już po odpowiedzi, więc repozytorium przez chwilę może być puste. Po utworzeniu nie czytamy go ponownie: używamy id i nazwy z odpowiedzi, a pobranie aktywności (w tle) błąd tylko zapisuje w logu.
+- Po utworzeniu repozytorium jest podłączone do projektu po numerycznym id (`project_repository`), zapisane w historii dostępu jak utworzone zespoły (`create_repository`, cel `github_repo`, kto, nazwa, widoczność, szablon). Uprawnienia zespołów idą zwykłą potwierdzaną ścieżką dostępu (`team_repository` + `previewAssignRepoToTeams`/`assignRepoToTeams`, jedno okno z różnicą), nie obok niej. Odmowa w tym oknie zostawia repozytorium utworzone i podłączone, bez uprawnień zespołów (komunikat). Liderzy dostają „maintain” z reguł projektu jak do tej pory.
+- Błędy: jeśli GitHub utworzy repozytorium, a podłączenie się nie uda, komunikat podaje nazwę i link oraz odsyła do Ustawienia → GitHub → Repozytoria. Powtórny submit nie tworzy drugiego repozytorium (blokada w procesie, a potem nazwa jest po prostu zajęta). Przy nowym projekcie błąd GitHuba zostawia zapisany projekt z komunikatem.
+- Bez migracji: nie potrzeba trwałego stanu, bo unikalność gwarantuje GitHub (nazwa) i indeks `project_repository`.
+- Przyjęte domyślne: wszystko wyżej, w tym brak własnego katalogu szablonów w bazie i widoczność „wewnętrzna” (internal) niedostępna.
+- Otwarte: przy nowym projekcie nie ma jeszcze zespołów, więc ich uprawnienia do nowego repozytorium nadaje się potem przy repozytorium; nadawanie liderom „maintain” na świeżo utworzonym repozytorium w tej samej chwili zostaje przy zwykłych rozbieżnościach (Faza 6). Instalacja aplikacji musi obejmować wszystkie repozytoria organizacji, inaczej aplikacja nie zobaczy nowego.
 
 ## Faza 10 — Zakończenie projektu (procedura i sprawozdanie zrobione)
 
@@ -999,7 +1007,6 @@ Do zbadania przed planowaniem szczegółów:
 
 - Czy `emailAndPassword` w better-auth zostaje na stałe (np. dla kont serwisowych) czy docelowo tylko OIDC + USOS?
 - Jaki jest faktyczny cel „grupki" w onboardingu?
-- Jakie tech-stacki/template-repo mają być dostępne przy tworzeniu nowego projektu (Faza 9)?
 - Bezpośrednie API Eventownika (Faza 4.2) — wymaga kluczy API/webhooków po stronie Eventownika.
 - Jakie dane ma zawierać `.github-private` (pełna lista członków? kontakty?) i kto z zespołu ma trafiać do sekcji README — wszyscy czy tylko osoby z `show_on_website` (Faza 8)?
 - Gdzie przechowywać zdjęcia członków po odejściu od Directusa (Faza 8)?

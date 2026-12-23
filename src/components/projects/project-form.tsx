@@ -24,6 +24,8 @@ import {
 } from "@/actions/projects";
 import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { MultiSelect } from "@/components/multi-select";
+import { CreateRepositoryDialog } from "@/components/projects/create-repository-dialog";
+import type { RepositoryTemplateOption } from "@/components/projects/create-repository-dialog";
 import { useGithubTeamsConfirm } from "@/components/projects/use-github-teams-confirm";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -64,6 +66,10 @@ import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import type { ProjectFormValues } from "@/lib/schemas/projects";
 import { projectFormWithDatesSchema } from "@/lib/schemas/projects";
+import {
+  defaultRepositoryVisibility,
+  newRepositoryVisibilityLabels,
+} from "@/lib/schemas/repositories";
 import { showActionError } from "@/lib/show-action-error";
 
 function slugify(value: string) {
@@ -88,6 +94,7 @@ export function ProjectForm({
   projectRoleDefinitions = [],
   defaultValues,
   canCreateGithubTeams = false,
+  newRepositoryTemplates = null,
 }: (
   | { mode?: "create"; assignmentAccess?: never }
   | { mode: "edit"; assignmentAccess: RoleAssignmentAccess }
@@ -107,6 +114,11 @@ export function ProjectForm({
   defaultValues?: ProjectFormValues;
   /** Offer creating the project's GitHub teams when adding it. */
   canCreateGithubTeams?: boolean;
+  /** Offer creating a repository when adding the project (the board only). */
+  newRepositoryTemplates?: {
+    templates: RepositoryTemplateOption[];
+    failed: boolean;
+  } | null;
 }) {
   const router = useRouter();
   const githubTeams = useGithubTeamsConfirm();
@@ -151,6 +163,11 @@ export function ProjectForm({
   const suggestedSlug = slugify(projectName);
   const status = form.watch("status");
   const selectedRepoIds = form.watch("repositoryIds");
+  const newRepository = form.watch("newRepository");
+  // Confirmed in the dialog; the server compares it with what it would create.
+  const [repositoryFingerprint, setRepositoryFingerprint] = useState<
+    string | null
+  >(null);
   const suggestedRepoOptions = repoOptions.filter(
     (repo) =>
       !selectedRepoIds.includes(repo.value) &&
@@ -199,13 +216,19 @@ export function ProjectForm({
           createGithubTeams = answer;
         }
         // Returns only when there is a GitHub result to report.
-        const created = await createProject(values, { createGithubTeams });
+        const created = await createProject(values, {
+          createGithubTeams,
+          newRepositoryFingerprint: repositoryFingerprint ?? undefined,
+        });
         if (created.githubNotices.length > 0) {
-          toast.error("Projekt zapisany, ale sprawdź zespoły na GitHubie", {
+          toast.error("Projekt zapisany, ale sprawdź GitHuba", {
             description: created.githubNotices.join(" "),
           });
         } else if (createGithubTeams) {
           toast.success("Utworzono zespoły na GitHubie");
+        }
+        if (created.createdRepository !== null) {
+          toast.success(`Utworzono repozytorium ${created.createdRepository}`);
         }
         setNavigating(true);
         form.reset(values);
@@ -599,6 +622,58 @@ export function ProjectForm({
               </Field>
             )}
           />
+          {mode === "create" && newRepositoryTemplates !== null ? (
+            <Field>
+              <FieldLabel>Nowe repozytorium</FieldLabel>
+              {newRepository === undefined ? (
+                <div>
+                  <CreateRepositoryDialog
+                    mode="collect"
+                    templates={newRepositoryTemplates.templates}
+                    templatesFailed={newRepositoryTemplates.failed}
+                    defaultName={slug}
+                    defaultVisibility={defaultRepositoryVisibility(
+                      form.watch("visibility"),
+                    )}
+                    onConfirmed={(values, fingerprint) => {
+                      setRepositoryFingerprint(fingerprint);
+                      form.setValue("newRepository", values, {
+                        shouldDirty: true,
+                      });
+                    }}
+                  />
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 rounded-md border p-2 text-sm">
+                  <span className="min-w-0 flex-1 wrap-anywhere">
+                    Powstanie repozytorium {newRepository.name} (
+                    {newRepositoryVisibilityLabels[
+                      newRepository.visibility
+                    ].toLowerCase()}
+                    ).
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setRepositoryFingerprint(null);
+                      form.setValue("newRepository", undefined, {
+                        shouldDirty: true,
+                      });
+                    }}
+                  >
+                    <X aria-hidden="true" data-icon="inline-start" />
+                    Usuń
+                  </Button>
+                </div>
+              )}
+              <FieldDescription>
+                Powstanie dopiero po zapisaniu projektu. Gdy GitHub odmówi,
+                projekt i tak zostanie zapisany.
+              </FieldDescription>
+            </Field>
+          ) : null}
           <Controller
             name="githubProjectId"
             control={form.control}

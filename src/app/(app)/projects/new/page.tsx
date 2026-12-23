@@ -8,6 +8,7 @@ import {
 } from "@/lib/integrations/github";
 import { listOrgProjects } from "@/lib/integrations/github-projects";
 import { can, getMemberPermissions } from "@/lib/permissions";
+import { loadRepositoryTemplates } from "@/lib/projects/new-repository";
 
 export default async function NewProjectPage({
   searchParams,
@@ -42,10 +43,16 @@ export default async function NewProjectPage({
     (repo) => repo.value === repository || repo.label === repository,
   )?.value;
 
+  const canCreateRepositories =
+    isGithubConfigured() && can(permissions, "projects", "write");
+
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">Dodaj projekt</h1>
       <ProjectForm
+        newRepositoryTemplates={
+          canCreateRepositories ? await loadRepositoryTemplates() : null
+        }
         canCreateGithubTeams={
           isGithubConfigured() && can(permissions, "integrations", "write")
         }

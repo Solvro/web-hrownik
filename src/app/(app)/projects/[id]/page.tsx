@@ -13,6 +13,7 @@ import { ContributorLeaderboardCard } from "@/components/projects/contributor-le
 import { ProjectActivityPanel } from "@/components/projects/project-activity-panel";
 import { ProjectClosingSection } from "@/components/projects/project-closing-section";
 import { ProjectLinkPills } from "@/components/projects/project-link-pills";
+import { ProjectNewRepository } from "@/components/projects/project-new-repository";
 import { TeamPanel } from "@/components/projects/team-panel";
 import { ReadmeCard } from "@/components/publishing/readme-card";
 import { ProjectStatusBadge } from "@/components/status-badge";
@@ -32,6 +33,7 @@ import {
 } from "@/lib/budgets/queries";
 import { getCurrentMember } from "@/lib/current-member";
 import { toOptionalFormDate } from "@/lib/form-dates";
+import { isGithubConfigured } from "@/lib/integrations/github";
 import {
   fallbackActivityTitle,
   getContributorRanking,
@@ -325,6 +327,18 @@ export default async function ProjectPage({
         }))}
         projectSlug={projectRow.slug}
       />
+
+      {canWriteProjects && isGithubConfigured() ? (
+        <ProjectNewRepository
+          projectId={projectId}
+          visibility={projectRow.visibility}
+          slug={projectRow.slug}
+          teams={teamOptions.map((entry) => ({
+            id: entry.id,
+            name: entry.name,
+          }))}
+        />
+      ) : null}
 
       {projectRow.status === "completed" ? (
         <ProjectClosingSection
