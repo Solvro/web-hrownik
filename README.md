@@ -18,7 +18,7 @@ When those sources drift apart, it becomes hard to know which data is current, w
 - Project records with status, visibility, production links, Drive links, repositories and teams.
 - Team membership with project-specific roles and historical join/leave dates.
 - Sections and organizational roles, including board and section-level responsibilities.
-- GitHub repository connections, project activity and member activity.
+- GitHub repository connections, new repositories from templates, project activity and member activity.
 - Permission-aware access so different users can manage only the data they are responsible for.
 - Discord, GitHub and Google Drive access kept in line with HRownik data, always after confirmation.
 - A knowledge base, club and project budgets, board meetings and the closing procedure of completed projects.

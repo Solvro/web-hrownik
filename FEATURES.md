@@ -106,7 +106,7 @@ Stan: zrobione. Ranking pokazuje ostatni tydzień, miesiąc i całość; boty s�
 
 tworzenie nowego projektu: wybierasz istniejące lub nowe repozytoria. dla nowych repo można wybrać tech stack i po zatwierdzeniu wygenerują się repozytoria w organizacji Solvro z templatowanym projektem, najlepiej używając już solvro configa.
 
-Stan: wybór istniejących repozytoriów jest zrobiony. Generowania nowych z szablonu nie ma (PLAN.md, Faza 9).
+Stan: zrobione. Do wyboru są repozytoria organizacji oznaczone na GitHubie jako szablon albo puste repozytorium z README (PLAN.md, Faza 9).
 
 #### zespoły
 
