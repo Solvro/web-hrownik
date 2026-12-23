@@ -332,7 +332,7 @@ Deduplikacja, „skąd przyszedł" (na profilu — później) i klucz przyszłej
 
 - `createMemberRecord(tx, input)` (`src/lib/members/create-member.ts`) — jedyna ścieżka tworzenia członka (`createMember`, import rekrutacji, import legacy): `member`, notatka HR, `member_email`, role, `reattributeActivityForMember`; `getSectionMemberRole` obok.
 - `commitRecruitmentRows` tworzy każdy wiersz w osobnej transakcji (członek + `member_email` + rola „członek" sekcji od daty dołączenia + `member_recruitment`); błąd wiersza nie cofa pozostałych, wynik per wiersz (`created` / `skipped_duplicate` / `error`). Wydział i kierunek są sprawdzane względem ToPWR (kierunek zawsze z własnym wydziałem) — niezgodny wiersz kończy się błędem wiersza.
-- Wiersz ma `onboarding: { githubInvite, discordInvite }` (domyślnie `false`, UI ich jeszcze nie pokazuje); po utworzeniu członka (poza transakcją wiersza) wołane jest `runOnboardingAutomations` z tymi flagami, a jego wynik jest w wyniku wiersza. Włączenie auto-zaproszeń = dwie kolumny checkboxów w podglądzie; docelowo (Fazy 5–7) zgoda na sugerowane akcje dostępów.
+- Dostępy na platformach dla nowych osób pokazuje diff przed zatwierdzeniem importu (`previewRecruitmentImportAccess`, `commitRecruitmentImport(input, accessApprovals)`, Fazy 5–7); po utworzeniu członka (poza transakcją wiersza) wołane jest `runOnboardingAutomations`.
 
 ### Akcje i uprawnienia
 
@@ -744,7 +744,7 @@ Provider `google_drive` na wspólnym mechanizmie dostępów (bez migracji bazy �
 - Foldery i uprawnienia do pojedynczych plików; podpowiadanie reguł z `project.drive_folder_url`.
 - Jeśli „grupka" z onboardingu okaże się Grupą Google, może zostać kolejną platformą w tym samym mechanizmie (wymaga Workspace + Admin SDK).
 
-## Faza 8 — Publikowanie danych HRownika (README, `.github`, strona, docs) (po stronie HRownika zrobione)
+## Faza 8 — Publikowanie danych HRownika: README, `.github`, strona, docs (po stronie HRownika zrobione)
 
 **Zrobione po stronie HRownika (8.3 i 8.4):**
 
