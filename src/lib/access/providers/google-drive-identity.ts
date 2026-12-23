@@ -186,11 +186,24 @@ export async function listProposedAddresses(
   context: ProviderDiscrepancyContext,
 ): Promise<Discrepancy[]> {
   const members = await loadMembersWithoutAddress(db, "all");
+  // These members have no address of their own, so a linked one belongs to
+  // somebody else; an ignored one the board has set aside.
+  const accounts = await db
+    .select()
+    .from(externalAccount)
+    .where(eq(externalAccount.provider, "google_drive"));
+  const taken = new Set(
+    accounts
+      .filter((row) => row.memberId !== null || row.disposition === "ignored")
+      .map((row) => row.externalId),
+  );
   const proposals = new Map(
     members.flatMap((row) => {
       const address =
         pickStudentEmail(row.emails) ?? studentEmailFromIndex(row.studentIndex);
-      return address === null ? [] : [[row.id, address] as const];
+      return address === null || taken.has(address)
+        ? []
+        : [[row.id, address] as const];
     }),
   );
   if (proposals.size === 0) {

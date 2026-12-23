@@ -100,6 +100,11 @@ export class GoogleDriveError extends Error {
     );
   }
 
+  /** Google may have carried the request out before failing. */
+  get isUncertain(): boolean {
+    return this.status === null || (this.status >= 500 && this.status < 600);
+  }
+
   /** Worth trying again later. */
   get retryable(): boolean {
     return (
@@ -169,8 +174,15 @@ async function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Runs one call, waiting out short rate limits and Google-side failures. */
-async function call<T>(run: () => Promise<{ data: T }>): Promise<T> {
+/**
+ * Runs one call, waiting out short rate limits and Google-side failures.
+ * With `repeatable: false` only rate limits are retried: Google refused those,
+ * while after any other failure the change may already have happened.
+ */
+async function call<T>(
+  run: () => Promise<{ data: T }>,
+  { repeatable = true }: { repeatable?: boolean } = {},
+): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       const { data } = await run();
@@ -184,6 +196,7 @@ async function call<T>(run: () => Promise<{ data: T }>): Promise<T> {
       if (
         failure.status === null ||
         !failure.retryable ||
+        (!repeatable && !failure.isRateLimit) ||
         attempt >= MAX_ATTEMPTS ||
         waitMs > MAX_INLINE_WAIT_MS
       ) {
@@ -298,21 +311,23 @@ export async function createPermission(
   driveId: string,
   input: { email: string; role: string },
 ): Promise<DrivePermission> {
-  const data = await call(async () =>
-    getDrive().permissions.create(
-      {
-        fileId: driveId,
-        supportsAllDrives: true,
-        sendNotificationEmail: true,
-        fields: PERMISSION_FIELDS,
-        requestBody: {
-          type: "user",
-          role: input.role,
-          emailAddress: input.email,
+  const data = await call(
+    async () =>
+      getDrive().permissions.create(
+        {
+          fileId: driveId,
+          supportsAllDrives: true,
+          sendNotificationEmail: true,
+          fields: PERMISSION_FIELDS,
+          requestBody: {
+            type: "user",
+            role: input.role,
+            emailAddress: input.email,
+          },
         },
-      },
-      REQUEST_OPTIONS,
-    ),
+        REQUEST_OPTIONS,
+      ),
+    { repeatable: false },
   );
   return toPermission(data);
 }

@@ -25,6 +25,8 @@ interface Failure {
   reason?: string;
   retryAfter?: number;
   times: number;
+  /** The request takes effect before it fails. */
+  applied?: boolean;
 }
 
 export const fakeDrive = {
@@ -103,7 +105,7 @@ export function unshare(driveId: string, email: string): void {
 export function failRequest(
   match: RegExp,
   status: number,
-  options: { reason?: string; retryAfter?: number; times?: number } = {},
+  options: Partial<Omit<Failure, "match" | "status">> = {},
 ): void {
   fakeDrive.failures.push({ match, status, times: 1, ...options });
 }
@@ -185,32 +187,7 @@ function permissionsRoute(
   return new Response(null, { status: 204 });
 }
 
-function answer(input: string | URL | Request, init?: RequestInit): Response {
-  const url = new URL(input instanceof Request ? input.url : String(input));
-  if (url.pathname.endsWith("/token")) {
-    return json({
-      access_token: "token",
-      expires_in: 3600,
-      token_type: "Bearer",
-    });
-  }
-  if (url.hostname !== "www.googleapis.com") {
-    throw new Error(`unexpected request to ${url.hostname}`);
-  }
-  const method = (init?.method ?? "GET").toUpperCase();
-  const request = `${method} ${url.pathname}${url.search}`;
-  fakeDrive.requests.push(request);
-  const failure = fakeDrive.failures.find(
-    ({ match, times }) => times > 0 && match.test(request),
-  );
-  if (failure !== undefined) {
-    failure.times -= 1;
-    return apiError(
-      failure.status,
-      failure.reason ?? "backendError",
-      failure.retryAfter,
-    );
-  }
+function route(method: string, url: URL, init?: RequestInit): Response {
   const body = (
     typeof init?.body === "string" ? JSON.parse(init.body) : {}
   ) as Record<string, string>;
@@ -233,6 +210,42 @@ function answer(input: string | URL | Request, init?: RequestInit): Response {
     name: drive.name,
     capabilities: { canManageMembers: manages(drive) },
   });
+}
+
+/** `status: 0` stands for a response that never arrives. */
+function answer(input: string | URL | Request, init?: RequestInit): Response {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  if (url.pathname.endsWith("/token")) {
+    return json({
+      access_token: "token",
+      expires_in: 3600,
+      token_type: "Bearer",
+    });
+  }
+  if (url.hostname !== "www.googleapis.com") {
+    throw new Error(`unexpected request to ${url.hostname}`);
+  }
+  const method = (init?.method ?? "GET").toUpperCase();
+  const request = `${method} ${url.pathname}${url.search}`;
+  fakeDrive.requests.push(request);
+  const failure = fakeDrive.failures.find(
+    ({ match, times }) => times > 0 && match.test(request),
+  );
+  if (failure === undefined) {
+    return route(method, url, init);
+  }
+  failure.times -= 1;
+  if (failure.applied === true) {
+    route(method, url, init);
+  }
+  if (failure.status === 0) {
+    throw new TypeError("fetch failed");
+  }
+  return apiError(
+    failure.status,
+    failure.reason ?? "backendError",
+    failure.retryAfter,
+  );
 }
 
 export async function fakeDriveFetch(

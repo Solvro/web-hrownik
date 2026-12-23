@@ -9,7 +9,10 @@ import { db } from "@/db";
 import { accessRule } from "@/db/schema/access";
 import { levelLabel } from "@/lib/access/describe";
 import type { DriveSharedAccess } from "@/lib/access/providers/google-drive-scan";
-import { listRegisteredDrives } from "@/lib/access/providers/google-drive-scan";
+import {
+  getFailedDriveScan,
+  listRegisteredDrives,
+} from "@/lib/access/providers/google-drive-scan";
 import { getCurrentMember } from "@/lib/current-member";
 import { getServiceAccountEmail } from "@/lib/integrations/google-drive";
 import { can, getMemberPermissions } from "@/lib/permissions";
@@ -40,9 +43,10 @@ export async function DriveSetup() {
     return null;
   }
   const canEdit = can(permissions, "integrations", "write");
-  const [drives, rules] = await Promise.all([
+  const [drives, rules, scanFailure] = await Promise.all([
     listRegisteredDrives(),
     db.select().from(accessRule).where(eq(accessRule.provider, "google_drive")),
+    getFailedDriveScan(),
   ]);
 
   return (
@@ -52,6 +56,11 @@ export async function DriveSetup() {
           <CardTitle>Dyski współdzielone</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          {scanFailure === null ? null : (
+            <p role="alert" className="text-destructive text-sm wrap-anywhere">
+              Ostatni skan się nie powiódł. {scanFailure}
+            </p>
+          )}
           {drives.length === 0 ? (
             <p className="text-muted-foreground text-sm">
               Nie dodano jeszcze żadnego dysku.

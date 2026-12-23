@@ -35,6 +35,7 @@ import {
 } from "@/lib/access/operations";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
 import { googleDriveProvider } from "@/lib/access/providers/google-drive";
+import { getFailedDriveScan } from "@/lib/access/providers/google-drive-scan";
 import type { ExecutableOperation } from "@/lib/access/providers/types";
 import { runAccessScan } from "@/lib/access/scan";
 import { listExternalAccounts } from "@/lib/access/views";
@@ -390,6 +391,35 @@ describe("google drive sync", () => {
       });
     });
 
+    it("lets the board drop a drive that no longer exists", async () => {
+      shareWith(MAIN, "a@example.com");
+      fakeDrive.drives.delete(FINANCE);
+
+      const outcome = await runAccessScan(provider);
+
+      const error = outcome.status === "failed" ? outcome.error : "";
+      expect(error).toContain("dysku „Finanse”");
+      expect(error).toContain(`${SERVICE_ACCOUNT} jako Menedżera`);
+      expect(error).toContain("„Usuń z HRownika”");
+      const health = await provider.getHealth();
+      expect(health.checks.filter(({ ok }) => !ok)).toMatchObject([
+        { key: FINANCE, label: "Dysk „Finanse”" },
+      ]);
+
+      const gone = await db.query.accessTarget.findFirst({
+        where: eq(accessTarget.externalId, FINANCE),
+      });
+      await expect(getFailedDriveScan()).resolves.toContain("Finanse");
+
+      await unregisterGoogleDrive(gone?.id ?? "");
+
+      await expect(getFailedDriveScan()).resolves.toBeNull();
+      await expect(runAccessScan(provider)).resolves.toMatchObject({
+        status: "succeeded",
+      });
+      await expect(accountOf("a@example.com")).resolves.toBeDefined();
+    });
+
     it("waits out a rate limit", async () => {
       failRequest(/permissions/u, 403, {
         reason: "userRateLimitExceeded",
@@ -538,6 +568,32 @@ describe("google drive sync", () => {
       await runScanNow("google_drive");
 
       expect(await accountOf(JAN)).toMatchObject({ memberId: null });
+    });
+
+    it("does not propose an address that is ignored or taken", async () => {
+      await createPerson("Jan Kowalski", { studentIndex: "272001" });
+      await createPerson("Anna Nowak", { studentIndex: "272002" });
+      await db.insert(externalAccount).values([
+        {
+          provider: "google_drive",
+          externalId: JAN,
+          disposition: "ignored",
+        },
+        {
+          provider: "google_drive",
+          externalId: "272002@student.pwr.edu.pl",
+          memberId: await createPerson("Ewa Lis"),
+          disposition: "linked",
+          linkSource: "manual",
+        },
+      ]);
+      await createAccessRule(ruleInput(MAIN));
+
+      const found = await discrepancies();
+
+      expect(
+        found.filter(({ details }) => details?.proposedIdentity !== undefined),
+      ).toEqual([]);
     });
 
     it("proposes the index address and waits for the board", async () => {
@@ -704,6 +760,33 @@ describe("google drive sync", () => {
       await run(executableFor("add", "reader"));
 
       expect(fakeDrive.calls).toEqual([]);
+    });
+
+    it.each([
+      { name: "a server error after adding", status: 500, applied: true },
+      { name: "a server error without adding", status: 503, applied: false },
+      { name: "a lost response", status: 0, applied: true },
+    ])("adds only once after $name", async ({ status, applied }) => {
+      failRequest(/^POST/u, status, { applied });
+
+      await expect(run(executableFor("add", "writer"))).resolves.toMatchObject({
+        status: "succeeded",
+      });
+
+      expect(fakeDrive.calls).toEqual([
+        `create ${MAIN} ${JAN} writer notify=true`,
+      ]);
+    });
+
+    it("counts a higher level as already added", async () => {
+      shareWith(MAIN, JAN, "fileOrganizer");
+
+      await expect(
+        provider.readLiveState?.(executableFor("add", "writer")),
+      ).resolves.toBe("applied");
+      await expect(
+        provider.readLiveState?.(executableFor("set_level", "writer")),
+      ).resolves.toBe("not_applied");
     });
 
     it("marks an exhausted rate limit as worth retrying", async () => {

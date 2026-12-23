@@ -1,8 +1,8 @@
-import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
 
 import type { DatabaseExecutor } from "@/db";
 import { db } from "@/db";
-import { accessTarget } from "@/db/schema/access";
+import { accessScan, accessTarget } from "@/db/schema/access";
 import { normalizeGoogleEmail } from "@/lib/google-drive/emails";
 import type { DrivePermission } from "@/lib/integrations/google-drive";
 import {
@@ -42,6 +42,28 @@ export async function listRegisteredDrives(executor: DatabaseExecutor = db) {
       ),
     )
     .orderBy(asc(accessTarget.label));
+}
+
+/**
+ * The newest scan's message, if it failed on a drive that is still
+ * registered: the way out is on that drive's row.
+ */
+export async function getFailedDriveScan(): Promise<string | null> {
+  const rows = await db
+    .select({ status: accessScan.status, error: accessScan.error })
+    .from(accessScan)
+    .where(eq(accessScan.provider, "google_drive"))
+    .orderBy(desc(accessScan.startedAt))
+    .limit(1);
+  const last = rows.at(0);
+  const error = last?.status === "failed" ? last.error : null;
+  if (error === null) {
+    return null;
+  }
+  const drives = await listRegisteredDrives();
+  return drives.some(({ label }) => error.includes(`„${label}”`))
+    ? error
+    : null;
 }
 
 /** Access not held by a single person; shown, never changed. */
@@ -98,18 +120,25 @@ export function describeReadFailure(error: unknown, drive?: string): Error {
   if (error.reason === "accessNotConfigured") {
     return new Error("W projekcie Google Cloud nie włączono Google Drive API.");
   }
+  const prefix = drive === undefined ? "" : `Dysk „${drive}”: `;
   if (error.isRateLimit) {
     return new Error(
-      "Google ograniczył liczbę zapytań. Spróbuj ponownie za chwilę.",
+      `${prefix}Google ograniczył liczbę zapytań. Spróbuj ponownie za chwilę.`,
     );
   }
   if (error.status === 403 || error.status === 404) {
-    const which = drive === undefined ? "tego dysku" : `dysku „${drive}”`;
+    const account = getServiceAccountEmail() ?? "konto serwisowe";
+    if (drive === undefined) {
+      return new Error(
+        `HRownik nie ma dostępu do tego dysku. Dodaj ${account} jako Menedżera dysku.`,
+      );
+    }
+    // One unreadable drive fails the whole scan, so say how to get out.
     return new Error(
-      `HRownik nie ma dostępu do ${which}. Dodaj ${getServiceAccountEmail() ?? "konto serwisowe"} jako Menedżera dysku.`,
+      `HRownik nie ma dostępu do dysku „${drive}”. Dodaj z powrotem ${account} jako Menedżera dysku, a jeśli tego dysku już nie ma, kliknij przy nim „Usuń z HRownika”.`,
     );
   }
-  return new Error("Dysk Google jest chwilowo niedostępny.");
+  return new Error(`${prefix}Dysk Google jest chwilowo niedostępny.`);
 }
 
 /**

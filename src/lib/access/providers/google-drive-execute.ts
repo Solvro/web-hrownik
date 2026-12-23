@@ -15,6 +15,8 @@ import type { ExecutableOperation, OperationResult } from "./types";
 
 type Failure = Extract<OperationResult, { status: "failed" }>;
 
+const RECHECK_DELAY_MS = 1000;
+
 const MANAGER_MESSAGE =
   "To menedżer dysku. HRownik go nie usuwa ani nie obniża mu poziomu. Zrób to na Dysku Google.";
 
@@ -41,6 +43,34 @@ async function findPermission(
   );
 }
 
+/** Whether someone on the drive already has at least what an add asks for. */
+function covers(role: string, level: string): boolean {
+  return rank(role) >= rank(level);
+}
+
+/**
+ * Creating sends an e-mail, so after a failure that may have gone through the
+ * drive is read again and the person is only added if they still aren't there.
+ */
+async function createOnce(
+  driveId: string,
+  email: string,
+  level: string,
+): Promise<DrivePermission> {
+  try {
+    return await createPermission(driveId, { email, role: level });
+  } catch (error) {
+    if (!(error instanceof GoogleDriveError && error.isUncertain)) {
+      throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, RECHECK_DELAY_MS));
+    return (
+      (await findPermission(driveId, email)) ??
+      (await createPermission(driveId, { email, role: level }))
+    );
+  }
+}
+
 function holds(permissionId: string, level: string): OperationResult {
   return {
     status: "succeeded",
@@ -55,11 +85,11 @@ async function grant(
 ): Promise<OperationResult> {
   const current = await findPermission(driveId, email);
   if (current === null) {
-    const created = await createPermission(driveId, { email, role: level });
+    const created = await createOnce(driveId, email, level);
     return holds(created.id, created.role);
   }
   // Adding never takes anything away from someone already on the drive.
-  if (rank(current.role) >= rank(level)) {
+  if (covers(current.role, level)) {
     return holds(current.id, current.role);
   }
   await updatePermission(driveId, current.id, level);
@@ -195,10 +225,14 @@ export async function readGoogleDriveLiveState(
       operation.target.id,
       operation.account.externalId,
     );
+    if (operation.kind === "remove") {
+      return current === null ? "applied" : "not_applied";
+    }
+    const { kind, level } = operation;
     const applied =
-      operation.kind === "remove"
-        ? current === null
-        : current?.role === operation.level;
+      current !== null &&
+      level !== null &&
+      (kind === "add" ? covers(current.role, level) : current.role === level);
     return applied ? "applied" : "not_applied";
   } catch {
     // The operation itself will hit the same error and report it properly.
