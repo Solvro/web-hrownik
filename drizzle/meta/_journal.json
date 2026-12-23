@@ -148,6 +148,69 @@
       "when": 1794589739656,
       "tag": "0020_move_hr_notes_to_own_table",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795136594854,
+      "tag": "0021_add_member_recruitment",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796489565940,
+      "tag": "0022_github_activity_author_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796490290217,
+      "tag": "0023_project_repository_github_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796524402296,
+      "tag": "0024_access_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796733059130,
+      "tag": "0025_discord_sync_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796771049990,
+      "tag": "0026_retire_external_contributors",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796806880420,
+      "tag": "0027_github_team_repo_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796773084441,
+      "tag": "0028_github_link_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797094013453,
+      "tag": "0029_repository_identity",
+      "breakpoints": true
     }
   ]
 }

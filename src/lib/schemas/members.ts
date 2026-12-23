@@ -1,18 +1,13 @@
 import * as z from "zod";
 
+import { roleAssignmentDraftSchema } from "@/lib/schemas/roles";
+
 export const emailSchema = z.object({
-  email: z.email("Podaj poprawny adres e-mail"),
+  email: z.email(),
   kind: z.enum(["login", "notification"]),
 });
 
-export const roleAssignmentFieldSchema = z.object({
-  roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
-  boardTermId: z.string().trim().optional(),
-  sectionId: z.string().trim().optional(),
-  projectId: z.string().trim().optional(),
-  startedAt: z.string().trim().optional(),
-  endedAt: z.string().trim().optional(),
-});
+export const roleAssignmentFieldSchema = roleAssignmentDraftSchema;
 
 export const studyYearOptions = [
   "I inżynierski",
@@ -38,12 +33,12 @@ export const memberFormSchema = z.object({
   fullName: z.string().trim().min(2, "Podaj imię i nazwisko").max(120),
   parentId: z.string().trim().optional().or(z.literal("")),
   githubUsername: z.string().trim().max(64).optional().or(z.literal("")),
-  discordId: z.string().trim().max(32).optional().or(z.literal("")),
-  facebookUrl: z.url("Podaj poprawny adres URL").optional().or(z.literal("")),
-  linkedinUrl: z.url("Podaj poprawny adres URL").optional().or(z.literal("")),
-  instagramUrl: z.url("Podaj poprawny adres URL").optional().or(z.literal("")),
-  websiteUrl: z.url("Podaj poprawny adres URL").optional().or(z.literal("")),
-  photoUrl: z.url("Podaj poprawny adres URL").optional().or(z.literal("")),
+  discordHandleHint: z.string().trim().max(32).optional().or(z.literal("")),
+  facebookUrl: z.url().optional().or(z.literal("")),
+  linkedinUrl: z.url().optional().or(z.literal("")),
+  instagramUrl: z.url().optional().or(z.literal("")),
+  websiteUrl: z.url().optional().or(z.literal("")),
+  photoUrl: z.url().optional().or(z.literal("")),
   studentIndex: z.string().trim().max(32).optional().or(z.literal("")),
   studyDepartment: z.string().trim().max(160).optional().or(z.literal("")),
   studyField: z.string().trim().max(160).optional().or(z.literal("")),
@@ -56,12 +51,24 @@ export const memberFormSchema = z.object({
   // GitHub/Discord invites when adding a member who already has an account
   // (e.g. importing an existing member).
   roleAssignments: z.array(roleAssignmentFieldSchema),
-  sendGithubInvite: z.boolean().optional(),
-  sendDiscordInvite: z.boolean().optional(),
+});
+
+/** Fields a member may change on their own profile. */
+export const memberSelfEditSchema = memberFormSchema.pick({
+  facebookUrl: true,
+  linkedinUrl: true,
+  instagramUrl: true,
+  websiteUrl: true,
+  photoUrl: true,
+  studentIndex: true,
+  studyDepartment: true,
+  studyField: true,
+  studyYear: true,
 });
 
 export type MemberFormInput = z.input<typeof memberFormSchema>;
 export type MemberFormValues = z.infer<typeof memberFormSchema>;
+export type MemberSelfEditValues = z.infer<typeof memberSelfEditSchema>;
 
 export const memberImportSheetTypeOptions = [
   "active",
@@ -90,7 +97,7 @@ export const memberImportRowSchema = z.object({
   email: z.string().trim(),
   emailKind: z.enum(["login", "notification"]),
   githubUsername: z.string().trim(),
-  discordId: z.string().trim(),
+  discordHandleHint: z.string().trim(),
   facebookUrl: z.string().trim(),
   studentIndex: z.string().trim(),
   studyDepartment: z.string().trim(),

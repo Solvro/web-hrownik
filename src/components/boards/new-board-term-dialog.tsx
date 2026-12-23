@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus } from "lucide-react";
+import { Plus, Save, X } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
@@ -20,27 +20,25 @@ import {
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { BoardTermFormValues } from "@/lib/schemas/boards";
 import { boardTermFormSchema } from "@/lib/schemas/boards";
+import { showActionError } from "@/lib/show-action-error";
 
 export function NewBoardTermDialog() {
   const [open, setOpen] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
   const form = useForm<BoardTermFormValues>({
     resolver: zodResolver(boardTermFormSchema),
     defaultValues: { name: "", startsAt: "", endsAt: "", description: "" },
   });
 
   async function onSubmit(values: BoardTermFormValues) {
-    setSubmitError(null);
     try {
       await createBoardTerm(values);
       form.reset();
       setOpen(false);
     } catch (error) {
-      setSubmitError(
-        error instanceof Error ? error.message : "Coś poszło nie tak.",
-      );
+      showActionError(error);
     }
   }
 
@@ -61,7 +59,7 @@ export function NewBoardTermDialog() {
           </DialogDescription>
         </DialogHeader>
         <form
-          onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
+          onSubmit={handleFormSubmit(form, onSubmit)}
           noValidate
           className="space-y-4"
         >
@@ -137,16 +135,15 @@ export function NewBoardTermDialog() {
               </Field>
             )}
           />
-          {submitError === null ? null : (
-            <p className="text-destructive text-sm">{submitError}</p>
-          )}
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button" variant="outline">
+                <X aria-hidden="true" data-icon="inline-start" />
                 Anuluj
               </Button>
             </DialogClose>
             <Button type="submit" disabled={form.formState.isSubmitting}>
+              <Save aria-hidden="true" data-icon="inline-start" />
               Zapisz
             </Button>
           </DialogFooter>

@@ -1,154 +1,291 @@
 "use server";
 
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 
+import type { Transaction } from "@/db";
 import { db } from "@/db";
-import { member, memberEmail } from "@/db/schema/members";
-import { teamMember } from "@/db/schema/projects";
-import { roleAssignment, roleDefinition } from "@/db/schema/roles";
-import { section } from "@/db/schema/sections";
+import { externalAccount } from "@/db/schema/access";
+import { member } from "@/db/schema/members";
+import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
+import {
+  commitWithAccessChanges,
+  previewAccessChanges,
+} from "@/lib/access/operations";
+import { resolveGithubAccount } from "@/lib/access/providers/github-identity";
+import { recordGithubLoginCheck } from "@/lib/access/providers/github-missing-logins";
+import type { CommittedWithRedirect } from "@/lib/access/redirect";
+import { redirectUnlessResultsMatter } from "@/lib/access/redirect";
 import { getCurrentMember } from "@/lib/current-member";
-import { reattributeActivityForMember } from "@/lib/integrations/github-activity";
-import { appendMemberHrNote, setMemberHrNote } from "@/lib/member-hr-notes";
-import type { MemberImportSheetType } from "@/lib/member-import";
-import { emailPattern, parseMemberImportFile } from "@/lib/member-import";
+import { isGithubConfigured } from "@/lib/integrations/github";
+import { getUniversityInfoOptionsOrEmpty } from "@/lib/integrations/topwr";
+import type {
+  ImportAccessApprovals,
+  ImportAccessPreviewRow,
+} from "@/lib/member-import/access";
+import type {
+  LegacyImportPreviewResult,
+  MemberImportSheetType,
+} from "@/lib/member-import/legacy";
+import {
+  commitLegacyImport,
+  previewLegacyImport,
+  previewLegacyImportAccess,
+} from "@/lib/member-import/legacy";
+import type {
+  RecruitmentAccessPreviewResult,
+  RecruitmentAnalysisResult,
+  RecruitmentCommitResult,
+} from "@/lib/member-import/recruitment";
+import {
+  analyzeRecruitmentFile,
+  commitRecruitmentRows,
+  previewRecruitmentAccess,
+} from "@/lib/member-import/recruitment";
+import type { ImportSummary } from "@/lib/member-import/summary";
+import { createMemberRecord } from "@/lib/members/create-member";
+import { assertDiscordHintEditable } from "@/lib/members/discord-hint";
+import { resolveMemberRoleAssignments } from "@/lib/members/role-assignments";
+import {
+  deleteMemberRecord,
+  updateMemberRecord,
+} from "@/lib/members/update-member";
 import { runOnboardingAutomations } from "@/lib/onboarding";
 import {
   can,
   canEditOwnProfile,
   getMemberPermissions,
 } from "@/lib/permissions";
-import {
-  memberFormSchema,
-  memberImportCommitSchema,
-} from "@/lib/schemas/members";
+import { accessApprovalsSchema } from "@/lib/schemas/access";
+import type { RecruitmentCommitInput } from "@/lib/schemas/member-import";
+import { memberFormSchema, memberSelfEditSchema } from "@/lib/schemas/members";
 import type {
   MemberFormValues,
   MemberImportCommitInput,
-  MemberStatus,
 } from "@/lib/schemas/members";
-import { revokeTeamAccess } from "@/lib/team-sync";
+import { emptyToNull } from "@/lib/utils";
 
-export async function createMember(input: MemberFormValues) {
+async function requireMembersWrite(deniedMessage: string) {
   const currentMember = await getCurrentMember();
   if (currentMember === null) {
     throw new Error("Unauthorized");
   }
   const permissions = await getMemberPermissions(currentMember.id);
   if (!can(permissions, "members", "write")) {
-    throw new Error("Tylko zarząd może dodawać nowych członków.");
+    throw new Error(deniedMessage);
   }
+  return permissions;
+}
 
+async function prepareCreateMember(input: MemberFormValues) {
+  const permissions = await requireMembersWrite(
+    "Tylko zarząd może dodawać nowych członków.",
+  );
   const values = memberFormSchema.parse(input);
+  const roleAssignments = await resolveMemberRoleAssignments(
+    db,
+    values.roleAssignments,
+  );
+  // Resolved up front: the mutation runs in a transaction (twice, for the preview).
+  const { account: githubAccount, unavailable: githubUnavailable } =
+    await resolveGithubAccount(values.githubUsername ?? null);
+  const mutate = async (tx: Transaction) =>
+    createMemberRecord(tx, {
+      githubAccount,
+      values: {
+        fullName: values.fullName,
+        parentId: emptyToNull(values.parentId),
+        githubUsername: emptyToNull(values.githubUsername),
+        discordHandleHint: emptyToNull(values.discordHandleHint),
+        facebookUrl: emptyToNull(values.facebookUrl),
+        linkedinUrl: emptyToNull(values.linkedinUrl),
+        instagramUrl: emptyToNull(values.instagramUrl),
+        websiteUrl: emptyToNull(values.websiteUrl),
+        photoUrl: emptyToNull(values.photoUrl),
+        studentIndex: emptyToNull(values.studentIndex),
+        studyDepartment: emptyToNull(values.studyDepartment),
+        studyField: emptyToNull(values.studyField),
+        studyYear: emptyToNull(values.studyYear),
+        bio: emptyToNull(values.bio),
+        status: values.status,
+      },
+      hrNotes: emptyToNull(values.hrNotes),
+      emails: values.emails,
+      roleAssignments,
+    });
+  return {
+    permissions,
+    values,
+    mutate,
+    githubUnavailable,
+    githubAccount,
+    createdMemberIds: (created: { id: string }) => [created.id],
+  };
+}
 
-  const [created] = await db
-    .insert(member)
-    .values({
-      fullName: values.fullName,
-      parentId: emptyToNull(values.parentId),
-      githubUsername: emptyToNull(values.githubUsername),
-      discordId: emptyToNull(values.discordId),
-      facebookUrl: emptyToNull(values.facebookUrl),
-      linkedinUrl: emptyToNull(values.linkedinUrl),
-      instagramUrl: emptyToNull(values.instagramUrl),
-      websiteUrl: emptyToNull(values.websiteUrl),
-      photoUrl: emptyToNull(values.photoUrl),
-      studentIndex: emptyToNull(values.studentIndex),
-      studyDepartment: emptyToNull(values.studyDepartment),
-      studyField: emptyToNull(values.studyField),
-      studyYear: emptyToNull(values.studyYear),
-      bio: emptyToNull(values.bio),
-      status: values.status,
-    })
-    .returning();
-
-  await setMemberHrNote(created.id, emptyToNull(values.hrNotes));
-
-  if (values.emails.length > 0) {
-    await db.insert(memberEmail).values(
-      values.emails.map((email) => ({
-        memberId: created.id,
-        email: normalizeEmail(email.email),
-        kind: email.kind,
-      })),
-    );
-  }
-
-  if (values.roleAssignments.length > 0) {
-    const roleDefinitions =
-      values.roleAssignments.length === 0
-        ? []
-        : await db.query.roleDefinition.findMany({
-            where: inArray(
-              roleDefinition.id,
-              values.roleAssignments.map((role) => role.roleDefinitionId),
-            ),
-          });
-    const roleDefinitionById = new Map(
-      roleDefinitions.map((role) => [role.id, role]),
-    );
-
-    await db.insert(roleAssignment).values(
-      values.roleAssignments.map((role) => {
-        const definition = roleDefinitionById.get(role.roleDefinitionId);
-        if (definition === undefined) {
-          throw new Error("Nie znaleziono wybranej roli.");
-        }
-        if (
-          definition.scope === "project_team" ||
-          definition.scope === "project"
-        ) {
-          throw new Error("Role projektowe są zarządzane przy projekcie.");
-        }
-        if (
-          definition.scope === "board" &&
-          (role.boardTermId === undefined || role.boardTermId === "")
-        ) {
-          throw new Error("Rola zarządowa wymaga wskazania kadencji.");
-        }
-        return {
-          memberId: created.id,
-          roleDefinitionId: role.roleDefinitionId,
-          boardTermId: definition.scope === "board" ? role.boardTermId : null,
-          sectionId:
-            definition.scope === "section" ? (role.sectionId ?? null) : null,
-          projectId: null,
-          startedAt: parseDate(role.startedAt) ?? new Date(),
-          endedAt: parseDate(role.endedAt),
-        };
-      }),
-    );
-  }
-
-  if (created.githubUsername !== null) {
-    await reattributeActivityForMember(created.id, created.githubUsername);
-  }
-
-  const automationResult = await runOnboardingAutomations({
-    member: { githubUsername: created.githubUsername },
-    sendGithubInvite: values.sendGithubInvite ?? true,
-    sendDiscordInvite: values.sendDiscordInvite ?? true,
+/** Platform changes of adding the member, shown before saving. */
+export async function previewCreateMember(
+  input: MemberFormValues,
+): Promise<AccessPreview> {
+  const { permissions, mutate, createdMemberIds, githubUnavailable } =
+    await prepareCreateMember(input);
+  const preview = await previewAccessChanges(mutate, {
+    createdMemberIds,
+    permissions,
   });
+  return githubUnavailable
+    ? {
+        ...preview,
+        notes: [
+          "Nie udało się sprawdzić konta GitHub, więc nie wyślemy jeszcze zaproszenia.",
+        ],
+      }
+    : preview;
+}
 
-  const resultParameters = new URLSearchParams();
-  if (automationResult.githubInviteSent) {
-    resultParameters.set("githubInvited", "1");
+export async function createMember(
+  input: MemberFormValues,
+  approved: AccessApprovals = {},
+) {
+  const {
+    permissions,
+    values,
+    mutate,
+    createdMemberIds,
+    githubAccount,
+    githubUnavailable,
+  } = await prepareCreateMember(input);
+  const { result: created, executions } = await commitWithAccessChanges(
+    mutate,
+    {
+      createdMemberIds,
+      permissions,
+      approved: accessApprovalsSchema.parse(approved),
+      origin: "member.create",
+    },
+  );
+
+  const githubLogin = emptyToNull(values.githubUsername);
+  // Without GitHub configured nothing was asked, so "no account" means nothing.
+  if (githubLogin !== null && !githubUnavailable && isGithubConfigured()) {
+    // Keeps the "login doesn't exist" mark fresh until the next full scan.
+    try {
+      await recordGithubLoginCheck(db, githubLogin, githubAccount !== null);
+    } catch (error) {
+      console.warn("Could not record the GitHub login check", error);
+    }
   }
-  if (automationResult.discordInviteUrl !== null) {
-    resultParameters.set("discordInvite", automationResult.discordInviteUrl);
-  }
+
+  await runOnboardingAutomations();
 
   revalidatePath(`/members/${created.id}`);
   revalidatePath("/members");
 
-  return { id: created.id, query: resultParameters.toString() };
+  return { id: created.id, executions };
+}
+
+async function prepareUpdateMember(
+  memberId: string,
+  input: Partial<MemberFormValues>,
+) {
+  const currentMember = await getCurrentMember();
+  if (currentMember === null) {
+    throw new Error("Unauthorized");
+  }
+  const permissions = await getMemberPermissions(currentMember.id);
+  const fullAccess = can(permissions, "members", "write");
+  const isSelf = canEditOwnProfile(permissions, memberId);
+  if (!fullAccess && !isSelf) {
+    throw new Error("Brak uprawnień do edycji tego profilu.");
+  }
+
+  // Self edits validate only the fields a member can touch, so stale hidden
+  // board values cannot block saving. The Discord and GitHub fields stay in so
+  // that the explicit refusals below still explain why a change is rejected;
+  // the mutation itself ignores every board-only field.
+  const values: Partial<MemberFormValues> = fullAccess
+    ? memberFormSchema.partial().parse(input)
+    : memberSelfEditSchema
+        .extend({
+          discordHandleHint: memberFormSchema.shape.discordHandleHint,
+          githubUsername: memberFormSchema.shape.githubUsername,
+        })
+        .partial()
+        .parse(input);
+  if (values.parentId !== undefined && values.parentId === memberId) {
+    throw new Error("Członek nie może być swoim własnym rodzicem.");
+  }
+  if (values.discordHandleHint !== undefined) {
+    const current = await db.query.member.findFirst({
+      columns: { discordHandleHint: true },
+      where: eq(member.id, memberId),
+    });
+    assertDiscordHintEditable({
+      actorMemberId: currentMember.id,
+      memberId,
+      current: current?.discordHandleHint ?? null,
+      next: emptyToNull(values.discordHandleHint),
+    });
+  }
+  if (!fullAccess && values.githubUsername !== undefined) {
+    // The login follows the linked account; only the board may change it.
+    const current = await db.query.member.findFirst({
+      columns: { githubUsername: true },
+      where: eq(member.id, memberId),
+    });
+    if (
+      emptyToNull(values.githubUsername) !== (current?.githubUsername ?? null)
+    ) {
+      throw new Error(
+        "Loginu GitHub nie zmienisz ręcznie. Połącz konto GitHub na swoim profilu, a login uzupełni się sam.",
+      );
+    }
+  }
+  if (fullAccess && values.githubUsername !== undefined) {
+    const next = emptyToNull(values.githubUsername);
+    const linked = await db.query.externalAccount.findFirst({
+      columns: { handle: true },
+      where: and(
+        eq(externalAccount.provider, "github"),
+        eq(externalAccount.memberId, memberId),
+      ),
+    });
+    if (
+      linked !== undefined &&
+      (linked.handle ?? "").toLowerCase() !== (next ?? "").trim().toLowerCase()
+    ) {
+      throw new Error(
+        "To zmiana konta GitHub. Powiąż konto po loginie na stronie GitHub w ustawieniach HRownika, żeby zobaczyć zmiany dostępów.",
+      );
+    }
+  }
+  // fullName, status, bio, HR notes, emails and roles are board-only;
+  // everything else (socials + study data) is self-editable per FEATURES.md.
+  const roleAssignments =
+    fullAccess && values.roleAssignments !== undefined
+      ? await resolveMemberRoleAssignments(db, values.roleAssignments)
+      : undefined;
+  const mutate = async (tx: Transaction) =>
+    updateMemberRecord(tx, { memberId, values, fullAccess, roleAssignments });
+  return { permissions, mutate, memberIds: [memberId] };
+}
+
+/** Platform changes of a member edit (status, roles), shown before saving. */
+export async function previewUpdateMember(
+  memberId: string,
+  input: Partial<MemberFormValues>,
+): Promise<AccessPreview> {
+  const { permissions, mutate, memberIds } = await prepareUpdateMember(
+    memberId,
+    input,
+  );
+  return previewAccessChanges(mutate, { memberIds, permissions });
 }
 
 export async function updateMember(
   memberId: string,
   input: Partial<MemberFormValues>,
+  approved: AccessApprovals = {},
 ) {
   const startMs = Date.now();
   console.warn("[updateMember] start memberId=%s", memberId, {
@@ -157,170 +294,16 @@ export async function updateMember(
   });
 
   try {
-    const currentMember = await getCurrentMember();
-    if (currentMember === null) {
-      throw new Error("Unauthorized");
-    }
-    const permissions = await getMemberPermissions(currentMember.id);
-    const isFullAccess = can(permissions, "members", "write");
-    const isSelf = canEditOwnProfile(permissions, memberId);
-    if (!isFullAccess && !isSelf) {
-      throw new Error("Brak uprawnień do edycji tego profilu.");
-    }
-
-    const values = memberFormSchema.partial().parse(input);
-
-    if (values.parentId !== undefined && values.parentId === memberId) {
-      throw new Error("Członek nie może być swoim własnym rodzicem.");
-    }
-
-    // fullName, status, bio, HR notes, emails and roles are board-only;
-    // everything else (socials + study data) is self-editable per FEATURES.md.
-    await db
-      .update(member)
-      .set({
-        ...(isFullAccess &&
-          values.fullName !== undefined && {
-            fullName: values.fullName,
-          }),
-        ...(isFullAccess &&
-          values.parentId !== undefined && {
-            parentId: emptyToNull(values.parentId),
-          }),
-        ...(values.githubUsername !== undefined && {
-          githubUsername: emptyToNull(values.githubUsername),
-        }),
-        ...(values.discordId !== undefined && {
-          discordId: emptyToNull(values.discordId),
-        }),
-        ...(values.facebookUrl !== undefined && {
-          facebookUrl: emptyToNull(values.facebookUrl),
-        }),
-        ...(values.linkedinUrl !== undefined && {
-          linkedinUrl: emptyToNull(values.linkedinUrl),
-        }),
-        ...(values.instagramUrl !== undefined && {
-          instagramUrl: emptyToNull(values.instagramUrl),
-        }),
-        ...(values.websiteUrl !== undefined && {
-          websiteUrl: emptyToNull(values.websiteUrl),
-        }),
-        ...(values.photoUrl !== undefined && {
-          photoUrl: emptyToNull(values.photoUrl),
-        }),
-        ...(values.studentIndex !== undefined && {
-          studentIndex: emptyToNull(values.studentIndex),
-        }),
-        ...(values.studyDepartment !== undefined && {
-          studyDepartment: emptyToNull(values.studyDepartment),
-        }),
-        ...(values.studyField !== undefined && {
-          studyField: emptyToNull(values.studyField),
-        }),
-        ...(values.studyYear !== undefined && {
-          studyYear: emptyToNull(values.studyYear),
-        }),
-        ...(isFullAccess &&
-          values.bio !== undefined && {
-            bio: emptyToNull(values.bio),
-          }),
-        ...(isFullAccess &&
-          values.status !== undefined && {
-            status: values.status,
-          }),
-        updatedAt: new Date(),
-      })
-      .where(eq(member.id, memberId));
-
-    if (isFullAccess && values.hrNotes !== undefined) {
-      await setMemberHrNote(memberId, emptyToNull(values.hrNotes));
-    }
-
-    if (isFullAccess && values.emails !== undefined) {
-      await db.delete(memberEmail).where(eq(memberEmail.memberId, memberId));
-      if (values.emails.length > 0) {
-        await db.insert(memberEmail).values(
-          values.emails.map((email) => ({
-            memberId,
-            email: normalizeEmail(email.email),
-            kind: email.kind,
-          })),
-        );
-      }
-    }
-
-    if (isFullAccess && values.roleAssignments !== undefined) {
-      const existingAssignments = await db.query.roleAssignment.findMany({
-        where: eq(roleAssignment.memberId, memberId),
-        with: { roleDefinition: true },
-      });
-      const replacedAssignmentIds = existingAssignments
-        .filter(
-          (assignment) =>
-            assignment.roleDefinition.scope !== "project" &&
-            assignment.roleDefinition.scope !== "project_team",
-        )
-        .map((assignment) => assignment.id);
-      if (replacedAssignmentIds.length > 0) {
-        await db
-          .delete(roleAssignment)
-          .where(inArray(roleAssignment.id, replacedAssignmentIds));
-      }
-
-      if (values.roleAssignments.length > 0) {
-        const roleDefinitions =
-          values.roleAssignments.length === 0
-            ? []
-            : await db.query.roleDefinition.findMany({
-                where: inArray(
-                  roleDefinition.id,
-                  values.roleAssignments.map((role) => role.roleDefinitionId),
-                ),
-              });
-        const roleDefinitionById = new Map(
-          roleDefinitions.map((role) => [role.id, role]),
-        );
-
-        const assignments = values.roleAssignments.map((role) => {
-          const definition = roleDefinitionById.get(role.roleDefinitionId);
-          if (definition === undefined) {
-            throw new Error("Nie znaleziono wybranej roli.");
-          }
-          if (
-            definition.scope === "project_team" ||
-            definition.scope === "project"
-          ) {
-            throw new Error("Role projektowe są zarządzane przy projekcie.");
-          }
-          if (
-            definition.scope === "board" &&
-            (role.boardTermId === undefined || role.boardTermId === "")
-          ) {
-            throw new Error("Rola zarządowa wymaga wskazania kadencji.");
-          }
-          return {
-            memberId,
-            roleDefinitionId: role.roleDefinitionId,
-            boardTermId: definition.scope === "board" ? role.boardTermId : null,
-            sectionId:
-              definition.scope === "section" ? (role.sectionId ?? null) : null,
-            projectId: null,
-            startedAt: parseDate(role.startedAt) ?? new Date(),
-            endedAt: parseDate(role.endedAt),
-          };
-        });
-        if (assignments.length > 0) {
-          await db.insert(roleAssignment).values(assignments);
-        }
-      }
-    }
-
-    if (values.githubUsername !== undefined) {
-      const githubUsername = emptyToNull(values.githubUsername);
-      if (githubUsername !== null) {
-        await reattributeActivityForMember(memberId, githubUsername);
-      }
-    }
+    const { permissions, mutate, memberIds } = await prepareUpdateMember(
+      memberId,
+      input,
+    );
+    const { executions } = await commitWithAccessChanges(mutate, {
+      memberIds,
+      permissions,
+      approved: accessApprovalsSchema.parse(approved),
+      origin: "member.update",
+    });
 
     revalidatePath(`/members/${memberId}`);
     revalidatePath("/members");
@@ -330,6 +313,7 @@ export async function updateMember(
       memberId,
       Date.now() - startMs,
     );
+    return { executions };
   } catch (error) {
     console.error(
       "[updateMember] error memberId=%s duration=%dms",
@@ -341,441 +325,136 @@ export async function updateMember(
   }
 }
 
-export async function deleteMember(memberId: string): Promise<void> {
-  const currentMember = await getCurrentMember();
-  if (currentMember === null) {
-    throw new Error("Unauthorized");
-  }
-  const permissions = await getMemberPermissions(currentMember.id);
-  if (!can(permissions, "members", "write")) {
-    throw new Error("Tylko zarząd może usuwać członków.");
-  }
-
+async function prepareDeleteMember(memberId: string) {
+  const permissions = await requireMembersWrite(
+    "Tylko zarząd może usuwać członków.",
+  );
   const memberRow = await db.query.member.findFirst({
     where: eq(member.id, memberId),
   });
   if (memberRow === undefined) {
     throw new Error("Nie znaleziono członka.");
   }
-
-  const activeMemberships = await db.query.teamMember.findMany({
-    where: and(eq(teamMember.memberId, memberId), isNull(teamMember.leftAt)),
-    with: { team: true },
-  });
-  for (const membership of activeMemberships) {
-    await revokeTeamAccess(membership.team, memberRow);
-  }
-
-  await db.delete(member).where(eq(member.id, memberId));
-  revalidatePath("/members");
-  redirect("/members");
-}
-
-export interface MemberImportPreviewRow {
-  key: string;
-  rowNumber: number;
-  include: boolean;
-  fullName: string;
-  status: MemberStatus;
-  email: string;
-  emailKind: "login" | "notification";
-  githubUsername: string;
-  discordId: string;
-  facebookUrl: string;
-  studentIndex: string;
-  studyDepartment: string;
-  studyField: string;
-  studyYear: string;
-  joinedAt: string;
-  sectionNames: string[];
-  parentId: string;
-  parentNameRaw: string;
-  noteLines: string[];
-  duplicateReason: string | null;
-}
-
-export interface MemberImportPreviewResult {
-  rows: MemberImportPreviewRow[];
-  blankRowsSkipped: number;
-  missingColumns: string[];
-  existingMembers: { id: string; fullName: string }[];
-  existingSections: { id: string; name: string }[];
-}
-
-export interface MemberImportRowResult {
-  rowNumber: number;
-  fullName: string;
-  outcome: "created" | "skipped_duplicate" | "error";
-  detail?: string;
-}
-
-export interface MemberImportSummary {
-  created: number;
-  skipped: number;
-  errors: number;
-  rows: MemberImportRowResult[];
-}
-
-async function assertCanManageMembers(action: string): Promise<void> {
-  const currentMember = await getCurrentMember();
-  if (currentMember === null) {
-    throw new Error("Unauthorized");
-  }
-  const permissions = await getMemberPermissions(currentMember.id);
-  if (!can(permissions, "members", "write")) {
-    throw new Error(`Tylko zarząd może ${action}.`);
-  }
-}
-
-interface MemberLookupSource {
-  id: string;
-  fullName: string;
-  studentIndex: string | null;
-  emails: { email: string }[];
-}
-
-function buildNameIndex(members: MemberLookupSource[]): Map<string, string[]> {
-  const index = new Map<string, string[]>();
-  for (const existing of members) {
-    addToNameIndex(index, existing.fullName, existing.id);
-  }
-  return index;
-}
-
-function addToNameIndex(
-  index: Map<string, string[]>,
-  fullName: string,
-  id: string,
-): void {
-  const key = normalizeName(fullName);
-  index.set(key, [...(index.get(key) ?? []), id]);
-}
-
-function buildIndexIndex(members: MemberLookupSource[]): Map<string, string> {
-  const index = new Map<string, string>();
-  for (const existing of members) {
-    if (existing.studentIndex !== null) {
-      index.set(existing.studentIndex.trim().toLowerCase(), existing.id);
-    }
-  }
-  return index;
-}
-
-function buildEmailIndex(members: MemberLookupSource[]): Map<string, string> {
-  const index = new Map<string, string>();
-  for (const existing of members) {
-    for (const email of existing.emails) {
-      index.set(email.email.toLowerCase(), existing.id);
-    }
-  }
-  return index;
-}
-
-function normalizeName(name: string): string {
-  return name.trim().toLowerCase().replaceAll(/\s+/g, " ");
+  return {
+    permissions,
+    memberRow,
+    mutate: async (tx: Transaction) => deleteMemberRecord(tx, memberId),
+    memberIds: [memberId],
+  };
 }
 
 /**
- * Parses the uploaded sheet and returns an editable preview: one row per
- * person, with a best-effort duplicate check and parent suggestion, but
- * nothing written to the database yet. The board reviews/edits the rows
- * (parent, sections, contact info, whether to include a row at all) before
- * calling commitMemberImport.
+ * What deleting the member removes on the platforms: every access of the
+ * linked accounts, checked by default. Accounts left in place become
+ * unknown accounts.
  */
-export async function previewMemberImport(
+export async function previewDeleteMember(
+  memberId: string,
+): Promise<AccessPreview> {
+  const { permissions, mutate, memberIds } =
+    await prepareDeleteMember(memberId);
+  return previewAccessChanges(mutate, { memberIds, permissions });
+}
+
+export async function deleteMember(
+  memberId: string,
+  approved: AccessApprovals = {},
+): Promise<CommittedWithRedirect> {
+  const { permissions, mutate, memberIds } =
+    await prepareDeleteMember(memberId);
+
+  const { executions } = await commitWithAccessChanges(mutate, {
+    memberIds,
+    permissions,
+    approved: accessApprovalsSchema.parse(approved),
+    origin: "member.delete",
+  });
+  revalidatePath("/members");
+  return redirectUnlessResultsMatter("/members", executions);
+}
+
+/** Legacy: preview of a historical member sheet (CSV/TSV) import. */
+export async function previewLegacyMemberImport(
   sheetType: MemberImportSheetType,
   fileContents: string,
-): Promise<MemberImportPreviewResult> {
-  await assertCanManageMembers("importować członków");
-
-  const { rows, missingColumns, blankRowsSkipped } = parseMemberImportFile(
+): Promise<LegacyImportPreviewResult> {
+  const currentMember = await getCurrentMember();
+  return previewLegacyImport({
+    actorMemberId: currentMember?.id ?? null,
     sheetType,
     fileContents,
-  );
-
-  const existingMembers = await db.query.member.findMany({
-    with: { emails: true },
   });
-  const existingSections = await db.query.section.findMany();
+}
 
-  const nameToIds = buildNameIndex(existingMembers);
-  const indexToId = buildIndexIndex(existingMembers);
-  const emailToId = buildEmailIndex(existingMembers);
-
-  const previewRows: MemberImportPreviewRow[] = rows.map((row) => {
-    const duplicateId =
-      (row.studentIndex === null
-        ? undefined
-        : indexToId.get(row.studentIndex.trim().toLowerCase())) ??
-      (row.email === null ? undefined : emailToId.get(row.email));
-
-    const parentCandidates =
-      row.parentName === null
-        ? []
-        : (nameToIds.get(normalizeName(row.parentName)) ?? []);
-
-    return {
-      key: String(row.rowNumber),
-      rowNumber: row.rowNumber,
-      include: duplicateId === undefined,
-      fullName: row.fullName,
-      status: row.status,
-      email: row.email ?? "",
-      emailKind: row.emailKind,
-      githubUsername: row.githubUsername ?? "",
-      discordId: row.discordId ?? "",
-      facebookUrl: row.facebookUrl ?? "",
-      studentIndex: row.studentIndex ?? "",
-      studyDepartment: row.studyDepartment ?? "",
-      studyField: row.studyField ?? "",
-      studyYear: row.studyYear ?? "",
-      joinedAt:
-        row.joinedAt === null ? "" : row.joinedAt.toISOString().slice(0, 10),
-      sectionNames: row.sectionNames,
-      parentId: parentCandidates.length === 1 ? parentCandidates[0] : "",
-      parentNameRaw: row.parentName ?? "",
-      noteLines: row.noteLines,
-      duplicateReason:
-        duplicateId === undefined
-          ? null
-          : "Członek z tym indeksem lub adresem e-mail już istnieje.",
-    };
+/** Legacy: platform changes per reviewed row, shown before the import. */
+export async function previewLegacyMemberImportAccess(
+  rows: MemberImportCommitInput,
+): Promise<ImportAccessPreviewRow[]> {
+  const currentMember = await getCurrentMember();
+  return previewLegacyImportAccess({
+    actorMemberId: currentMember?.id ?? null,
+    rows,
   });
+}
 
-  return {
-    rows: previewRows,
-    blankRowsSkipped,
-    missingColumns,
-    existingMembers: existingMembers
-      .map((existing) => ({ id: existing.id, fullName: existing.fullName }))
-      .toSorted((a, b) => a.fullName.localeCompare(b.fullName)),
-    existingSections: existingSections
-      .map((existingSection) => ({
-        id: existingSection.id,
-        name: existingSection.name,
-      }))
-      .toSorted((a, b) => a.name.localeCompare(b.name)),
-  };
+/** Legacy: creates the reviewed rows of a historical member sheet import. */
+export async function commitLegacyMemberImport(
+  rows: MemberImportCommitInput,
+  accessApprovals: ImportAccessApprovals = {},
+): Promise<ImportSummary> {
+  const currentMember = await getCurrentMember();
+  const summary = await commitLegacyImport({
+    actorMemberId: currentMember?.id ?? null,
+    rows,
+    accessApprovals,
+  });
+  revalidatePath("/members");
+  return summary;
 }
 
 /**
- * Creates the reviewed/edited rows from the import preview. Never sends
- * onboarding invites (GitHub org / Discord) — those only make sense for
- * genuinely new members going through onboarding, not a historical data
- * migration.
+ * Step 1–2 of the recruitment import: parse the uploaded Eventownik export
+ * (FormData `file`, optional `mapping` override as JSON) into a column
+ * mapping and editable preview rows. Nothing is written.
  */
-export async function commitMemberImport(
-  rowsInput: MemberImportCommitInput,
-): Promise<MemberImportSummary> {
-  await assertCanManageMembers("importować członków");
-
-  const rows = memberImportCommitSchema
-    .parse(rowsInput)
-    .filter((row) => row.include);
-
-  const existingMembers = await db.query.member.findMany({
-    with: { emails: true },
+export async function analyzeRecruitmentImport(
+  formData: FormData,
+): Promise<RecruitmentAnalysisResult> {
+  const currentMember = await getCurrentMember();
+  return analyzeRecruitmentFile({
+    actorMemberId: currentMember?.id ?? null,
+    file: formData.get("file"),
+    mapping: formData.get("mapping") ?? undefined,
+    university: await getUniversityInfoOptionsOrEmpty(),
   });
-  const existingSections = await db.query.section.findMany();
-
-  const nameToIds = buildNameIndex(existingMembers);
-  const indexToId = buildIndexIndex(existingMembers);
-  const emailToId = buildEmailIndex(existingMembers);
-  const sectionNameToId = new Map<string, string>();
-  for (const existingSection of existingSections) {
-    sectionNameToId.set(
-      existingSection.name.trim().toLowerCase(),
-      existingSection.id,
-    );
-  }
-
-  async function resolveSectionId(name: string): Promise<string> {
-    const key = name.trim().toLowerCase();
-    const existingId = sectionNameToId.get(key);
-    if (existingId !== undefined) {
-      return existingId;
-    }
-    const [created] = await db
-      .insert(section)
-      .values({ name: name.trim() })
-      .returning();
-    sectionNameToId.set(key, created.id);
-    return created.id;
-  }
-
-  const results: MemberImportRowResult[] = [];
-  const createdRows: {
-    id: string;
-    parentId: string | null;
-    parentNameRaw: string | null;
-  }[] = [];
-
-  for (const row of rows) {
-    const email = row.email === "" ? null : row.email.toLowerCase();
-    if (email !== null && !emailPattern.test(email)) {
-      results.push({
-        rowNumber: row.rowNumber,
-        fullName: row.fullName,
-        outcome: "error",
-        detail: `Nieprawidłowy adres e-mail: ${email}`,
-      });
-      continue;
-    }
-    const studentIndex = row.studentIndex === "" ? null : row.studentIndex;
-
-    const duplicateId =
-      (studentIndex === null
-        ? undefined
-        : indexToId.get(studentIndex.toLowerCase())) ??
-      (email === null ? undefined : emailToId.get(email));
-    if (duplicateId !== undefined) {
-      results.push({
-        rowNumber: row.rowNumber,
-        fullName: row.fullName,
-        outcome: "skipped_duplicate",
-        detail: "Członek z tym indeksem lub adresem e-mail już istnieje.",
-      });
-      continue;
-    }
-
-    try {
-      const sectionIds = await Promise.all(
-        row.sectionNames.map(async (name) => resolveSectionId(name)),
-      );
-      const hrNotes =
-        row.noteLines.length > 0 ? row.noteLines.join("\n") : null;
-      const explicitParentId = row.parentId === "" ? null : row.parentId;
-
-      const [created] = await db
-        .insert(member)
-        .values({
-          fullName: row.fullName,
-          parentId: explicitParentId,
-          githubUsername: emptyToNull(row.githubUsername),
-          discordId: emptyToNull(row.discordId),
-          facebookUrl: emptyToNull(row.facebookUrl),
-          studentIndex,
-          studyDepartment: emptyToNull(row.studyDepartment),
-          studyField: emptyToNull(row.studyField),
-          studyYear: emptyToNull(row.studyYear),
-          status: row.status,
-          ...(row.joinedAt !== "" && {
-            createdAt: new Date(`${row.joinedAt}T00:00:00`),
-          }),
-        })
-        .returning();
-
-      await setMemberHrNote(created.id, hrNotes);
-
-      if (email !== null) {
-        await db
-          .insert(memberEmail)
-          .values({ memberId: created.id, email, kind: row.emailKind })
-          .onConflictDoNothing({ target: memberEmail.email });
-        emailToId.set(email, created.id);
-      }
-      if (sectionIds.length > 0) {
-        const sectionMemberRole = await getSectionMemberRole();
-        await db.insert(roleAssignment).values(
-          sectionIds.map((sectionId) => ({
-            memberId: created.id,
-            roleDefinitionId: sectionMemberRole.id,
-            boardTermId: null,
-            sectionId,
-            projectId: null,
-            startedAt:
-              row.joinedAt === ""
-                ? new Date()
-                : new Date(`${row.joinedAt}T00:00:00`),
-            endedAt: null,
-          })),
-        );
-      }
-      if (studentIndex !== null) {
-        indexToId.set(studentIndex.toLowerCase(), created.id);
-      }
-      if (created.githubUsername !== null) {
-        await reattributeActivityForMember(created.id, created.githubUsername);
-      }
-      addToNameIndex(nameToIds, row.fullName, created.id);
-      createdRows.push({
-        id: created.id,
-        parentId: explicitParentId,
-        parentNameRaw: row.parentNameRaw === "" ? null : row.parentNameRaw,
-      });
-      results.push({
-        rowNumber: row.rowNumber,
-        fullName: row.fullName,
-        outcome: "created",
-      });
-    } catch (error) {
-      results.push({
-        rowNumber: row.rowNumber,
-        fullName: row.fullName,
-        outcome: "error",
-        detail: error instanceof Error ? error.message : "Nieznany błąd.",
-      });
-    }
-  }
-
-  // Rows where the board left the parent field unset fall back to
-  // best-effort name matching across everyone just created plus the
-  // existing database, the same way the parser's suggestion was built.
-  for (const created of createdRows) {
-    if (created.parentId !== null || created.parentNameRaw === null) {
-      continue;
-    }
-    const candidates = (
-      nameToIds.get(normalizeName(created.parentNameRaw)) ?? []
-    ).filter((id) => id !== created.id);
-    if (candidates.length === 1) {
-      await db
-        .update(member)
-        .set({ parentId: candidates[0] })
-        .where(eq(member.id, created.id));
-    } else {
-      const note =
-        candidates.length === 0
-          ? `Rodzic (nie znaleziono w bazie): ${created.parentNameRaw}`
-          : `Rodzic (niejednoznaczny — kilku członków o tym imieniu i nazwisku): ${created.parentNameRaw}`;
-      await appendMemberHrNote(created.id, note);
-    }
-  }
-
-  revalidatePath("/members");
-
-  return {
-    created: results.filter((r) => r.outcome === "created").length,
-    skipped: results.filter((r) => r.outcome === "skipped_duplicate").length,
-    errors: results.filter((r) => r.outcome === "error").length,
-    rows: results,
-  };
 }
 
-function emptyToNull(value: string | undefined): string | null {
-  return value === undefined || value === "" ? null : value;
-}
-
-async function getSectionMemberRole() {
-  const role = await db.query.roleDefinition.findFirst({
-    where: and(
-      eq(roleDefinition.scope, "section"),
-      eq(roleDefinition.name, "członek"),
-    ),
+/** Platform changes per accepted person, shown before the import is confirmed. */
+export async function previewRecruitmentImportAccess(
+  input: RecruitmentCommitInput,
+): Promise<RecruitmentAccessPreviewResult> {
+  const currentMember = await getCurrentMember();
+  return previewRecruitmentAccess({
+    actorMemberId: currentMember?.id ?? null,
+    input,
+    university: await getUniversityInfoOptionsOrEmpty(),
   });
-  if (role === undefined) {
-    throw new Error("Nie znaleziono roli członka sekcji.");
-  }
-  return role;
 }
 
-function normalizeEmail(email: string): string {
-  return email.toLowerCase();
-}
-
-function parseDate(value: string | undefined): Date | null {
-  if (value === undefined || value === "") {
-    return null;
+/** Final step of the recruitment import: create the reviewed rows. */
+export async function commitRecruitmentImport(
+  input: RecruitmentCommitInput,
+  accessApprovals: ImportAccessApprovals = {},
+): Promise<RecruitmentCommitResult> {
+  const currentMember = await getCurrentMember();
+  const result = await commitRecruitmentRows({
+    actorMemberId: currentMember?.id ?? null,
+    input,
+    university: await getUniversityInfoOptionsOrEmpty(),
+    accessApprovals,
+  });
+  if (result.ok && result.summary.created > 0) {
+    revalidatePath("/members");
   }
-  return new Date(`${value}T00:00:00`);
+  return result;
 }

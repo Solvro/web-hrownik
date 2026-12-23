@@ -1,22 +1,21 @@
-import { pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
 
 import { id } from "./columns.helpers";
-import { activityTypeEnum } from "./enums";
+import {
+  accessSubjectTypeEnum,
+  activityTypeEnum,
+  repositoryGithubStatusEnum,
+  teamRepositoryPermissionEnum,
+} from "./enums";
 import { member } from "./members";
 import { project, team } from "./projects";
-
-export const githubExternalContributor = pgTable(
-  "github_external_contributor",
-  {
-    id: id(),
-    githubLogin: text("github_login").notNull(),
-    type: text("type").notNull().default("external_contributor"),
-    notedAt: timestamp("noted_at").defaultNow().notNull(),
-  },
-  (table) => [
-    unique("github_external_contributor_login_unique").on(table.githubLogin),
-  ],
-);
 
 export const projectRepository = pgTable(
   "project_repository",
@@ -27,10 +26,19 @@ export const projectRepository = pgTable(
       .references(() => project.id, { onDelete: "cascade" }),
     githubRepoFullName: text("github_repo_full_name").notNull(),
     githubRepoId: text("github_repo_id").notNull(),
+    // Mirrors the repository's state on GitHub (kept up to date by the
+    // `repository` webhook event and the activity backfill).
+    githubStatus: repositoryGithubStatusEnum("github_status")
+      .notNull()
+      .default("active"),
+    githubStatusChangedAt: timestamp("github_status_changed_at"),
     addedAt: timestamp("added_at").defaultNow().notNull(),
   },
   (table) => [
-    unique("project_repository_full_name_unique").on(table.githubRepoFullName),
+    // "0" is a legacy unknown ID, not an actual repository identity.
+    uniqueIndex("project_repository_github_repo_id_unique")
+      .on(table.githubRepoId)
+      .where(sql`${table.githubRepoId} <> '0'`),
   ],
 );
 
@@ -49,7 +57,11 @@ export const githubActivityEvent = pgTable(
     memberId: text("member_id").references(() => member.id, {
       onDelete: "set null",
     }),
-    githubLogin: text("github_login").notNull(),
+    // Real GitHub login only. Null for commits whose author isn't linked to a
+    // GitHub account — the git author name/email below identify them instead.
+    githubLogin: text("github_login"),
+    authorName: text("author_name"),
+    authorEmail: text("author_email"),
     type: activityTypeEnum("type").notNull(),
     // Commit SHA, or PR/issue number — used to dedupe on re-sync.
     externalId: text("external_id").notNull(),
@@ -78,6 +90,11 @@ export const teamRepository = pgTable(
     projectRepositoryId: text("project_repository_id")
       .notNull()
       .references(() => projectRepository.id, { onDelete: "cascade" }),
+    // What the team's GitHub team should be allowed on the repository.
+    // `admin` is never granted by HRownik.
+    permission: teamRepositoryPermissionEnum("permission")
+      .notNull()
+      .default("push"),
   },
   (table) => [
     unique("team_repository_team_repo_unique").on(
@@ -86,3 +103,36 @@ export const teamRepository = pgTable(
     ),
   ],
 );
+
+/**
+ * What GitHub says each team may do on each repository (the team's own
+ * assignment; inheritance through parent teams is computed on read).
+ * Replaced as a whole by every full scan.
+ */
+export const githubTeamRepoPermission = pgTable(
+  "github_team_repo_permission",
+  {
+    id: id(),
+    // access_target.external_id of the team / numeric id of the repository.
+    teamId: text("team_id").notNull(),
+    repoId: text("repo_id").notNull(),
+    permission: text("permission").notNull(),
+    seenAt: timestamp("seen_at").defaultNow().notNull(),
+  },
+  (table) => [
+    unique("github_team_repo_permission_unique").on(table.teamId, table.repoId),
+  ],
+);
+
+/**
+ * Team slugs the retired `github_team_slug` columns held, kept until the
+ * board maps (or discards) them on /settings/github/teams.
+ */
+export const githubLegacyTeamSlug = pgTable("github_legacy_team_slug", {
+  id: id(),
+  subjectType: accessSubjectTypeEnum("subject_type").notNull(),
+  // team or role_definition id; not a foreign key, it points at two tables.
+  subjectId: text("subject_id").notNull(),
+  slug: text("slug").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});

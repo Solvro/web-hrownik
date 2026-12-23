@@ -1,8 +1,8 @@
 import { desc, eq } from "drizzle-orm";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ActivityTimeline } from "@/components/activity-timeline";
+import { PageNavigation } from "@/components/page-navigation";
 import { db } from "@/db";
 import { githubActivityEvent } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
@@ -34,13 +34,14 @@ export default async function MemberActivityPage({
 
   return (
     <div className="max-w-2xl space-y-4">
+      <PageNavigation
+        items={[
+          { href: "/members", label: "Członkowie" },
+          { href: `/members/${memberRow.id}`, label: memberRow.fullName },
+          { href: `/members/${memberRow.id}/activity`, label: "Aktywność" },
+        ]}
+      />
       <div>
-        <Link
-          href={`/members/${id}`}
-          className="text-muted-foreground text-sm break-words hover:underline"
-        >
-          ← {memberRow.fullName}
-        </Link>
         <h1 className="text-2xl font-semibold">Aktywność</h1>
       </div>
       <ActivityTimeline

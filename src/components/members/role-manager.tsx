@@ -1,10 +1,23 @@
 "use client";
 
+import { zodResolver } from "@hookform/resolvers/zod";
+import { CircleStop, Plus } from "lucide-react";
 import { useState } from "react";
+import { Controller, useForm } from "react-hook-form";
+import * as z from "zod";
 
-import { assignRole, endRoleAssignment } from "@/actions/roles";
+import {
+  assignRole,
+  endRoleAssignment,
+  previewAssignRole,
+  previewEndRoleAssignment,
+} from "@/actions/roles";
+import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { Button } from "@/components/ui/button";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { RoleAssignmentDraft } from "@/lib/schemas/roles";
+import { roleAssignmentDraftSchema } from "@/lib/schemas/roles";
+import { showActionError } from "@/lib/show-action-error";
 
 import type { RoleDefinitionOption } from "./role-picker-fields";
 import { RolePickerFields } from "./role-picker-fields";
@@ -14,6 +27,15 @@ interface ActiveRole {
   roleDefinitionName: string;
   targetLabel: string | null;
 }
+
+const roleManagerFormSchema = z.object({ draft: roleAssignmentDraftSchema });
+type RoleManagerFormInput = z.input<typeof roleManagerFormSchema>;
+type RoleManagerFormValues = z.infer<typeof roleManagerFormSchema>;
+const emptyValues = {
+  roleDefinitionId: "",
+  startedAt: "",
+  endedAt: "",
+};
 
 export function RoleManager({
   memberId,
@@ -28,23 +50,25 @@ export function RoleManager({
   boardTerms: { id: string; name: string }[];
   sections: { id: string; name: string }[];
 }) {
-  const [draft, setDraft] = useState<RoleAssignmentDraft>({
-    roleDefinitionId: "",
+  const form = useForm<RoleManagerFormInput, unknown, RoleManagerFormValues>({
+    resolver: zodResolver(roleManagerFormSchema),
+    defaultValues: { draft: emptyValues },
   });
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const confirmAccess = useAccessConfirmedSubmit();
 
-  async function handleAssign() {
-    if (draft.roleDefinitionId === "") {
-      return;
-    }
+  async function handleAssign({ draft }: { draft: RoleAssignmentDraft }) {
     setPending(true);
-    setError(null);
     try {
-      await assignRole(memberId, draft);
-      setDraft({ roleDefinitionId: "" });
+      const saved = await confirmAccess.run({
+        preview: async () => previewAssignRole(memberId, draft),
+        commit: async (approved) => assignRole(memberId, draft, approved),
+      });
+      if (saved !== null) {
+        form.reset({ draft: emptyValues });
+      }
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
+      showActionError(error_);
     } finally {
       setPending(false);
     }
@@ -52,11 +76,15 @@ export function RoleManager({
 
   async function handleEnd(roleAssignmentId: string) {
     setPending(true);
-    setError(null);
     try {
-      await endRoleAssignment(roleAssignmentId);
+      await confirmAccess.run({
+        preview: async () => previewEndRoleAssignment(roleAssignmentId),
+        commit: async (approved) =>
+          endRoleAssignment(roleAssignmentId, approved),
+        confirmLabel: "Zakończ rolę",
+      });
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
+      showActionError(error_);
     } finally {
       setPending(false);
     }
@@ -64,6 +92,7 @@ export function RoleManager({
 
   return (
     <div className="space-y-2">
+      {confirmAccess.dialog}
       <ul className="divide-y rounded-md border">
         {activeRoles.map((role) => (
           <li
@@ -81,6 +110,7 @@ export function RoleManager({
               disabled={pending}
               onClick={() => void handleEnd(role.id)}
             >
+              <CircleStop aria-hidden="true" data-icon="inline-start" />
               Zakończ
             </Button>
           </li>
@@ -91,26 +121,34 @@ export function RoleManager({
           </li>
         ) : null}
       </ul>
-      <div className="flex gap-2">
-        <RolePickerFields
-          roleDefinitions={roleDefinitions}
-          boardTerms={boardTerms}
-          sections={sections}
-          value={draft}
-          onChange={setDraft}
+      <form
+        noValidate
+        onSubmit={handleFormSubmit(form, handleAssign)}
+        className="flex flex-wrap items-start gap-2"
+      >
+        <Controller
+          name="draft"
+          control={form.control}
+          render={({ field }) => (
+            <RolePickerFields
+              roleDefinitions={roleDefinitions}
+              boardTerms={boardTerms}
+              sections={sections}
+              value={field.value}
+              errors={form.formState.errors.draft}
+              onChange={field.onChange}
+            />
+          )}
         />
         <Button
-          type="button"
+          type="submit"
           size="sm"
-          disabled={pending || draft.roleDefinitionId === ""}
-          onClick={() => void handleAssign()}
+          disabled={pending || form.formState.isSubmitting}
         >
+          <Plus aria-hidden="true" data-icon="inline-start" />
           Dodaj
         </Button>
-      </div>
-      {error === null ? null : (
-        <p className="text-destructive text-sm">{error}</p>
-      )}
+      </form>
     </div>
   );
 }

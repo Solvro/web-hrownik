@@ -1,26 +1,35 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
+import { Pencil } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { deleteMember } from "@/actions/members";
+import { deleteMember, previewDeleteMember } from "@/actions/members";
+import { MemberAccessCard } from "@/components/access/member-access-card";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { DeleteButton } from "@/components/delete-button";
+import { GithubConnectCard } from "@/components/github/github-connect-card";
+import { GithubLinkNotice } from "@/components/github/github-link-notice";
 import { MemberActivityCard } from "@/components/members/member-activity-card";
 import { MemberContactPills } from "@/components/members/member-contact-pills";
 import { RoleManager } from "@/components/members/role-manager";
+import { PageNavigation } from "@/components/page-navigation";
 import { MemberStatusBadge } from "@/components/status-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/db";
+import { accessLinkRequest, externalAccount } from "@/db/schema/access";
 import { boardTerm } from "@/db/schema/boards";
 import { githubActivityEvent } from "@/db/schema/github";
 import { member, memberHrNote } from "@/db/schema/members";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
+import { loadGithubMemberWarnings } from "@/lib/access/providers/github-warnings";
+import { getMemberAccess, listIntegrationProviders } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
+import { isGithubOAuthConfigured } from "@/lib/github-oauth";
 import {
   fallbackActivityTitle,
   getMemberDailyActivity,
@@ -38,10 +47,11 @@ export default async function MemberProfilePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ githubInvited?: string; discordInvite?: string }>;
+  searchParams: Promise<{ github?: string }>;
 }) {
+  const hasAccessProviders = listIntegrationProviders().length > 0;
   const { id } = await params;
-  const { githubInvited, discordInvite } = await searchParams;
+  const { github: githubResult } = await searchParams;
 
   const profile = await db.query.member.findFirst({
     where: eq(member.id, id),
@@ -56,6 +66,9 @@ export default async function MemberProfilePage({
   if (profile === undefined) {
     notFound();
   }
+
+  const allGithubWarnings = await loadGithubMemberWarnings();
+  const githubWarnings = allGithubWarnings[id] ?? [];
 
   const roleAssignments = await db.query.roleAssignment.findMany({
     where: eq(roleAssignment.memberId, id),
@@ -111,6 +124,14 @@ export default async function MemberProfilePage({
       ])
     : [[], [], []];
 
+  const memberAccess =
+    permissions === null ? [] : await getMemberAccess(id, permissions);
+  const canActOnAccess =
+    permissions !== null &&
+    memberAccess.length > 0 &&
+    (can(permissions, "integrations", "write") ||
+      permissions.leadProjectIds.length > 0);
+
   const initials = profile.fullName
     .trim()
     .split(/\s+/)
@@ -119,28 +140,52 @@ export default async function MemberProfilePage({
     .join("")
     .toUpperCase();
 
+  // The linked account is the real identity; the stored name is only a hint.
+  const discordAccount = await db.query.externalAccount.findFirst({
+    where: and(
+      eq(externalAccount.provider, "discord"),
+      eq(externalAccount.memberId, id),
+    ),
+    columns: { handle: true },
+  });
+
+  const isOwnProfile = currentMember?.id === id;
+  const showGithubConnect = isOwnProfile && isGithubOAuthConfigured();
+  const [githubAccount, pendingGithubRequest] = showGithubConnect
+    ? await Promise.all([
+        db.query.externalAccount.findFirst({
+          where: and(
+            eq(externalAccount.provider, "github"),
+            eq(externalAccount.memberId, id),
+          ),
+          columns: { handle: true },
+        }),
+        db.query.accessLinkRequest.findFirst({
+          where: and(
+            eq(accessLinkRequest.memberId, id),
+            eq(accessLinkRequest.provider, "github"),
+            eq(accessLinkRequest.status, "pending"),
+          ),
+          columns: { handle: true },
+        }),
+      ])
+    : [undefined, undefined];
+
   return (
     <div className="max-w-5xl space-y-8">
-      {githubInvited === "1" || discordInvite !== undefined ? (
-        <div className="bg-muted/50 space-y-1 rounded-md border p-3 text-sm">
-          <p className="font-medium">Onboarding — akcje do wykonania</p>
-          {githubInvited === "1" ? (
-            <p>Zaproszenie do organizacji GitHub zostało wysłane.</p>
-          ) : null}
-          {discordInvite === undefined ? null : (
-            <p>
-              Link zaproszenia na Discorda (jednorazowy, prześlij go nowemu
-              członkowi):{" "}
-              <a
-                href={discordInvite}
-                className="underline"
-                target="_blank"
-                rel="noreferrer"
-              >
-                {discordInvite}
-              </a>
-            </p>
-          )}
+      <PageNavigation
+        items={[
+          { href: "/members", label: "Członkowie" },
+          { href: `/members/${id}`, label: profile.fullName },
+        ]}
+      />
+      <GithubLinkNotice result={isOwnProfile ? githubResult : undefined} />
+      {githubWarnings.length > 0 ? (
+        <div className="border-warning/40 bg-warning/10 space-y-1 rounded-md border p-3 text-sm">
+          <p className="font-medium">GitHub</p>
+          {githubWarnings.map((warning) => (
+            <p key={warning}>{warning}</p>
+          ))}
         </div>
       ) : null}
 
@@ -167,12 +212,17 @@ export default async function MemberProfilePage({
         <div className="flex flex-col gap-2 min-[360px]:flex-row sm:flex-row">
           {canEdit ? (
             <Button asChild variant="outline">
-              <Link href={`/members/${id}/edit`}>Edytuj</Link>
+              <Link href={`/members/${id}/edit`}>
+                <Pencil aria-hidden="true" data-icon="inline-start" />
+                Edytuj
+              </Link>
             </Button>
           ) : null}
           {canManageMembers ? (
             <DeleteButton
               action={deleteMember.bind(null, id)}
+              preview={previewDeleteMember.bind(null, id)}
+              hasAccessProviders={hasAccessProviders}
               confirmMessage={`Na pewno usunąć ${profile.fullName}? Tej operacji nie można cofnąć.`}
             >
               Usuń członka
@@ -183,7 +233,7 @@ export default async function MemberProfilePage({
 
       <MemberContactPills
         githubUsername={profile.githubUsername}
-        discordId={profile.discordId}
+        discordHandleHint={discordAccount?.handle ?? profile.discordHandleHint}
         facebookUrl={profile.facebookUrl}
         linkedinUrl={profile.linkedinUrl}
         instagramUrl={profile.instagramUrl}
@@ -257,6 +307,15 @@ export default async function MemberProfilePage({
         </Card>
       ) : null}
 
+      {showGithubConnect ? (
+        <GithubConnectCard
+          linkedHandle={githubAccount?.handle ?? null}
+          pendingHandle={pendingGithubRequest?.handle ?? null}
+        />
+      ) : null}
+
+      <MemberAccessCard providers={memberAccess} canAct={canActOnAccess} />
+
       <MemberActivityCard counts={dailyActivity} />
 
       <Card size="sm">
@@ -268,7 +327,7 @@ export default async function MemberProfilePage({
                 href={`/members/${id}/activity`}
                 className="text-sm hover:underline"
               >
-                Zobacz całą aktywność →
+                Zobacz całą aktywność
               </Link>
             ) : null}
           </div>

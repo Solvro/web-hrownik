@@ -3,6 +3,7 @@ import { Geist, Geist_Mono, Outfit } from "next/font/google";
 import { ViewTransition } from "react";
 
 import { ThemeProvider } from "@/components/theme-provider";
+import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
 
 import "./globals.css";
@@ -31,7 +32,7 @@ export default function RootLayout({
 }>) {
   return (
     <html
-      lang="en"
+      lang="pl"
       suppressHydrationWarning
       className={cn(
         "h-full",
@@ -64,6 +65,7 @@ export default function RootLayout({
           >
             {children}
           </ViewTransition>
+          <Toaster />
         </ThemeProvider>
       </body>
     </html>

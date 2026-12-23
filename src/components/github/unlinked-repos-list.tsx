@@ -1,20 +1,13 @@
 "use client";
 
-import { ExternalLink, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
-import { linkRepoToProject, linkRepoToProjectAndTeam } from "@/actions/github";
-import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { declineNumeric } from "@/lib/polish";
+import { GitHubRepoLink } from "@/components/github-repo-link";
+import { LinkRepoForm } from "@/components/github/link-repo-form";
+import { ListPagination } from "@/components/list-pagination";
 
 export interface ProjectOption {
   id: string;
@@ -34,7 +27,7 @@ export function UnlinkedReposList({
   projects,
   teams,
 }: {
-  repos: string[];
+  repos: { id: number; fullName: string }[];
   projects: ProjectOption[];
   teams: TeamOption[];
 }) {
@@ -49,8 +42,6 @@ export function UnlinkedReposList({
   const [page, setPage] = useState(() =>
     Math.max(1, Number(searchParameters.get("page") ?? 1)),
   );
-  const [assigning, setAssigning] = useState<Record<string, boolean>>({});
-  const [error, setError] = useState<string | null>(null);
 
   function updateUrl(updates: Record<string, string | number>) {
     const parameters = new URLSearchParams(searchParameters.toString());
@@ -73,7 +64,7 @@ export function UnlinkedReposList({
     if (normalizedQuery === "") {
       return repos;
     }
-    return repos.filter((fullName) =>
+    return repos.filter(({ fullName }) =>
       fullName.toLowerCase().includes(normalizedQuery),
     );
   }, [repos, query]);
@@ -85,138 +76,49 @@ export function UnlinkedReposList({
     currentPage * pageSize,
   );
 
-  async function handleAssign(fullName: string, formData: FormData) {
-    setAssigning((previous) => ({ ...previous, [fullName]: true }));
-    setError(null);
-    try {
-      const projectId = formData.get("projectId") as string;
-      const teamId = formData.get("teamId") as string;
-      await (teamId !== "" && teamId !== "none"
-        ? linkRepoToProjectAndTeam(fullName, projectId, teamId)
-        : linkRepoToProject(fullName, projectId));
-    } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
-    } finally {
-      setAssigning((previous) => ({ ...previous, [fullName]: false }));
-    }
-  }
-
   return (
     <div className="flex flex-1 flex-col gap-3">
       <div className="flex-1">
         <ul className="divide-y rounded-md border text-sm">
-          {paginated.map((fullName) => (
+          {paginated.map(({ id, fullName }) => (
             <li
-              key={fullName}
+              key={id}
               className="flex flex-col gap-2 p-2 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="flex min-w-0 items-center gap-2">
-                <a
-                  href={`https://github.com/${fullName}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-1 truncate hover:underline"
-                >
-                  {fullName}
-                  <ExternalLink className="size-3 shrink-0" />
-                </a>
+                <GitHubRepoLink fullName={fullName} />
                 <Link
-                  href={`/projects/new?repository=${encodeURIComponent(fullName)}`}
+                  href={`/projects/new?repository=${String(id)}`}
                   className="hover:text-foreground text-muted-foreground flex shrink-0 items-center gap-0.5 text-xs transition-colors hover:underline"
                 >
                   <Plus className="size-3" />
                   nowy projekt
                 </Link>
               </div>
-              <form
-                action={async (formData) => {
-                  await handleAssign(fullName, formData);
-                }}
-                className="flex flex-wrap items-center gap-2"
-              >
-                <Select name="projectId" required>
-                  <SelectTrigger className="h-8 w-44">
-                    <SelectValue placeholder="Wybierz projekt" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {projects.map((project) => (
-                      <SelectItem key={project.id} value={project.id}>
-                        {project.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select name="teamId" defaultValue="none">
-                  <SelectTrigger className="h-8 w-44">
-                    <SelectValue placeholder="Zespół (opcjonalnie)" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Bez zespołu</SelectItem>
-                    {teams.map((t) => (
-                      <SelectItem key={t.id} value={t.id}>
-                        {t.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button
-                  type="submit"
-                  size="sm"
-                  className="h-8"
-                  disabled={assigning[fullName]}
-                >
-                  {assigning[fullName] ? "Przypisywanie…" : "Przypisz"}
-                </Button>
-              </form>
+              <LinkRepoForm
+                githubRepoId={String(id)}
+                projects={projects}
+                teams={teams}
+              />
             </li>
           ))}
           {paginated.length === 0 ? (
             <li className="text-muted-foreground p-2">Brak wyników.</li>
           ) : null}
-          {error === null ? null : (
-            <li className="text-destructive p-2 text-xs">{error}</li>
-          )}
         </ul>
       </div>
 
-      <div className="text-muted-foreground flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-        <span>
-          Wyniki {filtered.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–
-          {Math.min(currentPage * pageSize, filtered.length)} z{" "}
-          {declineNumeric(filtered.length, "repozytorium", true)}
-        </span>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={currentPage === 1}
-            onClick={() => {
-              const nextPage = Math.max(1, currentPage - 1);
-              setPage(nextPage);
-              updateUrl({ page: nextPage });
-            }}
-          >
-            Poprzednia
-          </Button>
-          <span>
-            Strona {currentPage} z {pageCount}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={currentPage === pageCount}
-            onClick={() => {
-              const nextPage = Math.min(pageCount, currentPage + 1);
-              setPage(nextPage);
-              updateUrl({ page: nextPage });
-            }}
-          >
-            Następna
-          </Button>
-        </div>
-      </div>
+      <ListPagination
+        currentPage={currentPage}
+        pageCount={pageCount}
+        pageSize={pageSize}
+        total={filtered.length}
+        noun="repozytorium"
+        onPageChange={(nextPage) => {
+          setPage(nextPage);
+          updateUrl({ page: nextPage });
+        }}
+      />
     </div>
   );
 }

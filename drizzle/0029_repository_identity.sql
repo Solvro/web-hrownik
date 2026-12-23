@@ -1,0 +1,2 @@
+ALTER TABLE "project_repository" DROP CONSTRAINT "project_repository_full_name_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "project_repository_github_repo_id_unique" ON "project_repository" USING btree ("github_repo_id") WHERE "project_repository"."github_repo_id" <> '0';

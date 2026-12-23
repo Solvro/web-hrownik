@@ -1,7 +1,8 @@
 import { ProjectForm } from "@/components/projects/project-form";
 import { db } from "@/db";
 import { getCurrentMember } from "@/lib/current-member";
-import { listOrgRepos } from "@/lib/integrations/github";
+import { isRepositoryRegistered } from "@/lib/github-repository-id";
+import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, getMemberPermissions } from "@/lib/permissions";
 
 export default async function NewProjectPage({
@@ -25,20 +26,16 @@ export default async function NewProjectPage({
   }
 
   const [orgRepos, linkedRepos] = await Promise.all([
-    listOrgRepos(),
+    listOrgReposOrEmpty(),
     db.query.projectRepository.findMany(),
   ]);
-  const linkedFullNames = new Set(
-    linkedRepos.map((repo) => repo.githubRepoFullName),
-  );
   const repoOptions = orgRepos
-    .filter((repo) => !linkedFullNames.has(repo.fullName))
-    .map((repo) => ({ value: repo.fullName, label: repo.fullName }));
+    .filter((repo) => !isRepositoryRegistered(repo, linkedRepos))
+    .map((repo) => ({ value: String(repo.id), label: repo.fullName }));
 
-  const preselectedRepo =
-    repository !== undefined && !linkedFullNames.has(repository)
-      ? repository
-      : undefined;
+  const preselectedRepo = repoOptions.find(
+    (repo) => repo.value === repository || repo.label === repository,
+  )?.value;
 
   return (
     <div className="space-y-6">
@@ -61,7 +58,7 @@ export default async function NewProjectPage({
                 leaderboardLimit: 5,
                 leaderboardIncludeExternal: true,
                 leaderboardIncludeBots: false,
-                repositoryFullNames: [preselectedRepo],
+                repositoryIds: [preselectedRepo],
                 projectRoles: [],
               }
         }

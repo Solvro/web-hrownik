@@ -1,6 +1,8 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { notFound } from "next/navigation";
 
+import { SubjectAccessCard } from "@/components/access/subject-access-card";
+import { PageNavigation } from "@/components/page-navigation";
 import { NewTeamForm } from "@/components/projects/new-team-form";
 import { ProjectForm } from "@/components/projects/project-form";
 import type { AvailableMember } from "@/components/projects/team-panel";
@@ -11,14 +13,27 @@ import { githubActivityEvent } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
 import { project, projectStatus } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
+import type { TeamGithubChip } from "@/lib/access/github-teams-view";
+import { loadTeamGithubChips } from "@/lib/access/github-teams-view";
+import {
+  listAccessTargets,
+  listIntegrationProviders,
+} from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
-import { canManageProject, getMemberPermissions } from "@/lib/permissions";
+import {
+  isRepositoryRegistered,
+  repositorySelectionId,
+} from "@/lib/github-repository-id";
+import { listOrgReposOrEmpty } from "@/lib/integrations/github";
+import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
+import { toProjectStartDate } from "@/lib/project-dates";
 
 export default async function EditProjectPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const hasAccessProviders = listIntegrationProviders().length > 0;
   const { id: slug } = await params;
 
   const projectRow = await db.query.project.findFirst({
@@ -56,12 +71,23 @@ export default async function EditProjectPage({
     );
   }
 
+  const githubConfigured = listIntegrationProviders().some(
+    ({ key }) => key === "github",
+  );
+  const githubChips: Record<string, TeamGithubChip> = githubConfigured
+    ? await loadTeamGithubChips(projectRow.id)
+    : {};
+  const githubTargets = githubConfigured
+    ? await listAccessTargets("github")
+    : [];
   const [
     allMembers,
     projectRoleDefinitions,
     projectTeamRoleDefinitions,
     firstEvent,
     membersWithProjectEvents,
+    orgRepos,
+    allLinkedRepos,
   ] = await Promise.all([
     db.query.member.findMany({ orderBy: asc(member.fullName) }),
     db.query.roleDefinition.findMany({
@@ -85,23 +111,69 @@ export default async function EditProjectPage({
           sql`${githubActivityEvent.memberId} IS NOT NULL`,
         ),
       ),
+    listOrgReposOrEmpty(),
+    db.query.projectRepository.findMany({
+      columns: {
+        projectId: true,
+        githubRepoId: true,
+        githubRepoFullName: true,
+      },
+    }),
   ]);
+
+  // Repos linked to this project stay selectable even when GitHub can't
+  // list them (integration off, repo renamed or moved), so saving the form
+  // doesn't silently unlink them.
+  const linkedRepoIds = projectRow.repositories.map((repo) =>
+    repositorySelectionId(repo),
+  );
+  // Preserve this project's known selections; hide legacy matches everywhere
+  // until reconciliation recovers their IDs instead of offering a second row.
+  const unavailable = allLinkedRepos.filter(
+    (repo) => repo.projectId !== projectRow.id || repo.githubRepoId === "0",
+  );
+  const optionsById = new Map(
+    projectRow.repositories.map((repo) => [
+      repositorySelectionId(repo),
+      {
+        value: repositorySelectionId(repo),
+        label: repo.githubRepoFullName,
+      },
+    ]),
+  );
+  for (const repo of orgRepos) {
+    const id = String(repo.id);
+    if (!isRepositoryRegistered(repo, unavailable)) {
+      optionsById.set(id, { value: id, label: repo.fullName });
+    }
+  }
+  const repoOptions = [...optionsById.values()].toSorted((a, b) =>
+    a.label.localeCompare(b.label),
+  );
 
   const projectContributorIds = new Set(
     membersWithProjectEvents
       .map((row) => row.memberId)
       .filter((id): id is string => id !== null),
   );
+  const projectStartDate = toProjectStartDate(projectRow.startedAt);
 
   return (
     <div className="space-y-6">
+      <PageNavigation
+        items={[
+          { href: "/projects", label: "Projekty" },
+          { href: `/projects/${projectRow.slug}`, label: projectRow.name },
+          { href: `/projects/${projectRow.slug}/edit`, label: "Edycja" },
+        ]}
+      />
       <h1 className="text-2xl font-semibold break-words">
         Edytuj: {projectRow.name}
       </h1>
       <ProjectForm
         mode="edit"
         projectId={projectRow.id}
-        repoOptions={[]}
+        repoOptions={repoOptions}
         statusHistory={statusHistory.map((entry) => ({
           id: entry.id,
           status: entry.status,
@@ -119,10 +191,7 @@ export default async function EditProjectPage({
           name: projectRow.name,
           slug: projectRow.slug,
           status: projectRow.status,
-          startedAt:
-            projectRow.startedAt === null
-              ? ""
-              : toDateInput(projectRow.startedAt),
+          startedAt: projectStartDate ?? "",
           visibility: projectRow.visibility,
           productionUrl: projectRow.productionUrl ?? "",
           driveFolderUrl: projectRow.driveFolderUrl ?? "",
@@ -131,7 +200,7 @@ export default async function EditProjectPage({
           leaderboardLimit: projectRow.leaderboardLimit,
           leaderboardIncludeExternal: projectRow.leaderboardIncludeExternal,
           leaderboardIncludeBots: projectRow.leaderboardIncludeBots,
-          repositoryFullNames: [],
+          repositoryIds: linkedRepoIds,
           projectRoles: projectRow.roleAssignments
             .filter(
               (assignment) =>
@@ -154,6 +223,11 @@ export default async function EditProjectPage({
           <CardTitle>Zespoły projektu</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
+          {projectRow.teams.length === 0 ? (
+            <p className="text-muted-foreground text-sm">
+              Ten projekt nie ma jeszcze zespołów.
+            </p>
+          ) : null}
           {projectRow.teams.map((teamRow) => {
             const availableMembersTyped: AvailableMember[] = allMembers
               .filter(
@@ -178,6 +252,12 @@ export default async function EditProjectPage({
               <div key={teamRow.id} className="space-y-2 rounded-md border p-3">
                 <TeamPanel
                   teamId={teamRow.id}
+                  hasAccessProviders={hasAccessProviders}
+                  githubChip={githubChips[teamRow.id]}
+                  githubTargets={githubTargets.filter(
+                    ({ kind }) => kind === "github_team",
+                  )}
+                  canEditMappings={can(permissions, "integrations", "write")}
                   teamName={teamRow.name}
                   canManage
                   roleDefinitions={projectTeamRoleDefinitions.map((role) => ({
@@ -200,12 +280,14 @@ export default async function EditProjectPage({
                   selectedRepositoryIds={teamRow.repositories.map(
                     (repo) => repo.projectRepositoryId,
                   )}
+                  repositoryPermissions={Object.fromEntries(
+                    teamRow.repositories.map((repo) => [
+                      repo.projectRepositoryId,
+                      repo.permission,
+                    ]),
+                  )}
                   availableMembers={availableMembersTyped}
-                  projectStartedAt={
-                    projectRow.startedAt === null
-                      ? undefined
-                      : toDateInput2(projectRow.startedAt)
-                  }
+                  projectStartedAt={projectStartDate ?? undefined}
                   projectEndedAt={
                     projectRow.endedAt === null
                       ? undefined
@@ -223,6 +305,10 @@ export default async function EditProjectPage({
           <NewTeamForm projectId={projectRow.id} />
         </CardContent>
       </Card>
+      <SubjectAccessCard
+        subject={{ type: "project", id: projectRow.id }}
+        permissions={permissions}
+      />
     </div>
   );
 }

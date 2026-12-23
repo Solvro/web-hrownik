@@ -1,12 +1,16 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, UserPlus } from "lucide-react";
+import { Plus, UserPlus, X } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
-import * as z from "zod";
+import type * as z from "zod";
 
-import { assignProjectMemberToTeam } from "@/actions/projects";
+import {
+  assignProjectMemberToTeam,
+  previewAssignProjectMemberToTeam,
+} from "@/actions/projects";
+import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -17,14 +21,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { handleFormSubmit } from "@/lib/form-submit";
+import { assignProjectMemberToTeamFormSchema } from "@/lib/schemas/projects";
+import { showActionError } from "@/lib/show-action-error";
 
-const formSchema = z.object({
-  teamId: z.string().trim().min(1),
-  newTeamName: z.string().trim(),
-  roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
-});
-
-type FormValues = z.infer<typeof formSchema>;
+type FormValues = z.infer<typeof assignProjectMemberToTeamFormSchema>;
 
 export function AssignActivityMemberToTeam({
   projectId,
@@ -38,9 +39,9 @@ export function AssignActivityMemberToTeam({
   roleDefinitions: { id: string; name: string }[];
 }) {
   const [open, setOpen] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const confirmAccess = useAccessConfirmedSubmit();
   const form = useForm<FormValues>({
-    resolver: zodResolver(formSchema),
+    resolver: zodResolver(assignProjectMemberToTeamFormSchema),
     defaultValues: {
       teamId: teams[0]?.id ?? "new",
       newTeamName: "",
@@ -50,19 +51,25 @@ export function AssignActivityMemberToTeam({
   const teamId = form.watch("teamId");
 
   async function onSubmit(values: FormValues) {
-    setSubmitError(null);
     try {
-      await assignProjectMemberToTeam({
+      const input = {
         projectId,
         memberId,
         teamId: values.teamId,
         newTeamName: values.newTeamName,
         roleDefinitionId: values.roleDefinitionId,
+      };
+      const saved = await confirmAccess.run({
+        preview: async () => previewAssignProjectMemberToTeam(input),
+        commit: async (approved) => assignProjectMemberToTeam(input, approved),
       });
+      if (saved === null) {
+        return;
+      }
       form.reset();
       setOpen(false);
     } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : "Błąd");
+      showActionError(error);
     }
   }
 
@@ -85,15 +92,17 @@ export function AssignActivityMemberToTeam({
 
   return (
     <form
-      onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
+      onSubmit={handleFormSubmit(form, onSubmit)}
+      noValidate
       className="bg-muted/40 flex flex-wrap items-start gap-2 rounded-md border p-2"
     >
+      {confirmAccess.dialog}
       <Controller
         name="teamId"
         control={form.control}
         render={({ field }) => (
           <Select value={field.value} onValueChange={field.onChange}>
-            <SelectTrigger className="h-8 w-40">
+            <SelectTrigger className="h-8 w-40" aria-label="Zespół">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -117,6 +126,7 @@ export function AssignActivityMemberToTeam({
                 {...field}
                 aria-invalid={fieldState.invalid}
                 placeholder="Nazwa zespołu"
+                aria-label="Nazwa nowego zespołu"
                 className="h-8 w-36"
               />
               {fieldState.invalid ? (
@@ -132,7 +142,13 @@ export function AssignActivityMemberToTeam({
         render={({ field, fieldState }) => (
           <Field data-invalid={fieldState.invalid} className="gap-1">
             <Select value={field.value} onValueChange={field.onChange}>
-              <SelectTrigger className="h-8 w-36">
+              <SelectTrigger
+                ref={field.ref}
+                onBlur={field.onBlur}
+                aria-invalid={fieldState.invalid}
+                aria-label="Rola"
+                className="h-8 w-36"
+              >
                 <SelectValue placeholder="Rola" />
               </SelectTrigger>
               <SelectContent>
@@ -167,11 +183,9 @@ export function AssignActivityMemberToTeam({
           setOpen(false);
         }}
       >
+        <X aria-hidden="true" data-icon="inline-start" />
         Anuluj
       </Button>
-      {submitError === null ? null : (
-        <p className="text-destructive w-full text-xs">{submitError}</p>
-      )}
     </form>
   );
 }

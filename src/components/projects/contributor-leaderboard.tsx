@@ -11,7 +11,8 @@ import { cn } from "@/lib/utils";
 export interface LeaderboardEntry {
   memberId: string | null;
   fullName: string | null;
-  githubLogin: string;
+  githubLogin: string | null;
+  authorName: string | null;
   eventCount: number;
 }
 
@@ -21,8 +22,12 @@ const RANK_STYLE = [
   "bg-orange-400/20 text-orange-700 dark:text-orange-400",
 ] as const;
 
+function displayName(entry: LeaderboardEntry): string {
+  return entry.fullName ?? entry.githubLogin ?? entry.authorName ?? "Nieznany";
+}
+
 function initials(entry: LeaderboardEntry): string {
-  const source = entry.fullName ?? entry.githubLogin;
+  const source = displayName(entry);
   const parts = source.trim().split(/\s+/);
   if (parts.length >= 2) {
     return `${parts[0]?.[0] ?? ""}${parts[1]?.[0] ?? ""}`.toUpperCase();
@@ -41,7 +46,7 @@ function LeaderboardRow({
   share: number;
   canAddMembers: boolean;
 }) {
-  const name = entry.fullName ?? entry.githubLogin;
+  const name = displayName(entry);
 
   return (
     <li className="relative overflow-hidden rounded-lg">
@@ -65,7 +70,7 @@ function LeaderboardRow({
           {entry.memberId === null ? (
             <span className="inline-flex min-w-0 items-center gap-2">
               <span className="truncate">{name}</span>
-              {canAddMembers ? (
+              {canAddMembers && entry.githubLogin !== null ? (
                 <Link
                   href={`/members/new?githubUsername=${encodeURIComponent(entry.githubLogin)}`}
                   className="shrink-0 text-xs underline"
@@ -105,7 +110,8 @@ function LeaderboardList({
   const visibleEntries = entries.filter(
     (entry) =>
       (includeExternal || entry.memberId !== null) &&
-      (includeBots || !entry.githubLogin.toLowerCase().includes("bot")),
+      (includeBots ||
+        !(entry.githubLogin?.toLowerCase().includes("bot") ?? false)),
   );
 
   if (visibleEntries.length === 0) {
@@ -122,7 +128,7 @@ function LeaderboardList({
     <ol className="space-y-1">
       {visibleEntries.map((entry, index) => (
         <LeaderboardRow
-          key={entry.memberId ?? entry.githubLogin}
+          key={entry.memberId ?? entry.githubLogin ?? entry.authorName}
           entry={entry}
           rank={index + 1}
           share={maxCount === 0 ? 0 : (entry.eventCount / maxCount) * 100}

@@ -1,7 +1,6 @@
 "use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { Save, X } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
 
 import {
@@ -19,14 +18,15 @@ import {
 } from "@/components/ui/dialog";
 import {
   Field,
-  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { PermissionGroupFormValues } from "@/lib/schemas/permission-groups";
 import { permissionGroupFormSchema } from "@/lib/schemas/permission-groups";
+import { showActionError } from "@/lib/show-action-error";
 
 export function PermissionGroupForm({
   group,
@@ -35,8 +35,6 @@ export function PermissionGroupForm({
   group?: { id: string; name: string; description: string | null };
   onSaved: () => void;
 }) {
-  const [submitError, setSubmitError] = useState<string | null>(null);
-
   const form = useForm<PermissionGroupFormValues>({
     resolver: zodResolver(permissionGroupFormSchema),
     defaultValues: {
@@ -46,7 +44,6 @@ export function PermissionGroupForm({
   });
 
   async function onSubmit(values: PermissionGroupFormValues) {
-    setSubmitError(null);
     try {
       await (group === undefined
         ? createPermissionGroup(values)
@@ -54,9 +51,7 @@ export function PermissionGroupForm({
       form.reset();
       onSaved();
     } catch (error) {
-      setSubmitError(
-        error instanceof Error ? error.message : "Coś poszło nie tak.",
-      );
+      showActionError(error);
     }
   }
 
@@ -71,10 +66,7 @@ export function PermissionGroupForm({
           zapisaniu.
         </DialogDescription>
       </DialogHeader>
-      <form
-        onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
-        noValidate
-      >
+      <form onSubmit={handleFormSubmit(form, onSubmit)} noValidate>
         <FieldGroup>
           <Controller
             name="name"
@@ -110,18 +102,15 @@ export function PermissionGroupForm({
               </Field>
             )}
           />
-          {submitError === null ? null : (
-            <FieldDescription className="text-destructive">
-              {submitError}
-            </FieldDescription>
-          )}
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button" variant="outline">
+                <X aria-hidden="true" data-icon="inline-start" />
                 Anuluj
               </Button>
             </DialogClose>
             <Button type="submit" disabled={form.formState.isSubmitting}>
+              <Save aria-hidden="true" data-icon="inline-start" />
               Zapisz
             </Button>
           </DialogFooter>

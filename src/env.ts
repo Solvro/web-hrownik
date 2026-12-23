@@ -26,6 +26,14 @@ export const env = createEnv({
     GITHUB_APP_ID: z.string().trim().min(1).optional(),
     GITHUB_APP_PRIVATE_KEY: z.string().trim().min(1).optional(),
     GITHUB_ORG: z.string().trim().min(1).optional(),
+    // Signs the "Połącz GitHub" state cookie (better-auth reads the same
+    // variable itself). Falls back to the app client secret when unset.
+    BETTER_AUTH_SECRET: z.string().trim().min(1).optional(),
+    // User-to-server OAuth of the same GitHub App ("Połącz GitHub"). The
+    // feature is hidden while either is unset. Callback URL to register on
+    // the app: <NEXT_PUBLIC_APP_URL>/api/v1/github/oauth/callback.
+    GITHUB_APP_CLIENT_ID: z.string().trim().min(1).optional(),
+    GITHUB_APP_CLIENT_SECRET: z.string().trim().min(1).optional(),
     // Verifies POST /api/webhooks/github requests (set the same value as the
     // GitHub App's "Webhook secret").
     GITHUB_WEBHOOK_SECRET: z.string().trim().min(1).optional(),
@@ -35,6 +43,10 @@ export const env = createEnv({
     DISCORD_GUILD_ID: z.string().trim().min(1).optional(),
     // Channel the bot creates onboarding invite links for.
     DISCORD_INVITE_CHANNEL_ID: z.string().trim().min(1).optional(),
+
+    // Bearer token for the scheduled jobs under /api/v1/cron/* (access scan
+    // and operation worker); the routes answer 503 while it's unset.
+    CRON_SECRET: z.string().trim().min(1).optional(),
 
     TOPWR_API_BASE_URL: z.url().default("https://api.topwr.solvro.pl"),
   },
@@ -55,10 +67,14 @@ export const env = createEnv({
     GITHUB_APP_ID: process.env.GITHUB_APP_ID,
     GITHUB_APP_PRIVATE_KEY: process.env.GITHUB_APP_PRIVATE_KEY,
     GITHUB_ORG: process.env.GITHUB_ORG,
+    BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
+    GITHUB_APP_CLIENT_ID: process.env.GITHUB_APP_CLIENT_ID,
+    GITHUB_APP_CLIENT_SECRET: process.env.GITHUB_APP_CLIENT_SECRET,
     GITHUB_WEBHOOK_SECRET: process.env.GITHUB_WEBHOOK_SECRET,
     DISCORD_BOT_TOKEN: process.env.DISCORD_BOT_TOKEN,
     DISCORD_GUILD_ID: process.env.DISCORD_GUILD_ID,
     DISCORD_INVITE_CHANNEL_ID: process.env.DISCORD_INVITE_CHANNEL_ID,
+    CRON_SECRET: process.env.CRON_SECRET,
     TOPWR_API_BASE_URL: process.env.TOPWR_API_BASE_URL,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
   },

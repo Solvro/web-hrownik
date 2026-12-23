@@ -50,3 +50,11 @@ export function DiscordIcon(props: ComponentProps<"svg">) {
     </IconBase>
   );
 }
+
+export function GoogleDriveIcon(props: ComponentProps<"svg">) {
+  return (
+    <IconBase {...props}>
+      <path d="m8 2 4 7-8 14-4-7Zm0 0h8l8 14h-8Zm0 14h16l-4 7H4Z" />
+    </IconBase>
+  );
+}

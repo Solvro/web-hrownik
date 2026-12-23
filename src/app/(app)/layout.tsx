@@ -1,20 +1,26 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 
-import { signOutAction } from "@/actions/auth";
+import {
+  googleDrivePlaceholder,
+  integrationSettingsHref,
+} from "@/components/app-nav-items";
 import { AppSidebar } from "@/components/app-sidebar";
-import { Button } from "@/components/ui/button";
+import { SignOutForm } from "@/components/auth/sign-out-form";
+import { AppNavigation } from "@/components/page-navigation";
 import {
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
+import { listIntegrationProviders } from "@/lib/access/views";
 import {
   getCurrentMember,
   getSessionAuthIdentity,
   getSessionUser,
 } from "@/lib/current-member";
-import { getMemberPermissions } from "@/lib/permissions";
+import { can, getMemberPermissions } from "@/lib/permissions";
 
 export default async function AppLayout({
   children,
@@ -74,11 +80,7 @@ export default async function AppLayout({
             </div>
           )}
 
-          <form action={signOutAction} className="mt-6">
-            <Button type="submit" variant="outline" className="w-full">
-              Wróć do logowania
-            </Button>
-          </form>
+          <SignOutForm />
         </div>
       </div>
     );
@@ -88,6 +90,20 @@ export default async function AppLayout({
   const sidebarDefaultOpen =
     cookieStore.get("sidebar_state")?.value !== "false";
   const permissions = await getMemberPermissions(member.id);
+  const isBoardViewer = can(permissions, "integrations", "read");
+  // Project leaders only see the discrepancies of what is delegated to them.
+  const integrationNavItems =
+    isBoardViewer || permissions.leadProjectIds.length > 0
+      ? [
+          ...listIntegrationProviders().map((provider) => ({
+            href: isBoardViewer
+              ? integrationSettingsHref(provider.key)
+              : `${integrationSettingsHref(provider.key)}/discrepancies`,
+            label: provider.label,
+          })),
+          googleDrivePlaceholder,
+        ]
+      : [];
 
   return (
     <SidebarProvider defaultOpen={sidebarDefaultOpen}>
@@ -97,12 +113,16 @@ export default async function AppLayout({
         memberPhotoUrl={member.photoUrl}
         memberEmail={user.email}
         grantKeys={[...permissions.grants]}
+        integrationNavItems={integrationNavItems}
       />
-      <SidebarInset>
+      <SidebarInset className="min-w-0">
         <header className="flex h-12 items-center border-b px-4">
           <SidebarTrigger />
         </header>
         <div className="flex min-w-0 flex-1 flex-col p-4 sm:p-6">
+          <Suspense fallback={null}>
+            <AppNavigation canViewIntegrationOverview={isBoardViewer} />
+          </Suspense>
           {children}
         </div>
       </SidebarInset>

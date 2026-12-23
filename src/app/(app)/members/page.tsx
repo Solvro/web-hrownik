@@ -6,6 +6,11 @@ import { MembersTable } from "@/components/members/members-table";
 import { Button } from "@/components/ui/button";
 import { db } from "@/db";
 import { member } from "@/db/schema/members";
+import {
+  loadGithubLoginCheck,
+  loadGithubMemberWarnings,
+} from "@/lib/access/providers/github-warnings";
+import { getVisibleDiscrepancyCounts } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
 import { can, getMemberPermissions } from "@/lib/permissions";
 
@@ -16,12 +21,22 @@ export default async function MembersPage() {
       ? null
       : await getMemberPermissions(currentMember.id);
 
-  const members = await db.query.member.findMany({
-    orderBy: asc(member.fullName),
-    with: {
-      roleAssignments: { with: { roleDefinition: true, section: true } },
-    },
-  });
+  const canReadIntegrations =
+    permissions !== null && can(permissions, "integrations", "read");
+
+  // GitHub data comes from the stored scan only: no GitHub API calls here.
+  const [members, discrepancyCounts, githubLoginCheck, githubWarnings] =
+    await Promise.all([
+      db.query.member.findMany({
+        orderBy: asc(member.fullName),
+        with: {
+          roleAssignments: { with: { roleDefinition: true, section: true } },
+        },
+      }),
+      permissions === null ? null : getVisibleDiscrepancyCounts(permissions),
+      permissions === null ? null : loadGithubLoginCheck(),
+      canReadIntegrations ? loadGithubMemberWarnings() : {},
+    ]);
 
   return (
     <div className="flex flex-1 flex-col gap-6">
@@ -46,9 +61,13 @@ export default async function MembersPage() {
       </div>
 
       <MembersTable
+        accessDiscrepancies={discrepancyCounts?.byMember}
+        githubLoginCheck={githubLoginCheck}
+        githubWarnings={githubWarnings}
         members={members.map((memberRow) => ({
           id: memberRow.id,
           fullName: memberRow.fullName,
+          studentIndex: memberRow.studentIndex,
           githubUsername: memberRow.githubUsername,
           status: memberRow.status,
           sections: activeSectionMemberships(memberRow.roleAssignments),

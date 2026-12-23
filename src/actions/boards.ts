@@ -6,7 +6,9 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { boardSettings, boardTerm } from "@/db/schema/boards";
 import { getCurrentMember } from "@/lib/current-member";
+import { parseFormDate } from "@/lib/members/role-assignments";
 import { can, getMemberPermissions } from "@/lib/permissions";
+import { withRoleHierarchy } from "@/lib/roles/hierarchy";
 import type { BoardTermFormValues } from "@/lib/schemas/boards";
 import { boardTermFormSchema } from "@/lib/schemas/boards";
 
@@ -19,47 +21,52 @@ async function assertCanManageBoards() {
   if (!can(permissions, "boards", "write")) {
     throw new Error("Tylko zarząd może zarządzać kadencjami zarządu.");
   }
+  return permissions;
 }
 
 export async function createBoardTerm(input: BoardTermFormValues) {
-  await assertCanManageBoards();
+  const permissions = await assertCanManageBoards();
   const values = boardTermFormSchema.parse(input);
 
-  const [created] = await db
-    .insert(boardTerm)
-    .values({
-      name: values.name,
-      startsAt: parseDate(values.startsAt),
-      endsAt: parseDate(values.endsAt),
-      description: emptyToNull(values.description),
-    })
-    .returning();
+  await withRoleHierarchy(permissions.memberId, async (tx) => {
+    const [created] = await tx
+      .insert(boardTerm)
+      .values({
+        name: values.name,
+        startsAt: parseFormDate(values.startsAt),
+        endsAt: parseFormDate(values.endsAt),
+        description: emptyToNull(values.description),
+      })
+      .returning();
 
-  await db
-    .insert(boardSettings)
-    .values({ id: "singleton", activeBoardTermId: created.id })
-    .onConflictDoNothing({ target: boardSettings.id });
+    await tx
+      .insert(boardSettings)
+      .values({ id: "singleton", activeBoardTermId: created.id })
+      .onConflictDoNothing({ target: boardSettings.id });
+  });
 
   revalidatePath("/boards");
 }
 
 export async function setActiveBoardTerm(boardTermId: string) {
-  await assertCanManageBoards();
+  const permissions = await assertCanManageBoards();
 
-  const term = await db.query.boardTerm.findFirst({
-    where: eq(boardTerm.id, boardTermId),
-  });
-  if (term === undefined) {
-    throw new Error("Nie znaleziono kadencji zarządu.");
-  }
-
-  await db
-    .insert(boardSettings)
-    .values({ id: "singleton", activeBoardTermId: boardTermId })
-    .onConflictDoUpdate({
-      target: boardSettings.id,
-      set: { activeBoardTermId: boardTermId, updatedAt: new Date() },
+  await withRoleHierarchy(permissions.memberId, async (tx) => {
+    const term = await tx.query.boardTerm.findFirst({
+      where: eq(boardTerm.id, boardTermId),
     });
+    if (term === undefined) {
+      throw new Error("Nie znaleziono kadencji zarządu.");
+    }
+
+    await tx
+      .insert(boardSettings)
+      .values({ id: "singleton", activeBoardTermId: boardTermId })
+      .onConflictDoUpdate({
+        target: boardSettings.id,
+        set: { activeBoardTermId: boardTermId, updatedAt: new Date() },
+      });
+  });
 
   revalidatePath("/boards");
   revalidatePath("/members");
@@ -76,8 +83,8 @@ export async function updateBoardTerm(
     .update(boardTerm)
     .set({
       name: values.name,
-      startsAt: parseDate(values.startsAt),
-      endsAt: parseDate(values.endsAt),
+      startsAt: parseFormDate(values.startsAt),
+      endsAt: parseFormDate(values.endsAt),
       description: emptyToNull(values.description),
       updatedAt: new Date(),
     })
@@ -85,13 +92,6 @@ export async function updateBoardTerm(
 
   revalidatePath("/boards");
   revalidatePath("/members");
-}
-
-function parseDate(value: string | undefined): Date | null {
-  if (value === undefined || value === "") {
-    return null;
-  }
-  return new Date(`${value}T00:00:00`);
 }
 
 function emptyToNull(value: string | undefined): string | null {

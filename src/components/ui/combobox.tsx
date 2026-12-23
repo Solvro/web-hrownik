@@ -33,6 +33,9 @@ export function Combobox({
   emptyText = "Brak wyników.",
   disabled,
   className,
+  id,
+  "aria-label": ariaLabel,
+  "aria-invalid": ariaInvalid,
 }: {
   options: ComboboxOption[];
   value: string;
@@ -42,6 +45,9 @@ export function Combobox({
   emptyText?: string;
   disabled?: boolean;
   className?: string;
+  id?: string;
+  "aria-label"?: string;
+  "aria-invalid"?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
   const selected = options.find((option) => option.value === value);
@@ -54,10 +60,15 @@ export function Combobox({
           variant="outline"
           role="combobox"
           aria-expanded={open}
+          aria-label={ariaLabel}
+          aria-invalid={ariaInvalid}
+          id={id}
           disabled={disabled}
           className={cn("w-full justify-between font-normal", className)}
         >
-          <span className={cn(value === "" && "text-muted-foreground")}>
+          <span
+            className={cn("truncate", value === "" && "text-muted-foreground")}
+          >
             {selected ? selected.label : placeholder}
           </span>
           <ChevronsUpDown className="text-muted-foreground size-4 shrink-0 opacity-50" />

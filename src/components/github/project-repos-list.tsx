@@ -1,17 +1,19 @@
 "use client";
 
-import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
+import { GitHubRepoLink } from "@/components/github-repo-link";
 import { AssignRepoToTeam } from "@/components/github/assign-repo-to-team";
-import { Button } from "@/components/ui/button";
-import { declineNumeric } from "@/lib/polish";
+import { RepoStatusBadge } from "@/components/github/repo-status-badge";
+import type { RepoGithubStatus } from "@/components/github/repo-status-badge";
+import { ListPagination } from "@/components/list-pagination";
 
 export interface ProjectRepoEntry {
   id: string;
   githubRepoFullName: string;
+  githubStatus: RepoGithubStatus;
   projectId: string;
   projectName: string;
   projectSlug: string;
@@ -89,23 +91,15 @@ export function ProjectReposWithoutTeamList({
               key={repo.id}
               className="flex flex-col gap-2 p-2 sm:flex-row sm:items-center sm:justify-between"
             >
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 items-center gap-x-3">
                 <Link
                   href={`/projects/${repo.projectSlug}`}
                   className="shrink-0 hover:underline"
                 >
                   {repo.projectName}
                 </Link>
-                <span className="text-muted-foreground">·</span>
-                <a
-                  href={`https://github.com/${repo.githubRepoFullName}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-1 truncate hover:underline"
-                >
-                  {repo.githubRepoFullName}
-                  <ExternalLink className="size-3 shrink-0" />
-                </a>
+                <GitHubRepoLink fullName={repo.githubRepoFullName} />
+                <RepoStatusBadge status={repo.githubStatus} />
               </div>
               <AssignRepoToTeam
                 repoId={repo.id}
@@ -122,44 +116,17 @@ export function ProjectReposWithoutTeamList({
         </ul>
       </div>
 
-      <div className="text-muted-foreground flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-        <span>
-          Wyniki {filtered.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–
-          {Math.min(currentPage * pageSize, filtered.length)} z{" "}
-          {declineNumeric(filtered.length, "repozytorium", true)}
-        </span>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={currentPage === 1}
-            onClick={() => {
-              const nextPage = Math.max(1, currentPage - 1);
-              setPage(nextPage);
-              updateUrl({ page: nextPage });
-            }}
-          >
-            Poprzednia
-          </Button>
-          <span>
-            Strona {currentPage} z {pageCount}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={currentPage === pageCount}
-            onClick={() => {
-              const nextPage = Math.min(pageCount, currentPage + 1);
-              setPage(nextPage);
-              updateUrl({ page: nextPage });
-            }}
-          >
-            Następna
-          </Button>
-        </div>
-      </div>
+      <ListPagination
+        currentPage={currentPage}
+        pageCount={pageCount}
+        pageSize={pageSize}
+        total={filtered.length}
+        noun="repozytorium"
+        onPageChange={(nextPage) => {
+          setPage(nextPage);
+          updateUrl({ page: nextPage });
+        }}
+      />
     </div>
   );
 }

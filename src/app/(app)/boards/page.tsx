@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/db";
 import { boardTerm } from "@/db/schema/boards";
 import { roleAssignment } from "@/db/schema/roles";
+import { sortBoardAssignments } from "@/lib/boards/sort-board-members";
 import { getCurrentMember } from "@/lib/current-member";
 import { can, getMemberPermissions } from "@/lib/permissions";
 
@@ -70,8 +71,10 @@ export default async function BoardsPage() {
       <div className="grid gap-4">
         {terms.map((term) => {
           const isActive = term.id === activeBoardTermId;
-          const assignments = term.roleAssignments.filter(
-            (assignment) => assignment.roleDefinition.scope === "board",
+          const assignments = sortBoardAssignments(
+            term.roleAssignments.filter(
+              (assignment) => assignment.roleDefinition.scope === "board",
+            ),
           );
 
           return (

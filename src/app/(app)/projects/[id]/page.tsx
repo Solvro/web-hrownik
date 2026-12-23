@@ -3,9 +3,10 @@ import { FileWarning, Pencil } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { deleteProject } from "@/actions/projects";
+import { deleteProject, previewDeleteProject } from "@/actions/projects";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { DeleteButton } from "@/components/delete-button";
+import { PageNavigation } from "@/components/page-navigation";
 import { AssignActivityMemberToTeam } from "@/components/projects/assign-activity-member-to-team";
 import { ContributorLeaderboardCard } from "@/components/projects/contributor-leaderboard";
 import { ProjectActivityPanel } from "@/components/projects/project-activity-panel";
@@ -19,6 +20,7 @@ import { db } from "@/db";
 import { githubActivityEvent } from "@/db/schema/github";
 import { project } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
+import { listIntegrationProviders } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
 import {
   fallbackActivityTitle,
@@ -26,6 +28,7 @@ import {
   getProjectDailyActivity,
 } from "@/lib/integrations/github-activity";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
+import { toProjectStartDate } from "@/lib/project-dates";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RECENT_ACTIVITY_PREVIEW_LIMIT = 5;
@@ -37,6 +40,7 @@ export default async function ProjectPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ ingestActivity?: string }>;
 }) {
+  const hasAccessProviders = listIntegrationProviders().length > 0;
   const { id: slug } = await params;
   const { ingestActivity } = await searchParams;
 
@@ -57,6 +61,7 @@ export default async function ProjectPage({
     notFound();
   }
   const projectId = projectRow.id;
+  const projectStartDate = toProjectStartDate(projectRow.startedAt);
 
   const currentMember = await getCurrentMember();
   const permissions =
@@ -136,6 +141,12 @@ export default async function ProjectPage({
 
   return (
     <div className="max-w-5xl space-y-8">
+      <PageNavigation
+        items={[
+          { href: "/projects", label: "Projekty" },
+          { href: `/projects/${projectRow.slug}`, label: projectRow.name },
+        ]}
+      />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -217,6 +228,8 @@ export default async function ProjectPage({
           {canDeleteProject ? (
             <DeleteButton
               action={deleteProject.bind(null, projectId)}
+              preview={previewDeleteProject.bind(null, projectId)}
+              hasAccessProviders={hasAccessProviders}
               confirmMessage={`Na pewno usunąć projekt "${projectRow.name}"? Tej operacji nie można cofnąć.`}
             >
               Usuń projekt
@@ -239,6 +252,7 @@ export default async function ProjectPage({
         repositories={projectRow.repositories.map((repo) => ({
           id: repo.id,
           label: repo.githubRepoFullName,
+          status: repo.githubStatus,
         }))}
         projectSlug={projectRow.slug}
       />
@@ -298,7 +312,7 @@ export default async function ProjectPage({
                   transitionTypes={["nav-forward"]}
                   className="text-sm hover:underline"
                 >
-                  Zobacz całą aktywność →
+                  Zobacz całą aktywność
                 </Link>
               ) : null}
             </div>
@@ -311,13 +325,19 @@ export default async function ProjectPage({
                 url: event.url,
                 occurredAt: event.occurredAt,
                 title: event.title ?? fallbackActivityTitle(event),
-                actorName: event.member?.fullName ?? event.githubLogin,
+                actorName:
+                  event.member?.fullName ??
+                  event.githubLogin ??
+                  event.authorName ??
+                  "Nieznany autor",
                 actorHref:
                   event.member === null
                     ? undefined
                     : `/members/${event.member.id}`,
                 addMemberHref:
-                  canAddMembers && event.member === null
+                  canAddMembers &&
+                  event.member === null &&
+                  event.githubLogin !== null
                     ? `/members/new?githubUsername=${encodeURIComponent(event.githubLogin)}`
                     : undefined,
                 assignToTeam:
@@ -380,11 +400,17 @@ export default async function ProjectPage({
           <CardTitle>Zespoły</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
+          {projectRow.teams.length === 0 ? (
+            <p className="text-muted-foreground text-sm">
+              Ten projekt nie ma jeszcze zespołów.
+            </p>
+          ) : null}
           {projectRow.teams.map((teamRow) => (
             <div key={teamRow.id} className="space-y-2 rounded-md border p-3">
               <h3 className="text-sm font-medium">{teamRow.name}</h3>
               <TeamPanel
                 teamId={teamRow.id}
+                hasAccessProviders={hasAccessProviders}
                 teamName={teamRow.name}
                 canManage={false}
                 roleDefinitions={projectRoleDefinitions.map((role) => ({
@@ -408,11 +434,7 @@ export default async function ProjectPage({
                   (repo) => repo.projectRepositoryId,
                 )}
                 availableMembers={[]}
-                projectStartedAt={
-                  projectRow.startedAt === null
-                    ? undefined
-                    : projectRow.startedAt.toISOString().slice(0, 10)
-                }
+                projectStartedAt={projectStartDate ?? undefined}
                 projectEndedAt={
                   projectRow.endedAt === null
                     ? undefined

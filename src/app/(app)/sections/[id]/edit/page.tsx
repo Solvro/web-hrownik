@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 
+import { SubjectAccessCard } from "@/components/access/subject-access-card";
+import { PageNavigation } from "@/components/page-navigation";
 import { SectionForm } from "@/components/sections/section-form";
 import { db } from "@/db";
 import { section } from "@/db/schema/sections";
@@ -36,6 +38,13 @@ export default async function EditSectionPage({
 
   return (
     <div className="space-y-6">
+      <PageNavigation
+        items={[
+          { href: "/sections", label: "Sekcje" },
+          { href: `/sections/${id}`, label: sectionRow.name },
+          { href: `/sections/${id}/edit`, label: "Edycja" },
+        ]}
+      />
       <h1 className="text-2xl font-semibold break-words">
         Edytuj: {sectionRow.name}
       </h1>
@@ -47,6 +56,12 @@ export default async function EditSectionPage({
           description: sectionRow.description ?? "",
         }}
       />
+      <div className="max-w-4xl">
+        <SubjectAccessCard
+          subject={{ type: "section", id }}
+          permissions={permissions}
+        />
+      </div>
     </div>
   );
 }

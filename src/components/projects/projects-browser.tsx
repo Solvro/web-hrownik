@@ -6,11 +6,11 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import { ListFilters } from "@/components/list-filters";
+import { ListPagination } from "@/components/list-pagination";
 import {
   ProjectStatusBadge,
   projectStatusLabels,
 } from "@/components/status-badge";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -25,7 +25,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { declineNumeric } from "@/lib/polish";
 
 type ProjectStatus = "active" | "completed" | "suspended";
 type ProjectVisibility = "internal" | "public";
@@ -39,7 +38,7 @@ export interface ProjectListItem {
   name: string;
   status: ProjectStatus;
   visibility: ProjectVisibility;
-  startedAt: Date | null;
+  startedAt: string | null;
   endedAt: Date | null;
   projectCardDriveUrl: string | null;
   reportDriveUrl: string | null;
@@ -138,7 +137,10 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
         if (startFilter === null && endFilter === null) {
           return true;
         }
-        const date = project.startedAt ?? project.endedAt;
+        const date =
+          project.startedAt === null
+            ? project.endedAt
+            : new Date(`${project.startedAt}T00:00:00`);
         if (date === null) {
           return startFilter === null;
         }
@@ -195,15 +197,40 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
   return (
     <TooltipProvider>
       <div className="flex flex-1 flex-col gap-4">
-        <div className="grid gap-2 lg:grid-cols-[minmax(14rem,1fr)_auto]">
+        <div className="flex flex-col gap-2">
           <ListFilters
+            pageSizeControl={
+              <Select
+                value={String(pageSize)}
+                onValueChange={(value) => {
+                  setPageSize(Number(value));
+                  localStorage.setItem("projects-page-size", value);
+                  setPage(1);
+                  updateUrl({ pageSize: value, page: 1 });
+                }}
+              >
+                <SelectTrigger
+                  aria-label="Liczba wyników na stronę"
+                  className="w-full sm:w-auto"
+                >
+                  <SelectValue placeholder="Na stronę" />
+                </SelectTrigger>
+                <SelectContent>
+                  {pageSizeOptions.map((option) => (
+                    <SelectItem key={option} value={String(option)}>
+                      {option} / stronę
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            }
             query={query}
             onQueryChange={(value) => {
               setQuery(value);
               setPage(1);
               updateUrl({ q: value, page: 1 });
             }}
-            queryPlaceholder="Szukaj po nazwie, statusie lub widoczności..."
+            queryPlaceholder="Szukaj: nazwa, status, widoczność…"
             selects={[
               {
                 value: status,
@@ -222,7 +249,6 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
                     }),
                   ),
                 ],
-                className: "md:w-44",
               },
               {
                 value: visibility,
@@ -239,7 +265,6 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
                     label,
                   })),
                 ],
-                className: "md:w-52",
               },
               {
                 value: sort,
@@ -255,56 +280,34 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
                   { value: "status-asc", label: "status" },
                   { value: "visibility-asc", label: "widoczność" },
                 ],
-                className: "md:w-44",
               },
             ]}
-          />
-          <Select
-            value={String(pageSize)}
-            onValueChange={(value) => {
-              setPageSize(Number(value));
-              localStorage.setItem("projects-page-size", value);
-              setPage(1);
-              updateUrl({ pageSize: value, page: 1 });
-            }}
           >
-            <SelectTrigger className="w-full md:w-36">
-              <SelectValue placeholder="Na stronę" />
-            </SelectTrigger>
-            <SelectContent>
-              {pageSizeOptions.map((option) => (
-                <SelectItem key={option} value={String(option)}>
-                  {option} / stronę
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <div className="flex items-center gap-2">
-            <Input
-              type="date"
-              aria-label="Data od"
-              value={startDate}
-              onChange={(event) => {
-                const value = event.target.value;
-                setStartDate(value);
-                setPage(1);
-                updateUrl({ startDate: value, page: 1 });
-              }}
-              className="w-40"
-            />
-            <Input
-              type="date"
-              aria-label="Data do"
-              value={endDate}
-              onChange={(event) => {
-                const value = event.target.value;
-                setEndDate(value);
-                setPage(1);
-                updateUrl({ endDate: value, page: 1 });
-              }}
-              className="w-40"
-            />
-          </div>
+            <div className="flex items-center gap-2 *:flex-1 sm:*:w-40 sm:*:flex-none">
+              <Input
+                type="date"
+                aria-label="Data od"
+                value={startDate}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setStartDate(value);
+                  setPage(1);
+                  updateUrl({ startDate: value, page: 1 });
+                }}
+              />
+              <Input
+                type="date"
+                aria-label="Data do"
+                value={endDate}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setEndDate(value);
+                  setPage(1);
+                  updateUrl({ endDate: value, page: 1 });
+                }}
+              />
+            </div>
+          </ListFilters>
         </div>
 
         <div className="flex-1">
@@ -351,7 +354,12 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
                   <p className="text-muted-foreground mt-0.5 text-xs">
                     {project.startedAt === null
                       ? ""
-                      : new Date(project.startedAt).toLocaleDateString("pl-PL")}
+                      : new Date(project.startedAt).toLocaleDateString(
+                          "pl-PL",
+                          {
+                            timeZone: "UTC",
+                          },
+                        )}
                     {project.startedAt !== null && project.endedAt !== null
                       ? " – "
                       : ""}
@@ -371,45 +379,17 @@ export function ProjectsBrowser({ projects }: { projects: ProjectListItem[] }) {
           ) : null}
         </div>
 
-        <div className="text-muted-foreground flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-          <span>
-            Wyniki{" "}
-            {filtered.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–
-            {Math.min(currentPage * pageSize, filtered.length)} z{" "}
-            {declineNumeric(filtered.length, "projekt", true)}
-          </span>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={currentPage === 1}
-              onClick={() => {
-                const nextPage = Math.max(1, currentPage - 1);
-                setPage(nextPage);
-                updateUrl({ page: nextPage });
-              }}
-            >
-              Poprzednia
-            </Button>
-            <span>
-              Strona {currentPage} z {pageCount}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={currentPage === pageCount}
-              onClick={() => {
-                const nextPage = Math.min(pageCount, currentPage + 1);
-                setPage(nextPage);
-                updateUrl({ page: nextPage });
-              }}
-            >
-              Następna
-            </Button>
-          </div>
-        </div>
+        <ListPagination
+          currentPage={currentPage}
+          pageCount={pageCount}
+          pageSize={pageSize}
+          total={filtered.length}
+          noun="projekt"
+          onPageChange={(nextPage) => {
+            setPage(nextPage);
+            updateUrl({ page: nextPage });
+          }}
+        />
       </div>
     </TooltipProvider>
   );

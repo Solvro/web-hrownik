@@ -1,7 +1,10 @@
 import { asc, eq, isNotNull } from "drizzle-orm";
+import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { RepoStatusBadge } from "@/components/github/repo-status-badge";
+import { PageNavigation } from "@/components/page-navigation";
 import { AssignIssuePicker } from "@/components/projects/assign-issue-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -65,9 +68,20 @@ export default async function ProjectRepositoryPage({
 
   return (
     <div className="max-w-2xl space-y-6">
+      <PageNavigation
+        items={[
+          { href: "/projects", label: "Projekty" },
+          { href: `/projects/${projectRow.slug}`, label: projectRow.name },
+          {
+            href: `/projects/${projectRow.slug}/repos/${repo.id}`,
+            label: repo.githubRepoFullName,
+          },
+        ]}
+      />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-2xl font-semibold break-all">
-          {repo.githubRepoFullName}
+          {repo.githubRepoFullName}{" "}
+          <RepoStatusBadge status={repo.githubStatus} />
         </h1>
         <Button asChild variant="outline" className="w-full sm:w-auto">
           <a
@@ -75,6 +89,7 @@ export default async function ProjectRepositoryPage({
             target="_blank"
             rel="noreferrer"
           >
+            <ExternalLink aria-hidden="true" data-icon="inline-start" />
             Otwórz na GitHubie
           </a>
         </Button>

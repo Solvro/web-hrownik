@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, KeyRound, X } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
@@ -17,14 +17,15 @@ import {
 } from "@/components/ui/dialog";
 import {
   Field,
-  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { handleFormSubmit } from "@/lib/form-submit";
 import type { ApiKeyFormValues } from "@/lib/schemas/api-keys";
 import { apiKeyFormSchema } from "@/lib/schemas/api-keys";
+import { showActionError } from "@/lib/show-action-error";
 
 export function CreateApiKeyDialog({ onClose }: { onClose: () => void }) {
   const [created, setCreated] = useState<{
@@ -51,23 +52,18 @@ function ApiKeyNameForm({
 }: {
   onCreated: (created: { name: string; secret: string }) => void;
 }) {
-  const [submitError, setSubmitError] = useState<string | null>(null);
-
   const form = useForm<ApiKeyFormValues>({
     resolver: zodResolver(apiKeyFormSchema),
     defaultValues: { name: "" },
   });
 
   async function onSubmit(values: ApiKeyFormValues) {
-    setSubmitError(null);
     try {
       const result = await createApiKey(values);
       form.reset();
       onCreated({ name: result.name, secret: result.secret });
     } catch (error) {
-      setSubmitError(
-        error instanceof Error ? error.message : "Coś poszło nie tak.",
-      );
+      showActionError(error);
     }
   }
 
@@ -80,10 +76,7 @@ function ApiKeyNameForm({
           tylko raz, zaraz po wygenerowaniu.
         </DialogDescription>
       </DialogHeader>
-      <form
-        onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
-        noValidate
-      >
+      <form onSubmit={handleFormSubmit(form, onSubmit)} noValidate>
         <FieldGroup>
           <Controller
             name="name"
@@ -103,18 +96,15 @@ function ApiKeyNameForm({
               </Field>
             )}
           />
-          {submitError === null ? null : (
-            <FieldDescription className="text-destructive">
-              {submitError}
-            </FieldDescription>
-          )}
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button" variant="outline">
+                <X aria-hidden="true" data-icon="inline-start" />
                 Anuluj
               </Button>
             </DialogClose>
             <Button type="submit" disabled={form.formState.isSubmitting}>
+              <KeyRound aria-hidden="true" data-icon="inline-start" />
               Wygeneruj
             </Button>
           </DialogFooter>
@@ -176,6 +166,7 @@ function RevealSecretContent({
       </div>
       <DialogFooter>
         <Button type="button" onClick={onClose}>
+          <Check aria-hidden="true" data-icon="inline-start" />
           Skopiowałem, zamknij
         </Button>
       </DialogFooter>

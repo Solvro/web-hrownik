@@ -1,11 +1,13 @@
 "use client";
 
-import { TriangleAlert } from "lucide-react";
+import { Copy, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 
 import { ListFilters } from "@/components/list-filters";
+import { ListPagination } from "@/components/list-pagination";
 import { MemberStatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,12 +32,12 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { declineNumeric } from "@/lib/polish";
 import type { MemberStatus } from "@/lib/schemas/members";
 
 export interface MembersTableRow {
   id: string;
   fullName: string;
+  studentIndex: string | null;
   githubUsername: string | null;
   status: MemberStatus;
   sections: { id: string; name: string }[];
@@ -54,7 +56,33 @@ type SortMode = "name-asc" | "name-desc" | "status-asc";
 
 const defaultPageSize = 25;
 
-export function MembersTable({ members }: { members: MembersTableRow[] }) {
+async function copyStudentIndex(studentIndex: string) {
+  try {
+    await navigator.clipboard.writeText(studentIndex);
+    toast.success("Skopiowano indeks");
+  } catch {
+    toast.error("Nie udało się skopiować indeksu", {
+      description: "Zaznacz indeks i skopiuj go ręcznie.",
+    });
+  }
+}
+
+export function MembersTable({
+  members,
+  accessDiscrepancies,
+  githubLoginCheck,
+  githubWarnings,
+}: {
+  members: MembersTableRow[];
+  /** Open access discrepancies per member; undefined hides the filter (no integration). */
+  accessDiscrepancies?: Record<string, number>;
+  /** Logins the last full scan found missing on GitHub; null when unknown. */
+  githubLoginCheck: {
+    invalidIds: string[];
+    checkedAt: Date | string | null;
+  } | null;
+  githubWarnings: Record<string, string[]>;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParameters = useSearchParams();
@@ -79,9 +107,17 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
   const [githubFilter, setGithubFilter] = useState<"all" | "invalid">(
     (searchParameters.get("github") as "all" | "invalid" | null) ?? "all",
   );
-  const [invalidGithubIds, setInvalidGithubIds] = useState<
-    Set<string> | undefined
-  >();
+  const [accessFilter, setAccessFilter] = useState<"all" | "discrepancies">(
+    (searchParameters.get("access") as "all" | "discrepancies" | null) ?? "all",
+  );
+  const invalidGithubIds = useMemo(
+    () => new Set(githubLoginCheck?.invalidIds),
+    [githubLoginCheck],
+  );
+  const githubCheckedAt =
+    githubLoginCheck?.checkedAt == null
+      ? null
+      : new Date(githubLoginCheck.checkedAt);
 
   useEffect(() => {
     if (searchParameters.has("pageSize")) {
@@ -93,28 +129,13 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
     }
   }, [searchParameters]);
 
-  useEffect(() => {
-    async function fetchInvalidIds() {
-      try {
-        const response = await fetch("/api/members/github-validation");
-        const { invalidIds } = await (response.json() as Promise<{
-          invalidIds: string[];
-        }>);
-        setInvalidGithubIds(new Set(invalidIds));
-      } catch {
-        /* ignore */
-      }
-    }
-    void fetchInvalidIds();
-  }, []);
-
   function updateUrl(updates: Record<string, string | number>) {
     const parameters = new URLSearchParams(searchParameters.toString());
     for (const [key, value] of Object.entries(updates)) {
       const stringValue = String(value);
       const isDefault =
         (key === "q" && stringValue === "") ||
-        (["section", "role", "status", "github"].includes(key) &&
+        (["section", "role", "status", "github", "access"].includes(key) &&
           stringValue === "all") ||
         (key === "sort" && stringValue === "name-asc") ||
         (key === "page" && stringValue === "1") ||
@@ -162,6 +183,7 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
         const matchesQuery =
           normalizedQuery === "" ||
           memberRow.fullName.toLowerCase().includes(normalizedQuery) ||
+          (memberRow.studentIndex?.includes(normalizedQuery) ?? false) ||
           (memberRow.githubUsername?.toLowerCase().includes(normalizedQuery) ??
             false) ||
           memberRow.sections.some((section) =>
@@ -179,14 +201,19 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
         const matchesStatus = status === "all" || memberRow.status === status;
         const matchesGithub =
           githubFilter === "all" ||
-          (invalidGithubIds?.has(memberRow.id) ?? false);
+          invalidGithubIds.has(memberRow.id) ||
+          memberRow.id in githubWarnings;
+        const matchesAccess =
+          accessFilter === "all" ||
+          (accessDiscrepancies?.[memberRow.id] ?? 0) > 0;
 
         return (
           matchesQuery &&
           matchesSection &&
           matchesRole &&
           matchesStatus &&
-          matchesGithub
+          matchesGithub &&
+          matchesAccess
         );
       })
       .toSorted((first, second) => {
@@ -210,6 +237,9 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
     status,
     githubFilter,
     invalidGithubIds,
+    githubWarnings,
+    accessFilter,
+    accessDiscrepancies,
   ]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -223,14 +253,39 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
     <div className="flex flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-start gap-2">
         <ListFilters
+          pageSizeControl={
+            <Select
+              value={String(pageSize)}
+              onValueChange={(value) => {
+                setPageSize(Number(value));
+                localStorage.setItem("members-page-size", value);
+                setPage(1);
+                updateUrl({ pageSize: value, page: 1 });
+              }}
+            >
+              <SelectTrigger
+                aria-label="Liczba wyników na stronę"
+                className="w-full sm:w-auto"
+              >
+                <SelectValue placeholder="Na stronę" />
+              </SelectTrigger>
+              <SelectContent>
+                {pageSizeOptions.map((option) => (
+                  <SelectItem key={option} value={String(option)}>
+                    {option} / stronę
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
           query={query}
           onQueryChange={(value) => {
             setQuery(value);
             setPage(1);
             updateUrl({ q: value, page: 1 });
           }}
-          queryPlaceholder="Szukaj po imieniu, nazwisku, GitHubie, sekcji lub roli…"
-          className="min-w-0 flex-1 md:flex-wrap"
+          queryPlaceholder="Szukaj: imię, indeks, GitHub, sekcja, rola…"
+          className="min-w-0 flex-1"
           selects={[
             {
               value: sectionId,
@@ -247,7 +302,6 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
                   label: section.name,
                 })),
               ],
-              className: "md:w-52",
             },
             {
               value: roleId,
@@ -280,7 +334,6 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
                   label,
                 })),
               ],
-              className: "md:w-44",
             },
             {
               value: githubFilter,
@@ -294,8 +347,27 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
                 { value: "all", label: "Wszystkie konta" },
                 { value: "invalid", label: "Nieprawidłowe konto" },
               ],
-              className: "md:w-56",
             },
+            ...(accessDiscrepancies === undefined
+              ? []
+              : [
+                  {
+                    value: accessFilter,
+                    onValueChange: (value: string) => {
+                      setAccessFilter(value as "all" | "discrepancies");
+                      setPage(1);
+                      updateUrl({ access: value, page: 1 });
+                    },
+                    placeholder: "Dostępy",
+                    options: [
+                      { value: "all", label: "Wszystkie dostępy" },
+                      {
+                        value: "discrepancies",
+                        label: "Rozbieżności w dostępach",
+                      },
+                    ],
+                  },
+                ]),
             {
               value: sort,
               onValueChange: (value) => {
@@ -309,30 +381,9 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
                 { value: "name-desc", label: "nazwa Z-A" },
                 { value: "status-asc", label: "status" },
               ],
-              className: "md:w-44",
             },
           ]}
-        />
-        <Select
-          value={String(pageSize)}
-          onValueChange={(value) => {
-            setPageSize(Number(value));
-            localStorage.setItem("members-page-size", value);
-            setPage(1);
-            updateUrl({ pageSize: value, page: 1 });
-          }}
-        >
-          <SelectTrigger className="w-full md:w-36">
-            <SelectValue placeholder="Na stronę" />
-          </SelectTrigger>
-          <SelectContent>
-            {pageSizeOptions.map((option) => (
-              <SelectItem key={option} value={String(option)}>
-                {option} / stronę
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        ></ListFilters>
       </div>
 
       <div className="flex-1">
@@ -340,24 +391,64 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
           <TableHeader>
             <TableRow>
               <TableHead>Imię i nazwisko</TableHead>
+              <TableHead>Indeks</TableHead>
               <TableHead>Sekcje</TableHead>
               <TableHead>GitHub</TableHead>
-              <TableHead>Status</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {paginated.map((memberRow) => {
-              const githubUsernameInvalid =
-                invalidGithubIds?.has(memberRow.id) ?? false;
+              const githubUsernameInvalid = invalidGithubIds.has(memberRow.id);
               return (
                 <TableRow key={memberRow.id}>
                   <TableCell>
-                    <Link
-                      href={`/members/${memberRow.id}`}
-                      className="font-medium hover:underline"
-                    >
-                      {memberRow.fullName}
-                    </Link>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Link
+                        href={`/members/${memberRow.id}`}
+                        className="font-medium hover:underline"
+                      >
+                        {memberRow.fullName}
+                      </Link>
+                      {(accessDiscrepancies?.[memberRow.id] ?? 0) > 0 ? (
+                        <TooltipProvider>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <TriangleAlert className="text-warning size-4 shrink-0 cursor-help" />
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              <p>Rozbieżności w dostępach na platformach</p>
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      ) : null}
+                    </span>
+                    <div className="mt-1">
+                      <MemberStatusBadge status={memberRow.status} />
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    {memberRow.studentIndex === null ? (
+                      "—"
+                    ) : (
+                      <span className="inline-flex items-center gap-1">
+                        <span className="font-mono tabular-nums select-text">
+                          {memberRow.studentIndex}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Kopiuj indeks ${memberRow.studentIndex}`}
+                          onClick={() => {
+                            if (memberRow.studentIndex !== null) {
+                              void copyStudentIndex(memberRow.studentIndex);
+                            }
+                          }}
+                        >
+                          <Copy aria-hidden="true" />
+                        </Button>
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
@@ -381,6 +472,21 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
                         >
                           {memberRow.githubUsername}
                         </a>
+                        {!githubUsernameInvalid &&
+                        memberRow.id in githubWarnings ? (
+                          <TooltipProvider>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <TriangleAlert className="text-warning size-4 shrink-0 cursor-help" />
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                {githubWarnings[memberRow.id].map((warning) => (
+                                  <p key={warning}>{warning}</p>
+                                ))}
+                              </TooltipContent>
+                            </Tooltip>
+                          </TooltipProvider>
+                        ) : null}
                         {githubUsernameInvalid ? (
                           <TooltipProvider>
                             <Tooltip>
@@ -389,15 +495,20 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
                               </TooltipTrigger>
                               <TooltipContent>
                                 <p>Konto GitHub nie istnieje</p>
+                                {githubCheckedAt === null ? null : (
+                                  <p className="opacity-80">
+                                    Sprawdzono podczas skanu{" "}
+                                    {githubCheckedAt.toLocaleDateString(
+                                      "pl-PL",
+                                    )}
+                                  </p>
+                                )}
                               </TooltipContent>
                             </Tooltip>
                           </TooltipProvider>
                         ) : null}
                       </span>
                     )}
-                  </TableCell>
-                  <TableCell>
-                    <MemberStatusBadge status={memberRow.status} />
                   </TableCell>
                 </TableRow>
               );
@@ -415,44 +526,17 @@ export function MembersTable({ members }: { members: MembersTableRow[] }) {
           </TableBody>
         </Table>
       </div>
-      <div className="text-muted-foreground flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-        <span>
-          Wyniki {filtered.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–
-          {Math.min(currentPage * pageSize, filtered.length)} z{" "}
-          {declineNumeric(filtered.length, "członek", true)}
-        </span>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={currentPage === 1}
-            onClick={() => {
-              const nextPage = Math.max(1, currentPage - 1);
-              setPage(nextPage);
-              updateUrl({ page: nextPage });
-            }}
-          >
-            Poprzednia
-          </Button>
-          <span>
-            Strona {currentPage} z {pageCount}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={currentPage === pageCount}
-            onClick={() => {
-              const nextPage = Math.min(pageCount, currentPage + 1);
-              setPage(nextPage);
-              updateUrl({ page: nextPage });
-            }}
-          >
-            Następna
-          </Button>
-        </div>
-      </div>
+      <ListPagination
+        currentPage={currentPage}
+        pageCount={pageCount}
+        pageSize={pageSize}
+        total={filtered.length}
+        noun="członek"
+        onPageChange={(nextPage) => {
+          setPage(nextPage);
+          updateUrl({ page: nextPage });
+        }}
+      />
     </div>
   );
 }

@@ -1,11 +1,38 @@
 import type { Octokit } from "@octokit/rest";
-import { and, desc, eq, gte, ilike, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 
+import type { DatabaseExecutor } from "@/db";
 import { db } from "@/db";
-import { githubActivityEvent } from "@/db/schema/github";
-import { member } from "@/db/schema/members";
+import { externalAccount } from "@/db/schema/access";
+import { githubActivityEvent, projectRepository } from "@/db/schema/github";
+import { member, memberEmail } from "@/db/schema/members";
+import { env } from "@/env";
 
 import { getGithubOctokit } from "./github";
+import {
+  findMemberIdByGithubLogin,
+  getMemberIdsByGithubLogin,
+  githubLoginEquals,
+  normalizeEmail,
+  normalizeGithubLogin,
+  resolveCommitAuthor,
+} from "./github-members";
+import {
+  claimLegacyRepositoryId,
+  isOutsideOrg,
+  updateFullName,
+} from "./github-repositories";
+import type { RepositoryGithubStatus } from "./github-repositories";
 
 export function isBotLogin(login: string): boolean {
   return login.toLowerCase().endsWith("[bot]");
@@ -36,13 +63,17 @@ interface RepoRef {
   id: string;
   projectId: string;
   githubRepoFullName: string;
+  githubRepoId?: string;
+  githubStatus?: RepositoryGithubStatus;
 }
 
 interface NewActivityEvent {
   projectRepositoryId: string;
   projectId: string;
   memberId: string | null;
-  githubLogin: string;
+  githubLogin: string | null;
+  authorName: string | null;
+  authorEmail: string | null;
   type: "commit" | "pull_request" | "issue";
   externalId: string;
   occurredAt: Date;
@@ -50,19 +81,20 @@ interface NewActivityEvent {
   title: string;
 }
 
-async function getMemberIdByGithubLogin(): Promise<Map<string, string>> {
-  const membersWithGithub = await db.query.member.findMany({
-    where: isNotNull(member.githubUsername),
-    columns: { id: true, githubUsername: true },
-  });
-  return new Map(
-    membersWithGithub
-      .filter(
-        (row): row is typeof row & { githubUsername: string } =>
-          row.githubUsername !== null,
-      )
-      .map((row) => [row.githubUsername.toLowerCase(), row.id]),
-  );
+async function getMemberIdByEmail(): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ id: member.id, email: memberEmail.email })
+    .from(memberEmail)
+    .innerJoin(member, eq(memberEmail.memberId, member.id))
+    .orderBy(asc(member.createdAt), asc(member.id));
+  const map = new Map<string, string>();
+  for (const row of rows) {
+    const key = normalizeEmail(row.email);
+    if (key !== "" && !map.has(key)) {
+      map.set(key, row.id);
+    }
+  }
+  return map;
 }
 
 /**
@@ -75,14 +107,21 @@ async function getMemberIdByGithubLogin(): Promise<Map<string, string>> {
 export async function reattributeActivityForMember(
   memberId: string,
   githubUsername: string,
+  executor: DatabaseExecutor = db,
 ): Promise<number> {
-  const updated = await db
+  // A typed hint must never claim activity belonging to a linked account.
+  if (
+    (await findMemberIdByGithubLogin(githubUsername, executor)) !== memberId
+  ) {
+    return 0;
+  }
+  const updated = await executor
     .update(githubActivityEvent)
     .set({ memberId })
     .where(
       and(
         isNull(githubActivityEvent.memberId),
-        ilike(githubActivityEvent.githubLogin, githubUsername),
+        githubLoginEquals(githubActivityEvent.githubLogin, githubUsername),
       ),
     )
     .returning({ id: githubActivityEvent.id });
@@ -100,17 +139,132 @@ async function getSinceDate(repoId: string): Promise<Date | undefined> {
   return undefined;
 }
 
+function isNotFoundError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    error.status === 404
+  );
+}
+
+/**
+ * Makes sure the stored name/id/status of a repository match GitHub before
+ * syncing: looks the repo up by its id (survives renames and transfers), or
+ * by name when the id was never recorded, and repairs the row. Returns the
+ * current full name to use for API calls.
+ */
+async function reconcileRepository(
+  repo: RepoRef,
+  octokit: Octokit,
+): Promise<string> {
+  const knownId =
+    repo.githubRepoId === undefined || repo.githubRepoId === "0"
+      ? null
+      : repo.githubRepoId;
+
+  let data: { id: number; full_name: string; archived: boolean };
+  try {
+    if (knownId === null) {
+      const [owner, name] = repo.githubRepoFullName.split("/");
+      const response = await octokit.rest.repos.get({ owner, repo: name });
+      data = response.data;
+    } else {
+      const response = await octokit.request("GET /repositories/{id}", {
+        id: Number(knownId),
+      });
+      data = response.data as typeof data;
+    }
+  } catch (error) {
+    if (knownId !== null && isNotFoundError(error)) {
+      await db
+        .update(projectRepository)
+        .set({ githubStatus: "deleted", githubStatusChangedAt: new Date() })
+        .where(eq(projectRepository.id, repo.id));
+      throw new Error(
+        "Nie znaleziono repozytorium na GitHubie — mogło zostać usunięte albo aplikacja straciła do niego dostęp.",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+
+  const updates: Partial<typeof projectRepository.$inferInsert> = {};
+  if (knownId === null) {
+    const claimed = await claimLegacyRepositoryId(repo.id, String(data.id));
+    if (claimed === null) {
+      throw new Error(
+        "Powiązanie repozytorium zmieniło się podczas synchronizacji. Odśwież stronę i spróbuj ponownie.",
+      );
+    }
+  }
+  const desiredStatus: RepositoryGithubStatus = data.archived
+    ? "archived"
+    : isOutsideOrg(data.full_name, env.GITHUB_ORG)
+      ? "transferred"
+      : "active";
+  if (desiredStatus !== repo.githubStatus) {
+    updates.githubStatus = desiredStatus;
+    updates.githubStatusChangedAt = new Date();
+  }
+  if (Object.keys(updates).length > 0) {
+    await db
+      .update(projectRepository)
+      .set(updates)
+      .where(eq(projectRepository.id, repo.id));
+  }
+  if (data.full_name !== repo.githubRepoFullName) {
+    await updateFullName(repo.id, data.full_name);
+  }
+  return data.full_name;
+}
+
 export async function syncProjectRepositoryActivity(
   repo: RepoRef,
   octokit: Octokit,
   memberIdByLogin: Map<string, string>,
   fullHistory = true,
+  memberIdByEmail = new Map<string, string>(),
 ): Promise<number> {
+  const linked = await db
+    .select({
+      externalId: externalAccount.externalId,
+      memberId: externalAccount.memberId,
+    })
+    .from(externalAccount)
+    .where(
+      and(
+        eq(externalAccount.provider, "github"),
+        isNotNull(externalAccount.memberId),
+      ),
+    );
+  const byId = new Map(
+    linked.map((account) => [account.externalId, account.memberId]),
+  );
+  const linkedMembers = new Set(linked.map((account) => account.memberId));
+  const authorMember = (id: number | undefined, login: string | null) => {
+    if (id !== undefined) {
+      const owner = byId.get(String(id));
+      if (owner !== undefined) {
+        return owner;
+      }
+    }
+    const candidate =
+      login === null
+        ? undefined
+        : memberIdByLogin.get(normalizeGithubLogin(login));
+    return id !== undefined &&
+      candidate !== undefined &&
+      linkedMembers.has(candidate)
+      ? undefined
+      : candidate;
+  };
   const [owner, repoName] = repo.githubRepoFullName.split("/");
 
   const since = fullHistory ? undefined : await getSinceDate(repo.id);
   const events: NewActivityEvent[] = [];
 
+  // Without `sha`, GitHub lists commits from the default branch only, matching the webhook push filter (isDefaultBranchPush).
   const commits = await octokit.paginate(octokit.rest.repos.listCommits, {
     owner,
     repo: repoName,
@@ -118,8 +272,12 @@ export async function syncProjectRepositoryActivity(
     ...(since === undefined ? {} : { since: since.toISOString() }),
   });
   for (const commit of commits) {
-    const login = commit.author?.login ?? commit.commit.author?.name ?? null;
-    if (login === null || isBotLogin(login)) {
+    const author = resolveCommitAuthor({
+      username: commit.author?.login,
+      name: commit.commit.author?.name,
+      email: commit.commit.author?.email,
+    });
+    if (isBotLogin(author.githubLogin ?? author.authorName ?? "")) {
       continue;
     }
     const occurredAt =
@@ -127,8 +285,15 @@ export async function syncProjectRepositoryActivity(
     events.push({
       projectRepositoryId: repo.id,
       projectId: repo.projectId,
-      memberId: memberIdByLogin.get(login.toLowerCase()) ?? null,
-      githubLogin: login,
+      memberId:
+        authorMember(commit.author?.id, author.githubLogin) ??
+        (author.emailKey === null
+          ? undefined
+          : memberIdByEmail.get(author.emailKey)) ??
+        null,
+      githubLogin: author.githubLogin,
+      authorName: author.authorName,
+      authorEmail: author.authorEmail,
       type: "commit",
       externalId: commit.sha,
       occurredAt: occurredAt === undefined ? new Date() : new Date(occurredAt),
@@ -154,8 +319,10 @@ export async function syncProjectRepositoryActivity(
     events.push({
       projectRepositoryId: repo.id,
       projectId: repo.projectId,
-      memberId: memberIdByLogin.get(login.toLowerCase()) ?? null,
+      memberId: authorMember(item.user?.id, login) ?? null,
       githubLogin: login,
+      authorName: null,
+      authorEmail: null,
       type: item.pull_request === undefined ? "issue" : "pull_request",
       externalId: String(item.number),
       occurredAt: new Date(item.created_at),
@@ -164,16 +331,46 @@ export async function syncProjectRepositoryActivity(
     });
   }
 
-  if (events.length > 0) {
-    const inserted = await db
-      .insert(githubActivityEvent)
-      .values(events)
-      .onConflictDoNothing()
-      .returning({ id: githubActivityEvent.id });
-    return inserted.length;
-  }
+  return upsertActivityEvents(events);
+}
 
-  return 0;
+/**
+ * Inserts events, repairing the author identity of rows that already exist
+ * (e.g. legacy rows that stored an author name as the login). Returns the
+ * number of newly inserted rows.
+ */
+export async function upsertActivityEvents(
+  events: NewActivityEvent[],
+): Promise<number> {
+  // ON CONFLICT DO UPDATE can't touch the same row twice in one statement.
+  const unique = new Map<string, NewActivityEvent>();
+  for (const event of events) {
+    const key = `${event.projectRepositoryId}:${event.type}:${event.externalId}`;
+    if (!unique.has(key)) {
+      unique.set(key, event);
+    }
+  }
+  if (unique.size === 0) {
+    return 0;
+  }
+  const rows = await db
+    .insert(githubActivityEvent)
+    .values([...unique.values()])
+    .onConflictDoUpdate({
+      target: [
+        githubActivityEvent.projectRepositoryId,
+        githubActivityEvent.type,
+        githubActivityEvent.externalId,
+      ],
+      set: {
+        githubLogin: sql`excluded.github_login`,
+        authorName: sql`excluded.author_name`,
+        authorEmail: sql`excluded.author_email`,
+        memberId: sql`coalesce(${githubActivityEvent.memberId}, excluded.member_id)`,
+      },
+    })
+    .returning({ inserted: sql<boolean>`(xmax = 0)` });
+  return rows.filter((row) => row.inserted).length;
 }
 
 export interface SyncResult {
@@ -248,26 +445,27 @@ export async function syncRepositories(
     }));
   }
 
-  const memberIdByLogin = await getMemberIdByGithubLogin();
+  const memberIdByLogin = await getMemberIdsByGithubLogin();
+  const memberIdByEmail = await getMemberIdByEmail();
   const fullHistory = options.fullHistory ?? true;
 
   const results: SyncResult[] = [];
   for (const repo of repos) {
+    let reportedName = repo.githubRepoFullName;
     try {
+      reportedName = await reconcileRepository(repo, octokit);
       const eventsFetched = await syncProjectRepositoryActivity(
-        repo,
+        { ...repo, githubRepoFullName: reportedName },
         octokit,
         memberIdByLogin,
         fullHistory,
+        memberIdByEmail,
       );
-      results.push({ repo: repo.githubRepoFullName, eventsFetched });
+      results.push({ repo: reportedName, eventsFetched });
     } catch (error) {
-      console.warn(
-        `Failed to sync activity for ${repo.githubRepoFullName}:`,
-        error,
-      );
+      console.warn(`Failed to sync activity for ${reportedName}:`, error);
       results.push({
-        repo: repo.githubRepoFullName,
+        repo: reportedName,
         error: formatGithubSyncError(error),
       });
     }
@@ -325,7 +523,8 @@ export async function getMemberDailyActivity(
 export interface ContributorRankingEntry {
   memberId: string | null;
   fullName: string | null;
-  githubLogin: string;
+  githubLogin: string | null;
+  authorName: string | null;
   eventCount: number;
 }
 
@@ -334,28 +533,40 @@ export async function getContributorRanking(
   since?: Date,
   limit = 5,
 ): Promise<ContributorRankingEntry[]> {
-  return db
-    .select({
-      memberId: githubActivityEvent.memberId,
-      githubLogin: githubActivityEvent.githubLogin,
-      fullName: member.fullName,
-      eventCount: sql<number>`count(*)::int`,
-    })
-    .from(githubActivityEvent)
-    .leftJoin(member, eq(githubActivityEvent.memberId, member.id))
-    .where(
-      since === undefined
-        ? eq(githubActivityEvent.projectId, projectId)
-        : and(
-            eq(githubActivityEvent.projectId, projectId),
-            gte(githubActivityEvent.occurredAt, since),
+  return (
+    db
+      .select({
+        memberId: githubActivityEvent.memberId,
+        githubLogin: sql<
+          string | null
+        >`max(${githubActivityEvent.githubLogin})`,
+        authorName: sql<string | null>`max(${githubActivityEvent.authorName})`,
+        fullName: member.fullName,
+        eventCount: sql<number>`count(*)::int`,
+      })
+      .from(githubActivityEvent)
+      .leftJoin(member, eq(githubActivityEvent.memberId, member.id))
+      .where(
+        and(
+          eq(githubActivityEvent.projectId, projectId),
+          // Login-less commits only count when attributed to a member.
+          or(
+            isNotNull(githubActivityEvent.githubLogin),
+            isNotNull(githubActivityEvent.memberId),
           ),
-    )
-    .groupBy(
-      githubActivityEvent.memberId,
-      githubActivityEvent.githubLogin,
-      member.fullName,
-    )
-    .orderBy(desc(sql`count(*)`))
-    .limit(limit);
+          since === undefined
+            ? undefined
+            : gte(githubActivityEvent.occurredAt, since),
+        ),
+      )
+      // One row per member (all their logins/emails merged), one per login
+      // for unattributed contributors.
+      .groupBy(
+        githubActivityEvent.memberId,
+        sql`coalesce(${githubActivityEvent.memberId}, ${githubActivityEvent.githubLogin})`,
+        member.fullName,
+      )
+      .orderBy(desc(sql`count(*)`))
+      .limit(limit)
+  );
 }

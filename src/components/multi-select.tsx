@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronsUpDown, X } from "lucide-react";
+import { ChevronsUpDown, X } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -31,11 +31,20 @@ export function MultiSelect({
   value,
   onChange,
   placeholder = "Wybierz...",
+  id,
+  className,
+  "aria-label": ariaLabel,
+  "aria-invalid": ariaInvalid,
 }: {
   options: MultiSelectOption[];
   value: string[];
   onChange: (value: string[]) => void;
   placeholder?: string;
+  id?: string;
+  /** Extra classes for the trigger button. */
+  className?: string;
+  "aria-label"?: string;
+  "aria-invalid"?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const listboxId = useId();
@@ -58,6 +67,7 @@ export function MultiSelect({
               {option.label}
               <button
                 type="button"
+                aria-label={`Usuń: ${option.label}`}
                 onClick={() => {
                   toggle(option.value);
                 }}
@@ -76,14 +86,17 @@ export function MultiSelect({
             role="combobox"
             aria-expanded={open}
             aria-controls={listboxId}
-            className="w-full justify-between font-normal"
+            aria-label={ariaLabel}
+            aria-invalid={ariaInvalid}
+            id={id}
+            className={cn("w-full justify-between font-normal", className)}
           >
             <span className="text-muted-foreground">
               {selected.length === 0
                 ? placeholder
                 : `Wybrano ${declineNumeric(selected.length, "element")}`}
             </span>
-            <ChevronsUpDown className="text-muted-foreground" />
+            <ChevronsUpDown className="text-muted-foreground opacity-60" />
           </Button>
         </PopoverTrigger>
         <PopoverContent
@@ -102,15 +115,8 @@ export function MultiSelect({
                     onSelect={() => {
                       toggle(option.value);
                     }}
+                    data-checked={value.includes(option.value)}
                   >
-                    <Check
-                      className={cn(
-                        "mr-2",
-                        value.includes(option.value)
-                          ? "opacity-100"
-                          : "opacity-0",
-                      )}
-                    />
                     {option.label}
                   </CommandItem>
                 ))}

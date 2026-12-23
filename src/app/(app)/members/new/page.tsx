@@ -16,7 +16,7 @@ const emptyValues: MemberFormInput = {
   fullName: "",
   parentId: "",
   githubUsername: "",
-  discordId: "",
+  discordHandleHint: "",
   facebookUrl: "",
   linkedinUrl: "",
   instagramUrl: "",
@@ -31,8 +31,6 @@ const emptyValues: MemberFormInput = {
   status: "new",
   emails: [{ email: "", kind: "login" }],
   roleAssignments: [],
-  sendGithubInvite: true,
-  sendDiscordInvite: true,
 };
 
 export default async function NewMemberPage({

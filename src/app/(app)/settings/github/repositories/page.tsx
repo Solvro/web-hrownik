@@ -1,6 +1,4 @@
 import { asc } from "drizzle-orm";
-import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
 import { Suspense } from "react";
 
 import {
@@ -16,19 +14,13 @@ import type {
 import { db } from "@/db";
 import { project, team } from "@/db/schema/projects";
 import { getCurrentMember } from "@/lib/current-member";
-import { listOrgRepos } from "@/lib/integrations/github";
+import { isRepositoryRegistered } from "@/lib/github-repository-id";
+import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, getMemberPermissions } from "@/lib/permissions";
 
 export default function RepositoriesPage() {
   return (
     <div className="flex flex-1 flex-col gap-6">
-      <Link
-        href="/settings/github"
-        className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-sm transition-colors"
-      >
-        <ArrowLeft className="size-4" />
-        Wróć do przeglądu GitHub
-      </Link>
       <h1 className="text-2xl font-semibold">Repozytoria bez projektu</h1>
       <Suspense fallback={<FiltersSkeleton width="w-36" />}>
         <UnlinkedReposFilters />
@@ -52,9 +44,9 @@ async function RepositoriesContent() {
 
   const [linkedRepos, orgRepos, projects, teams] = await Promise.all([
     db.query.projectRepository.findMany({
-      columns: { githubRepoFullName: true },
+      columns: { githubRepoId: true, githubRepoFullName: true },
     }),
-    listOrgRepos(),
+    listOrgReposOrEmpty(),
     db.query.project.findMany({
       orderBy: asc(project.name),
       columns: { id: true, name: true },
@@ -65,13 +57,9 @@ async function RepositoriesContent() {
     }),
   ]);
 
-  const linkedFullNames = new Set(
-    linkedRepos.map((repo) => repo.githubRepoFullName),
-  );
   const unlinkedRepos = orgRepos
-    .filter((repo) => !linkedFullNames.has(repo.fullName))
-    .map((repo) => repo.fullName)
-    .toSorted((a, b) => a.localeCompare(b));
+    .filter((repo) => !isRepositoryRegistered(repo, linkedRepos))
+    .toSorted((a, b) => a.fullName.localeCompare(b.fullName));
 
   const projectOptions: ProjectOption[] = projects.map((p) => ({
     id: p.id,

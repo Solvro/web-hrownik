@@ -1,6 +1,7 @@
 "use client";
 
 import { Pencil, Plus } from "lucide-react";
+import type { ReactNode } from "react";
 import { useState } from "react";
 
 import { deleteRoleDefinition } from "@/actions/roles";
@@ -21,9 +22,11 @@ const scopeLabels = {
 export function RoleList({
   roles,
   permissionGroups,
+  accessCards = {},
 }: {
   roles: RoleDefinitionData[];
   permissionGroups: { id: string; name: string }[];
+  accessCards?: Record<string, ReactNode>;
 }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
@@ -90,6 +93,7 @@ export function RoleList({
                 <RoleForm
                   role={role}
                   permissionGroups={permissionGroups}
+                  accessCard={accessCards[role.id]}
                   onSaved={() => {
                     setEditingRoleId(null);
                   }}

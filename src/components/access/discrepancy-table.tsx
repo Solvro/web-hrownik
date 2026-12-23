@@ -1,0 +1,359 @@
+"use client";
+import { Check } from "lucide-react";
+import Link from "next/link";
+import { useMemo, useState } from "react";
+
+import { OperationIcon } from "@/components/access/operation-icon";
+import { GitHubRepoLink } from "@/components/github-repo-link";
+import { ListFilters } from "@/components/list-filters";
+import { ListPagination } from "@/components/list-pagination";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useListPagination } from "@/hooks/use-list-pagination";
+import type { DescribeLabels } from "@/lib/access/describe";
+import {
+  DISCREPANCY_KIND_LABELS,
+  MEMBERSHIP_STATE_LABELS,
+  accountName,
+  describeMissingIdentity,
+  describeOperation,
+  discrepancyLabel,
+  isDestructiveOperation,
+  levelLabel,
+  operationButtonLabel,
+  targetLabel,
+} from "@/lib/access/describe";
+import type { Discrepancy } from "@/lib/access/types";
+
+import { useApplyOperations } from "./use-apply-operations";
+
+function expectedText(discrepancy: Discrepancy) {
+  if (discrepancy.expected === null) {
+    return "brak dostępu";
+  }
+  const level =
+    discrepancy.expected.level === null
+      ? ""
+      : ` (${levelLabel(discrepancy.expected.level)})`;
+  return `dostęp${level}`;
+}
+
+function actualText(discrepancy: Discrepancy) {
+  if (discrepancy.kind === "repo_permission_mismatch") {
+    const permission = discrepancy.details?.actual;
+    if (typeof permission === "string") {
+      return `dostęp (${levelLabel(permission)})`;
+    }
+  }
+  if (discrepancy.actual === null) {
+    return "brak";
+  }
+  const level =
+    discrepancy.actual.level === null
+      ? ""
+      : ` (${levelLabel(discrepancy.actual.level)})`;
+  return `${MEMBERSHIP_STATE_LABELS[discrepancy.actual.state]}${level}`;
+}
+
+function reasonText(discrepancy: Discrepancy) {
+  const identityReason =
+    discrepancy.kind === "missing_identity"
+      ? describeMissingIdentity(discrepancy.details)
+      : null;
+  if (identityReason !== null) {
+    return identityReason;
+  }
+  const expectedReasons =
+    discrepancy.expected?.reasons.map(({ label }) => label).join(", ") ?? "";
+  if (expectedReasons !== "") {
+    return expectedReasons;
+  }
+  const operationReasons = discrepancy.operations[0]?.reasons.join(", ") ?? "";
+  return operationReasons === ""
+    ? "Żadna reguła nie przyznaje tego dostępu."
+    : operationReasons;
+}
+
+/**
+ * Discrepancies between expected and actual access, with filters, multi
+ * selection and „Wykonaj sugerowane" (the first suggested operation of
+ * each selected row). Rows also offer every alternative operation.
+ */
+export function DiscrepancyTable({
+  discrepancies,
+  labels,
+  canApply,
+  showMember = true,
+}: {
+  discrepancies: Discrepancy[];
+  labels: DescribeLabels;
+  canApply: boolean;
+  showMember?: boolean;
+}) {
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState("all");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const { apply, pending, dialog } = useApplyOperations(labels);
+
+  const filtered = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    return discrepancies.filter((discrepancy) => {
+      if (kind !== "all" && discrepancy.kind !== kind) {
+        return false;
+      }
+      if (normalized === "") {
+        return true;
+      }
+      const haystack = [
+        discrepancy.memberId === null
+          ? ""
+          : (labels.members?.[discrepancy.memberId] ?? ""),
+        accountName(discrepancy.account),
+        discrepancy.target === null
+          ? ""
+          : targetLabel(discrepancy.target, labels),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(normalized);
+    });
+  }, [discrepancies, kind, query, labels]);
+
+  const kinds = [...new Set(discrepancies.map((row) => row.kind))];
+  const { rows, pagination, setPage } = useListPagination(filtered);
+  const selectable = rows.filter((row) => row.operations.length > 0);
+  const selectedRows = selectable.filter((row) => selected.has(row.key));
+
+  function toggle(key: string, checked: boolean) {
+    const next = new Set(selected);
+    if (checked) {
+      next.add(key);
+    } else {
+      next.delete(key);
+    }
+    setSelected(next);
+  }
+
+  return (
+    <div className="space-y-3">
+      {dialog}
+      <ListFilters
+        query={query}
+        onQueryChange={(value) => {
+          setQuery(value);
+          setPage(1);
+          setSelected(new Set());
+        }}
+        queryPlaceholder="Szukaj: osoba, konto, cel…"
+        selects={[
+          {
+            value: kind,
+            onValueChange: (value) => {
+              setKind(value);
+              setPage(1);
+              setSelected(new Set());
+            },
+            placeholder: "Typ rozbieżności",
+            options: [
+              { value: "all", label: "Wszystkie typy" },
+              ...kinds.map((value) => ({
+                value,
+                label: DISCREPANCY_KIND_LABELS[value],
+              })),
+            ],
+          },
+        ]}
+      >
+        {canApply ? (
+          <Button
+            type="button"
+            disabled={pending || selectedRows.length === 0}
+            onClick={() => {
+              void apply(selectedRows.map((row) => row.operations[0])).then(
+                (applied) => {
+                  if (applied) {
+                    setSelected(new Set());
+                  }
+                },
+              );
+            }}
+          >
+            <Check aria-hidden="true" data-icon="inline-start" />
+            Wykonaj sugerowane ({selectedRows.length})
+          </Button>
+        ) : null}
+      </ListFilters>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            {canApply ? (
+              <TableHead className="w-8">
+                <Checkbox
+                  aria-label="Zaznacz wszystkie na tej stronie"
+                  checked={
+                    selectable.length > 0 &&
+                    selectedRows.length === selectable.length
+                      ? true
+                      : selectedRows.length > 0
+                        ? "indeterminate"
+                        : false
+                  }
+                  onCheckedChange={(checked) => {
+                    setSelected(
+                      checked === true
+                        ? new Set(selectable.map((row) => row.key))
+                        : new Set(),
+                    );
+                  }}
+                />
+              </TableHead>
+            ) : null}
+            {showMember ? <TableHead>Osoba / zespół</TableHead> : null}
+            <TableHead>Rozbieżność</TableHead>
+            <TableHead>Powinno być</TableHead>
+            <TableHead>Jest</TableHead>
+            <TableHead>Powód</TableHead>
+            {canApply ? <TableHead>Akcje</TableHead> : null}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((discrepancy) => (
+            <TableRow key={discrepancy.key}>
+              {canApply ? (
+                <TableCell>
+                  {discrepancy.operations.length === 0 ? null : (
+                    <Checkbox
+                      aria-label="Zaznacz"
+                      checked={selected.has(discrepancy.key)}
+                      onCheckedChange={(checked) => {
+                        toggle(discrepancy.key, checked === true);
+                      }}
+                    />
+                  )}
+                </TableCell>
+              ) : null}
+              {showMember ? (
+                <TableCell className="space-y-0.5">
+                  {discrepancy.memberId === null ? (
+                    <span className="text-muted-foreground">
+                      {discrepancy.kind === "repo_permission_mismatch" &&
+                      typeof discrepancy.details?.teamLabel === "string"
+                        ? discrepancy.details.teamLabel
+                        : "spoza HRownika"}
+                    </span>
+                  ) : (
+                    <Link
+                      href={`/members/${discrepancy.memberId}`}
+                      className="font-medium hover:underline"
+                    >
+                      {labels.members?.[discrepancy.memberId] ?? "Członek"}
+                    </Link>
+                  )}
+                  {discrepancy.account === null ? null : (
+                    <p className="text-muted-foreground text-xs">
+                      {accountName(discrepancy.account)}
+                    </p>
+                  )}
+                </TableCell>
+              ) : null}
+              <TableCell className="space-y-1">
+                <Badge
+                  variant={
+                    discrepancy.kind === "extra_access"
+                      ? "destructive"
+                      : "outline"
+                  }
+                >
+                  {discrepancyLabel(discrepancy)}
+                </Badge>
+                {discrepancy.target === null ? null : (
+                  <div className="text-sm">
+                    {discrepancy.target.kind === "github_repo" &&
+                    targetLabel(discrepancy.target, labels).includes("/") ? (
+                      <GitHubRepoLink
+                        fullName={targetLabel(discrepancy.target, labels)}
+                      />
+                    ) : (
+                      targetLabel(discrepancy.target, labels)
+                    )}
+                  </div>
+                )}
+              </TableCell>
+              <TableCell className="text-sm">
+                {expectedText(discrepancy)}
+              </TableCell>
+              <TableCell className="text-sm">
+                {actualText(discrepancy)}
+              </TableCell>
+              <TableCell className="text-muted-foreground text-xs">
+                <p>{reasonText(discrepancy)}</p>
+                {discrepancy.candidates.length === 0 ? null : (
+                  <p>
+                    Może to być:{" "}
+                    {discrepancy.candidates
+                      .map(({ fullName }) => fullName)
+                      .join(", ")}
+                  </p>
+                )}
+              </TableCell>
+              {canApply ? (
+                <TableCell>
+                  <div className="flex flex-wrap gap-1">
+                    {discrepancy.operations.map((operation, index) => (
+                      <Button
+                        // eslint-disable-next-line react/no-array-index-key
+                        key={index}
+                        type="button"
+                        size="sm"
+                        variant={
+                          isDestructiveOperation(operation)
+                            ? "destructive"
+                            : index === 0
+                              ? "default"
+                              : "outline"
+                        }
+                        disabled={pending}
+                        title={describeOperation(operation, labels)}
+                        onClick={() => void apply([operation])}
+                      >
+                        <OperationIcon operation={operation} />
+                        {operationButtonLabel(operation)}
+                      </Button>
+                    ))}
+                  </div>
+                </TableCell>
+              ) : null}
+            </TableRow>
+          ))}
+          {filtered.length === 0 ? (
+            <TableRow>
+              <TableCell
+                colSpan={4 + Number(showMember) + (canApply ? 2 : 0)}
+                className="text-muted-foreground text-center"
+              >
+                Brak rozbieżności.
+              </TableCell>
+            </TableRow>
+          ) : null}
+        </TableBody>
+      </Table>
+      <ListPagination
+        {...pagination}
+        noun="rozbieżność"
+        onPageChange={(page) => {
+          setPage(page);
+          setSelected(new Set());
+        }}
+      />
+    </div>
+  );
+}

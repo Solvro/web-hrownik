@@ -1,19 +1,37 @@
 import {
   Building2,
   FolderKanban,
-  GitBranch,
   KeyRound,
   Shapes,
   ShieldCheck,
   Users,
 } from "lucide-react";
+import type { ComponentProps, ComponentType } from "react";
 
+import { GithubIcon } from "@/components/social-icons";
 import type { PermissionResourceKey } from "@/lib/permissions/catalog";
+
+/** Settings page of a platform, e.g. `/settings/google-drive`. */
+export function integrationSettingsHref(provider: string): string {
+  return `/settings/${provider.replaceAll("_", "-")}`;
+}
+
+export interface IntegrationNavItem {
+  href: string;
+  label: string;
+  comingSoonMessage?: string;
+}
+
+export const googleDrivePlaceholder = {
+  href: integrationSettingsHref("google_drive"),
+  label: "Google Drive",
+  comingSoonMessage: "Integracja z Google Drive będzie dostępna wkrótce.",
+} satisfies IntegrationNavItem;
 
 export const appNavItems: {
   href: string;
   label: string;
-  icon: typeof Users;
+  icon: ComponentType<ComponentProps<"svg">>;
   requiredGrant?: { resource: PermissionResourceKey; action: string };
 }[] = [
   { href: "/members", label: "Członkowie", icon: Users },
@@ -40,7 +58,7 @@ export const appNavItems: {
   {
     href: "/settings/github",
     label: "GitHub",
-    icon: GitBranch,
+    icon: GithubIcon,
     requiredGrant: { resource: "projects", action: "write" },
   },
 ];

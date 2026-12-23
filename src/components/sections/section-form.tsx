@@ -1,8 +1,8 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Save } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { Save, X } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
@@ -10,15 +10,18 @@ import { createSection, updateSection } from "@/actions/sections";
 import { Button } from "@/components/ui/button";
 import {
   Field,
-  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
+  FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes-warning";
+import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
+import { handleFormSubmit } from "@/lib/form-submit";
+import { isRedirectError } from "@/lib/redirect-error";
 import type { SectionFormValues } from "@/lib/schemas/sections";
 import { sectionFormSchema } from "@/lib/schemas/sections";
+import { showActionError } from "@/lib/show-action-error";
 
 export function SectionForm({
   mode,
@@ -31,19 +34,17 @@ export function SectionForm({
   onCreated?: () => void;
   defaultValues?: SectionFormValues;
 }) {
-  const router = useRouter();
-  const [submitError, setSubmitError] = useState<string | null>(null);
-
   const form = useForm<SectionFormValues>({
     resolver: zodResolver(sectionFormSchema),
     defaultValues: defaultValues ?? { name: "", description: "" },
   });
-  useUnsavedChangesWarning(
-    form.formState.isDirty && !form.formState.isSubmitting,
-  );
+  // Keeps the form locked between a successful save and the redirect, so a
+  // second click cannot submit the same change again.
+  const [navigating, setNavigating] = useState(false);
+  const hasUnsavedChanges =
+    form.formState.isDirty && !form.formState.isSubmitting;
 
   async function onSubmit(values: SectionFormValues) {
-    setSubmitError(null);
     try {
       if (mode === "create") {
         await createSection(values);
@@ -53,85 +54,74 @@ export function SectionForm({
         await updateSection(sectionId, values);
       }
     } catch (error) {
-      if (
-        typeof error === "object" &&
-        error !== null &&
-        "digest" in error &&
-        typeof error.digest === "string" &&
-        error.digest.startsWith("NEXT_REDIRECT")
-      ) {
+      if (isRedirectError(error)) {
+        setNavigating(true);
+        form.reset(form.getValues());
         throw error;
       }
-      setSubmitError(
-        error instanceof Error ? error.message : "Coś poszło nie tak.",
-      );
+      showActionError(error);
     }
   }
 
   return (
     <form
-      onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
+      onSubmit={handleFormSubmit(form, onSubmit)}
       noValidate
       className="max-w-2xl"
     >
-      <FieldGroup>
-        <Controller
-          name="name"
-          control={form.control}
-          render={({ field, fieldState }) => (
-            <Field data-invalid={fieldState.invalid}>
-              <FieldLabel htmlFor={field.name}>Nazwa</FieldLabel>
-              <Input
-                {...field}
-                id={field.name}
-                aria-invalid={fieldState.invalid}
-              />
-              {fieldState.invalid ? (
-                <FieldError errors={[fieldState.error]} />
-              ) : null}
-            </Field>
-          )}
-        />
-        <Controller
-          name="description"
-          control={form.control}
-          render={({ field, fieldState }) => (
-            <Field data-invalid={fieldState.invalid}>
-              <FieldLabel htmlFor={field.name}>Opis</FieldLabel>
-              <Input
-                {...field}
-                id={field.name}
-                aria-invalid={fieldState.invalid}
-              />
-              {fieldState.invalid ? (
-                <FieldError errors={[fieldState.error]} />
-              ) : null}
-            </Field>
-          )}
-        />
-        {submitError === null ? null : (
-          <FieldDescription className="text-destructive">
-            {submitError}
-          </FieldDescription>
-        )}
-        <div className="flex gap-2">
-          <Button type="submit" disabled={form.formState.isSubmitting}>
-            <Save />
-            {mode === "create" ? "Utwórz sekcję" : "Zapisz"}
-          </Button>
-          {mode === "edit" ? (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                router.back();
-              }}
-            >
-              Anuluj
+      <UnsavedChangesGuard when={hasUnsavedChanges} />
+      <FieldSet disabled={form.formState.isSubmitting || navigating}>
+        <FieldGroup>
+          <Controller
+            name="name"
+            control={form.control}
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor={field.name}>Nazwa</FieldLabel>
+                <Input
+                  {...field}
+                  id={field.name}
+                  aria-invalid={fieldState.invalid}
+                />
+                {fieldState.invalid ? (
+                  <FieldError errors={[fieldState.error]} />
+                ) : null}
+              </Field>
+            )}
+          />
+          <Controller
+            name="description"
+            control={form.control}
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor={field.name}>Opis</FieldLabel>
+                <Input
+                  {...field}
+                  id={field.name}
+                  aria-invalid={fieldState.invalid}
+                />
+                {fieldState.invalid ? (
+                  <FieldError errors={[fieldState.error]} />
+                ) : null}
+              </Field>
+            )}
+          />
+          <div className="flex gap-2">
+            <Button type="submit" disabled={form.formState.isSubmitting}>
+              <Save />
+              {mode === "create" ? "Utwórz sekcję" : "Zapisz"}
             </Button>
-          ) : null}
-        </div>
-      </FieldGroup>
+            {mode === "edit" ? (
+              <Button type="button" variant="outline" asChild>
+                <Link href={`/sections/${sectionId}`} prefetch={false}>
+                  <X aria-hidden="true" data-icon="inline-start" />
+                  Anuluj
+                </Link>
+              </Button>
+            ) : null}
+          </div>
+        </FieldGroup>
+      </FieldSet>
     </form>
   );
 }

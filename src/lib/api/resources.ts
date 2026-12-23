@@ -83,20 +83,8 @@ const boardTermColumns = pick(boardTerm, [
   "createdAt",
   "updatedAt",
 ]);
-const teamColumns = pick(team, [
-  "id",
-  "projectId",
-  "name",
-  "githubTeamSlug",
-  "discordRoleId",
-]);
-const roleDefinitionColumns = pick(roleDefinition, [
-  "id",
-  "scope",
-  "name",
-  "githubTeamSlug",
-  "discordRoleId",
-]);
+const teamColumns = pick(team, ["id", "projectId", "name"]);
+const roleDefinitionColumns = pick(roleDefinition, ["id", "scope", "name"]);
 const roleAssignmentColumns = pick(roleAssignment, [
   "id",
   "memberId",
@@ -127,6 +115,7 @@ const projectRepositoryColumns = pick(projectRepository, [
   "projectId",
   "githubRepoFullName",
   "githubRepoId",
+  "githubStatus",
   "addedAt",
 ]);
 const teamRepositoryColumns = pick(teamRepository, [

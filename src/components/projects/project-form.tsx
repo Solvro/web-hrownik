@@ -1,7 +1,16 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { FileWarning, Plus, Save, Trash2 } from "lucide-react";
+import {
+  Check,
+  FileWarning,
+  Plus,
+  Save,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
@@ -9,8 +18,11 @@ import { Controller, useFieldArray, useForm } from "react-hook-form";
 import {
   createProject,
   deleteProjectStatusEntry,
+  previewDeleteProjectStatusEntry,
+  previewUpdateProject,
   updateProject,
 } from "@/actions/projects";
+import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { MultiSelect } from "@/components/multi-select";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -21,6 +33,7 @@ import {
   FieldError,
   FieldGroup,
   FieldLabel,
+  FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
@@ -30,10 +43,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes-warning";
+import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
+import { handleFormSubmit } from "@/lib/form-submit";
 import { declineNumeric } from "@/lib/polish";
+import { isRedirectError } from "@/lib/redirect-error";
 import type { ProjectFormValues } from "@/lib/schemas/projects";
 import { projectFormSchema } from "@/lib/schemas/projects";
+import { showActionError } from "@/lib/show-action-error";
 
 function slugify(value: string) {
   return value
@@ -61,7 +77,7 @@ export function ProjectForm({
   defaultValues?: ProjectFormValues;
 }) {
   const router = useRouter();
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const confirmAccess = useAccessConfirmedSubmit();
 
   const form = useForm<ProjectFormValues>({
     resolver: zodResolver(projectFormSchema),
@@ -78,13 +94,15 @@ export function ProjectForm({
       leaderboardLimit: 5,
       leaderboardIncludeExternal: true,
       leaderboardIncludeBots: false,
-      repositoryFullNames: [],
+      repositoryIds: [],
       projectRoles: [],
     },
   });
-  useUnsavedChangesWarning(
-    form.formState.isDirty && !form.formState.isSubmitting,
-  );
+  // Keeps the form locked between a successful save and the route change, so a
+  // second click cannot submit the same change again.
+  const [navigating, setNavigating] = useState(false);
+  const hasUnsavedChanges =
+    form.formState.isDirty && !form.formState.isSubmitting;
   const projectRoles = useFieldArray({
     control: form.control,
     name: "projectRoles",
@@ -93,220 +111,221 @@ export function ProjectForm({
   const slug = form.watch("slug");
   const suggestedSlug = slugify(projectName);
   const status = form.watch("status");
-  const suggestedRepoOptions = repoOptions.filter((repo) =>
-    repo.label.toLowerCase().includes(slug.toLowerCase()),
+  const selectedRepoIds = form.watch("repositoryIds");
+  const suggestedRepoOptions = repoOptions.filter(
+    (repo) =>
+      !selectedRepoIds.includes(repo.value) &&
+      repo.label.toLowerCase().includes(slug.toLowerCase()),
   );
+  const initialRepoIds = defaultValues?.repositoryIds ?? [];
+  const removedRepoFullNames =
+    mode === "edit"
+      ? initialRepoIds
+          .filter((id) => !selectedRepoIds.includes(id))
+          .map(
+            (id) =>
+              repoOptions.find((option) => option.value === id)?.label ??
+              "Repozytorium",
+          )
+      : [];
   const suggestedRepoValues = suggestedRepoOptions.map((repo) => repo.value);
 
   async function onSubmit(values: ProjectFormValues) {
-    setSubmitError(null);
     try {
       if (mode === "create") {
         await createProject(values);
       } else if (projectId !== undefined) {
-        await updateProject(projectId, values);
+        // Redirects on success unless platform results need a look first.
+        const result = await confirmAccess.run({
+          preview: async () => previewUpdateProject(projectId, values),
+          commit: async (approved) =>
+            updateProject(projectId, values, approved),
+        });
+        if (result !== null) {
+          setNavigating(true);
+          form.reset(values);
+          router.push(result.redirectTo);
+        }
       }
     } catch (error) {
-      if (
-        typeof error === "object" &&
-        error !== null &&
-        "digest" in error &&
-        typeof error.digest === "string" &&
-        error.digest.startsWith("NEXT_REDIRECT")
-      ) {
+      if (isRedirectError(error)) {
+        setNavigating(true);
+        form.reset(form.getValues());
         throw error;
       }
-      setSubmitError(
-        error instanceof Error ? error.message : "Coś poszło nie tak.",
-      );
+      showActionError(error);
     }
   }
 
   return (
     <form
-      onSubmit={(event) => void form.handleSubmit(onSubmit)(event)}
+      onSubmit={handleFormSubmit(form, onSubmit)}
       noValidate
       className="max-w-2xl"
     >
-      <FieldGroup>
-        <Controller
-          name="name"
-          control={form.control}
-          render={({ field, fieldState }) => (
-            <Field data-invalid={fieldState.invalid}>
-              <FieldLabel htmlFor={field.name}>Nazwa</FieldLabel>
-              <Input
-                {...field}
-                id={field.name}
-                aria-invalid={fieldState.invalid}
-              />
-              {fieldState.invalid ? (
-                <FieldError errors={[fieldState.error]} />
-              ) : null}
-            </Field>
-          )}
-        />
-        <Controller
-          name="slug"
-          control={form.control}
-          render={({ field, fieldState }) => (
-            <Field data-invalid={fieldState.invalid}>
-              <FieldLabel htmlFor={field.name}>Slug</FieldLabel>
-              <div className="flex gap-2">
-                <Input
-                  {...field}
-                  id={field.name}
-                  placeholder="nazwa-projektu"
-                  aria-invalid={fieldState.invalid}
-                />
-                {mode === "create" ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={suggestedSlug === "" || suggestedSlug === slug}
-                    onClick={() => {
-                      form.setValue("slug", suggestedSlug, {
-                        shouldDirty: true,
-                        shouldValidate: true,
-                      });
-                    }}
-                    className="max-w-48 shrink-0 truncate"
-                    title={suggestedSlug}
-                  >
-                    {suggestedSlug === "" ? "Sugestia" : suggestedSlug}
-                  </Button>
-                ) : null}
-              </div>
-              {fieldState.invalid ? (
-                <FieldError errors={[fieldState.error]} />
-              ) : null}
-            </Field>
-          )}
-        />
-        <div className="grid grid-cols-2 gap-4">
+      <UnsavedChangesGuard when={hasUnsavedChanges} />
+      {confirmAccess.dialog}
+      <FieldSet disabled={form.formState.isSubmitting || navigating}>
+        <FieldGroup>
           <Controller
-            name="status"
-            control={form.control}
-            render={({ field }) => (
-              <Field>
-                <FieldLabel>Status</FieldLabel>
-                <Select value={field.value} onValueChange={field.onChange}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="active">aktywny</SelectItem>
-                    <SelectItem value="completed">zakończony</SelectItem>
-                    <SelectItem value="suspended">zawieszony</SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-            )}
-          />
-          <Controller
-            name="visibility"
-            control={form.control}
-            render={({ field }) => (
-              <Field>
-                <FieldLabel>Publiczność</FieldLabel>
-                <Select value={field.value} onValueChange={field.onChange}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="internal">wewnętrzny</SelectItem>
-                    <SelectItem value="public">publiczny</SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-            )}
-          />
-        </div>
-        <Controller
-          name="startedAt"
-          control={form.control}
-          render={({ field }) => (
-            <Field>
-              <FieldLabel htmlFor={field.name}>Data rozpoczęcia</FieldLabel>
-              <Input
-                {...field}
-                id={field.name}
-                type="date"
-                aria-label="Data rozpoczęcia projektu"
-              />
-            </Field>
-          )}
-        />
-        <Controller
-          name="productionUrl"
-          control={form.control}
-          render={({ field, fieldState }) => (
-            <Field data-invalid={fieldState.invalid}>
-              <FieldLabel htmlFor={field.name}>Link produkcyjny</FieldLabel>
-              <Input
-                {...field}
-                id={field.name}
-                placeholder="https://..."
-                aria-invalid={fieldState.invalid}
-              />
-              {fieldState.invalid ? (
-                <FieldError errors={[fieldState.error]} />
-              ) : null}
-            </Field>
-          )}
-        />
-        <Controller
-          name="driveFolderUrl"
-          control={form.control}
-          render={({ field, fieldState }) => (
-            <Field data-invalid={fieldState.invalid}>
-              <FieldLabel htmlFor={field.name}>Folder Google Drive</FieldLabel>
-              <Input
-                {...field}
-                id={field.name}
-                placeholder="https://drive.google.com/..."
-                aria-invalid={fieldState.invalid}
-              />
-              {fieldState.invalid ? (
-                <FieldError errors={[fieldState.error]} />
-              ) : null}
-            </Field>
-          )}
-        />
-        <Controller
-          name="projectCardDriveUrl"
-          control={form.control}
-          render={({ field, fieldState }) => (
-            <Field data-invalid={fieldState.invalid}>
-              <FieldLabel htmlFor={field.name}>Karta projektu</FieldLabel>
-              <Input
-                {...field}
-                id={field.name}
-                placeholder="https://docs.google.com/..."
-                aria-invalid={fieldState.invalid}
-              />
-              {fieldState.invalid ? (
-                <FieldError errors={[fieldState.error]} />
-              ) : null}
-              {mode === "edit" && field.value === "" ? (
-                <Alert variant="warning">
-                  <FileWarning />
-                  <AlertTitle>Wymagane</AlertTitle>
-                  <AlertDescription>
-                    Karta projektu jest wymagana dla każdego projektu.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-            </Field>
-          )}
-        />
-        {status === "completed" ? (
-          <Controller
-            name="reportDriveUrl"
+            name="name"
             control={form.control}
             render={({ field, fieldState }) => (
               <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor={field.name}>Sprawozdanie</FieldLabel>
+                <FieldLabel htmlFor={field.name}>Nazwa</FieldLabel>
+                <Input
+                  {...field}
+                  id={field.name}
+                  aria-invalid={fieldState.invalid}
+                />
+                {fieldState.invalid ? (
+                  <FieldError errors={[fieldState.error]} />
+                ) : null}
+              </Field>
+            )}
+          />
+          <Controller
+            name="slug"
+            control={form.control}
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor={field.name}>Slug</FieldLabel>
+                <div className="flex gap-2">
+                  <Input
+                    {...field}
+                    id={field.name}
+                    placeholder="nazwa-projektu"
+                    aria-invalid={fieldState.invalid}
+                  />
+                  {mode === "create" ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={suggestedSlug === "" || suggestedSlug === slug}
+                      onClick={() => {
+                        form.setValue("slug", suggestedSlug, {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        });
+                      }}
+                      className="max-w-48 shrink-0 truncate"
+                      title={suggestedSlug}
+                    >
+                      <Sparkles aria-hidden="true" data-icon="inline-start" />
+                      <span className="truncate">
+                        {suggestedSlug === "" ? "Sugestia" : suggestedSlug}
+                      </span>
+                    </Button>
+                  ) : null}
+                </div>
+                {fieldState.invalid ? (
+                  <FieldError errors={[fieldState.error]} />
+                ) : null}
+              </Field>
+            )}
+          />
+          <div className="grid grid-cols-2 gap-4">
+            <Controller
+              name="status"
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <FieldLabel>Status</FieldLabel>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="active">aktywny</SelectItem>
+                      <SelectItem value="completed">zakończony</SelectItem>
+                      <SelectItem value="suspended">zawieszony</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            />
+            <Controller
+              name="visibility"
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <FieldLabel>Publiczność</FieldLabel>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="internal">wewnętrzny</SelectItem>
+                      <SelectItem value="public">publiczny</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            />
+          </div>
+          <Controller
+            name="startedAt"
+            control={form.control}
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor={field.name}>Data rozpoczęcia</FieldLabel>
+                <Input
+                  {...field}
+                  id={field.name}
+                  type="date"
+                  aria-label="Data rozpoczęcia projektu"
+                  aria-invalid={fieldState.invalid}
+                />
+                {fieldState.invalid ? (
+                  <FieldError errors={[fieldState.error]} />
+                ) : null}
+              </Field>
+            )}
+          />
+          <Controller
+            name="productionUrl"
+            control={form.control}
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor={field.name}>Link produkcyjny</FieldLabel>
+                <Input
+                  {...field}
+                  id={field.name}
+                  placeholder="https://..."
+                  aria-invalid={fieldState.invalid}
+                />
+                {fieldState.invalid ? (
+                  <FieldError errors={[fieldState.error]} />
+                ) : null}
+              </Field>
+            )}
+          />
+          <Controller
+            name="driveFolderUrl"
+            control={form.control}
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor={field.name}>
+                  Folder Google Drive
+                </FieldLabel>
+                <Input
+                  {...field}
+                  id={field.name}
+                  placeholder="https://drive.google.com/..."
+                  aria-invalid={fieldState.invalid}
+                />
+                {fieldState.invalid ? (
+                  <FieldError errors={[fieldState.error]} />
+                ) : null}
+              </Field>
+            )}
+          />
+          <Controller
+            name="projectCardDriveUrl"
+            control={form.control}
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor={field.name}>Karta projektu</FieldLabel>
                 <Input
                   {...field}
                   id={field.name}
@@ -321,17 +340,44 @@ export function ProjectForm({
                     <FileWarning />
                     <AlertTitle>Wymagane</AlertTitle>
                     <AlertDescription>
-                      Sprawozdanie jest wymagane dla zakończonego projektu.
+                      Karta projektu jest wymagana dla każdego projektu.
                     </AlertDescription>
                   </Alert>
                 ) : null}
               </Field>
             )}
           />
-        ) : null}
-        {mode === "create" ? (
+          {status === "completed" ? (
+            <Controller
+              name="reportDriveUrl"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor={field.name}>Sprawozdanie</FieldLabel>
+                  <Input
+                    {...field}
+                    id={field.name}
+                    placeholder="https://docs.google.com/..."
+                    aria-invalid={fieldState.invalid}
+                  />
+                  {fieldState.invalid ? (
+                    <FieldError errors={[fieldState.error]} />
+                  ) : null}
+                  {mode === "edit" && field.value === "" ? (
+                    <Alert variant="warning">
+                      <FileWarning />
+                      <AlertTitle>Wymagane</AlertTitle>
+                      <AlertDescription>
+                        Sprawozdanie jest wymagane dla zakończonego projektu.
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
+                </Field>
+              )}
+            />
+          ) : null}
           <Controller
-            name="repositoryFullNames"
+            name="repositoryIds"
             control={form.control}
             render={({ field }) => (
               <Field>
@@ -366,6 +412,10 @@ export function ProjectForm({
                               ]);
                             }}
                           >
+                            <Check
+                              aria-hidden="true"
+                              data-icon="inline-start"
+                            />
                             Wybierz wszystkie
                           </Button>
                         </div>
@@ -382,263 +432,339 @@ export function ProjectForm({
                       onChange={field.onChange}
                       placeholder="Wybierz repozytoria"
                     />
+                    {removedRepoFullNames.length > 0 ? (
+                      <Alert variant="warning">
+                        <FileWarning />
+                        <AlertTitle>
+                          Odłączysz{" "}
+                          {declineNumeric(
+                            removedRepoFullNames.length,
+                            "repozytorium",
+                          )}
+                        </AlertTitle>
+                        <AlertDescription>
+                          Po zapisaniu z projektu zniknie zebrana aktywność z{" "}
+                          {removedRepoFullNames.join(", ")} oraz przypisania
+                          tych repozytoriów do zespołów. Samo repozytorium na
+                          GitHubie pozostanie bez zmian.
+                        </AlertDescription>
+                      </Alert>
+                    ) : null}
                   </div>
                 )}
               </Field>
             )}
           />
-        ) : null}
-        {mode === "edit" && statusHistory.length > 0 ? (
-          <Field>
-            <FieldLabel>Historia statusów</FieldLabel>
-            <FieldDescription>
-              Kolejne zmiany statusu projektu. Dodaj nowy wpis, aby zmienić
-              aktualny status.
-            </FieldDescription>
-            <div className="space-y-2">
-              {statusHistory.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="flex items-center gap-2 rounded-md border p-2 text-sm"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className={`inline-block size-2 rounded-full ${
-                        entry.status === "active"
-                          ? "bg-green-500"
-                          : entry.status === "completed"
-                            ? "bg-blue-500"
-                            : "bg-red-500"
-                      }`}
-                    />
-                    {entry.status === "active"
-                      ? "aktywny"
-                      : entry.status === "completed"
-                        ? "zakończony"
-                        : "zawieszony"}
-                  </span>
-                  <span className="text-muted-foreground">
-                    {new Date(entry.createdAt).toLocaleDateString("pl-PL")}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="ml-auto size-6"
-                    disabled={statusHistory.length <= 1}
-                    onClick={async () => {
-                      try {
-                        await deleteProjectStatusEntry(entry.id);
-                      } catch {
-                        // handled via form-level submit error
-                      }
-                    }}
+          {mode === "edit" && statusHistory.length > 0 ? (
+            <Field>
+              <FieldLabel>Historia statusów</FieldLabel>
+              <FieldDescription>
+                Kolejne zmiany statusu projektu. Dodaj nowy wpis, aby zmienić
+                aktualny status.
+              </FieldDescription>
+              <div className="space-y-2">
+                {statusHistory.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="flex items-center gap-2 rounded-md border p-2 text-sm"
                   >
-                    <Trash2 className="size-3.5" />
-                  </Button>
-                </div>
-              ))}
-            </div>
-          </Field>
-        ) : null}
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Controller
-            name="leaderboardLimit"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor={field.name}>Top kontrybutorów</FieldLabel>
-                <Input
-                  {...field}
-                  id={field.name}
-                  type="number"
-                  min={1}
-                  max={50}
-                  aria-invalid={fieldState.invalid}
-                />
-                {fieldState.invalid ? (
-                  <FieldError errors={[fieldState.error]} />
-                ) : null}
-              </Field>
-            )}
-          />
-          <Controller
-            name="leaderboardIncludeExternal"
-            control={form.control}
-            render={({ field }) => (
-              <label
-                htmlFor={field.name}
-                className="flex items-center gap-2 text-sm sm:mt-7"
-              >
-                <Checkbox
-                  id={field.name}
-                  checked={field.value}
-                  onCheckedChange={(checked) => {
-                    field.onChange(checked === true);
-                  }}
-                />
-                Zewnętrzni
-              </label>
-            )}
-          />
-          <Controller
-            name="leaderboardIncludeBots"
-            control={form.control}
-            render={({ field }) => (
-              <label
-                htmlFor={field.name}
-                className="flex items-center gap-2 text-sm sm:mt-7"
-              >
-                <Checkbox
-                  id={field.name}
-                  checked={field.value}
-                  onCheckedChange={(checked) => {
-                    field.onChange(checked === true);
-                  }}
-                />
-                Boty
-              </label>
-            )}
-          />
-        </div>
-        {mode === "edit" ? (
-          <Field>
-            <FieldLabel>Role w całym projekcie</FieldLabel>
-            <FieldDescription>
-              Role z zakresem projektu, np. Product Owner, przypisują osobę do
-              całego projektu poza zespołami.
-            </FieldDescription>
-            <div className="space-y-2">
-              {projectRoles.fields.map((role, index) => (
-                <div
-                  key={role.id}
-                  className="flex flex-wrap gap-2 rounded-md border p-2"
-                >
-                  <Controller
-                    name={`projectRoles.${index}.memberId`}
-                    control={form.control}
-                    render={({ field }) => (
-                      <Select
-                        value={field.value}
-                        onValueChange={field.onChange}
-                      >
-                        <SelectTrigger className="min-w-48 flex-1">
-                          <SelectValue placeholder="Osoba" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {memberOptions.map((member) => (
-                            <SelectItem key={member.id} value={member.id}>
-                              {member.fullName}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className={`inline-block size-2 rounded-full ${
+                          entry.status === "active"
+                            ? "bg-green-500"
+                            : entry.status === "completed"
+                              ? "bg-blue-500"
+                              : "bg-red-500"
+                        }`}
+                      />
+                      {entry.status === "active"
+                        ? "aktywny"
+                        : entry.status === "completed"
+                          ? "zakończony"
+                          : "zawieszony"}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {new Date(entry.createdAt).toLocaleDateString("pl-PL")}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="ml-auto size-6"
+                      disabled={statusHistory.length <= 1}
+                      onClick={() => {
+                        confirmAccess
+                          .run({
+                            preview: async () =>
+                              previewDeleteProjectStatusEntry(entry.id),
+                            commit: async (approved) =>
+                              deleteProjectStatusEntry(entry.id, approved),
+                          })
+                          .catch(showActionError);
+                      }}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </Field>
+          ) : null}
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Controller
+              name="leaderboardLimit"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor={field.name}>
+                    Top kontrybutorów
+                  </FieldLabel>
+                  <Input
+                    {...field}
+                    id={field.name}
+                    type="number"
+                    min={1}
+                    max={50}
+                    aria-invalid={fieldState.invalid}
                   />
-                  <Controller
-                    name={`projectRoles.${index}.roleDefinitionId`}
-                    control={form.control}
-                    render={({ field }) => (
-                      <Select
-                        value={field.value}
-                        onValueChange={field.onChange}
-                      >
-                        <SelectTrigger className="min-w-44 flex-1">
-                          <SelectValue placeholder="Rola" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {projectRoleDefinitions.map((roleDefinition) => (
-                            <SelectItem
-                              key={roleDefinition.id}
-                              value={roleDefinition.id}
+                  {fieldState.invalid ? (
+                    <FieldError errors={[fieldState.error]} />
+                  ) : null}
+                </Field>
+              )}
+            />
+            <Controller
+              name="leaderboardIncludeExternal"
+              control={form.control}
+              render={({ field }) => (
+                <label
+                  htmlFor={field.name}
+                  className="flex items-center gap-2 text-sm sm:mt-7"
+                >
+                  <Checkbox
+                    id={field.name}
+                    checked={field.value}
+                    onCheckedChange={(checked) => {
+                      field.onChange(checked === true);
+                    }}
+                  />
+                  Zewnętrzni
+                </label>
+              )}
+            />
+            <Controller
+              name="leaderboardIncludeBots"
+              control={form.control}
+              render={({ field }) => (
+                <label
+                  htmlFor={field.name}
+                  className="flex items-center gap-2 text-sm sm:mt-7"
+                >
+                  <Checkbox
+                    id={field.name}
+                    checked={field.value}
+                    onCheckedChange={(checked) => {
+                      field.onChange(checked === true);
+                    }}
+                  />
+                  Boty
+                </label>
+              )}
+            />
+          </div>
+          {mode === "edit" ? (
+            <Field>
+              <FieldLabel>Role w całym projekcie</FieldLabel>
+              <FieldDescription>
+                Role z zakresem projektu, np. Product Owner, przypisują osobę do
+                całego projektu poza zespołami.
+              </FieldDescription>
+              <div className="space-y-2">
+                {projectRoles.fields.map((role, index) => (
+                  <div
+                    key={role.id}
+                    className="flex flex-wrap gap-2 rounded-md border p-2"
+                  >
+                    <Controller
+                      name={`projectRoles.${index}.memberId`}
+                      control={form.control}
+                      render={({ field, fieldState }) => (
+                        <Field
+                          data-invalid={fieldState.invalid}
+                          className="min-w-48 flex-1 gap-1"
+                        >
+                          <FieldLabel className="sr-only" htmlFor={field.name}>
+                            Osoba
+                          </FieldLabel>
+                          <Select
+                            value={field.value}
+                            onValueChange={field.onChange}
+                          >
+                            <SelectTrigger
+                              id={field.name}
+                              ref={field.ref}
+                              onBlur={field.onBlur}
+                              aria-invalid={fieldState.invalid}
+                              aria-label="Osoba"
+                              className="w-full"
                             >
-                              {roleDefinition.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
-                  />
-                  <Controller
-                    name={`projectRoles.${index}.startedAt`}
-                    control={form.control}
-                    render={({ field }) => (
-                      <Input
-                        {...field}
-                        type="date"
-                        aria-label="Data objęcia roli"
-                        className="w-40"
-                      />
-                    )}
-                  />
-                  <Controller
-                    name={`projectRoles.${index}.endedAt`}
-                    control={form.control}
-                    render={({ field }) => (
-                      <Input
-                        {...field}
-                        type="date"
-                        aria-label="Data zakończenia roli"
-                        className="w-40"
-                      />
-                    )}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    aria-label="Usuń rolę"
-                    onClick={() => {
-                      projectRoles.remove(index);
-                    }}
-                  >
-                    <Trash2 />
-                  </Button>
-                </div>
-              ))}
-              <Button
-                type="button"
-                variant="outline"
-                disabled={
-                  memberOptions.length === 0 ||
-                  projectRoleDefinitions.length === 0
+                              <SelectValue placeholder="Osoba" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {memberOptions.map((member) => (
+                                <SelectItem key={member.id} value={member.id}>
+                                  {member.fullName}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
+                    <Controller
+                      name={`projectRoles.${index}.roleDefinitionId`}
+                      control={form.control}
+                      render={({ field, fieldState }) => (
+                        <Field
+                          data-invalid={fieldState.invalid}
+                          className="min-w-44 flex-1 gap-1"
+                        >
+                          <FieldLabel className="sr-only" htmlFor={field.name}>
+                            Rola
+                          </FieldLabel>
+                          <Select
+                            value={field.value}
+                            onValueChange={field.onChange}
+                          >
+                            <SelectTrigger
+                              id={field.name}
+                              ref={field.ref}
+                              onBlur={field.onBlur}
+                              aria-invalid={fieldState.invalid}
+                              aria-label="Rola"
+                              className="w-full"
+                            >
+                              <SelectValue placeholder="Rola" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {projectRoleDefinitions.map((roleDefinition) => (
+                                <SelectItem
+                                  key={roleDefinition.id}
+                                  value={roleDefinition.id}
+                                >
+                                  {roleDefinition.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
+                    <Controller
+                      name={`projectRoles.${index}.startedAt`}
+                      control={form.control}
+                      render={({ field, fieldState }) => (
+                        <Field
+                          data-invalid={fieldState.invalid}
+                          className="w-40 gap-1"
+                        >
+                          <FieldLabel className="sr-only" htmlFor={field.name}>
+                            Data objęcia roli
+                          </FieldLabel>
+                          <Input
+                            id={field.name}
+                            {...field}
+                            type="date"
+                            aria-invalid={fieldState.invalid}
+                            aria-label="Data objęcia roli"
+                            className="w-40"
+                          />
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
+                    <Controller
+                      name={`projectRoles.${index}.endedAt`}
+                      control={form.control}
+                      render={({ field, fieldState }) => (
+                        <Field
+                          data-invalid={fieldState.invalid}
+                          className="w-40 gap-1"
+                        >
+                          <FieldLabel className="sr-only" htmlFor={field.name}>
+                            Data zakończenia roli
+                          </FieldLabel>
+                          <Input
+                            id={field.name}
+                            {...field}
+                            type="date"
+                            aria-invalid={fieldState.invalid}
+                            aria-label="Data zakończenia roli"
+                            className="w-40"
+                          />
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      aria-label="Usuń rolę"
+                      onClick={() => {
+                        projectRoles.remove(index);
+                      }}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </div>
+                ))}
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={
+                    memberOptions.length === 0 ||
+                    projectRoleDefinitions.length === 0
+                  }
+                  onClick={() => {
+                    projectRoles.append({
+                      memberId: "",
+                      roleDefinitionId: projectRoleDefinitions[0]?.id ?? "",
+                      startedAt: new Date().toISOString().slice(0, 10),
+                      endedAt: "",
+                    });
+                  }}
+                >
+                  <Plus />
+                  Dodaj rolę projektową
+                </Button>
+              </div>
+            </Field>
+          ) : null}
+          <div className="flex gap-2">
+            <Button type="submit" disabled={form.formState.isSubmitting}>
+              {mode === "create" ? <Plus /> : <Save />}
+              {mode === "create" ? "Dodaj projekt" : "Zapisz"}
+            </Button>
+            <Button type="button" variant="outline" asChild>
+              <Link
+                href={
+                  mode === "edit" && defaultValues?.slug !== undefined
+                    ? `/projects/${defaultValues.slug}`
+                    : "/projects"
                 }
-                onClick={() => {
-                  projectRoles.append({
-                    memberId: "",
-                    roleDefinitionId: projectRoleDefinitions[0]?.id ?? "",
-                    startedAt: new Date().toISOString().slice(0, 10),
-                    endedAt: "",
-                  });
-                }}
+                prefetch={false}
               >
-                <Plus />
-                Dodaj rolę projektową
-              </Button>
-            </div>
-          </Field>
-        ) : null}
-        {submitError === null ? null : (
-          <FieldDescription className="text-destructive">
-            {submitError}
-          </FieldDescription>
-        )}
-        <div className="flex gap-2">
-          <Button type="submit" disabled={form.formState.isSubmitting}>
-            {mode === "create" ? <Plus /> : <Save />}
-            {mode === "create" ? "Dodaj projekt" : "Zapisz"}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              router.back();
-            }}
-          >
-            Anuluj
-          </Button>
-        </div>
-      </FieldGroup>
+                <X aria-hidden="true" data-icon="inline-start" />
+                Anuluj
+              </Link>
+            </Button>
+          </div>
+        </FieldGroup>
+      </FieldSet>
     </form>
   );
 }

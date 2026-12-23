@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowUpDown, Filter, Search } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { Input } from "@/components/ui/input";
 import {
@@ -21,55 +22,81 @@ export interface ListFilterSelect {
   kind?: "filter" | "sort";
 }
 
+/**
+ * Search box + filter pills in one wrapping row. Triggers size to their
+ * current label so nothing gets cut off. Order: search, sort, page size,
+ * domain filters, then any additional controls.
+ */
 export function ListFilters({
   query,
   onQueryChange,
   queryPlaceholder,
   selects,
   className,
+  children,
+  pageSizeControl,
 }: {
   query: string;
   onQueryChange: (value: string) => void;
   queryPlaceholder: string;
   selects: ListFilterSelect[];
   className?: string;
+  children?: ReactNode;
+  pageSizeControl?: ReactNode;
 }) {
   return (
-    <div className={cn("grid gap-2 md:flex md:items-center", className)}>
-      <div className="relative min-w-0 md:flex-1">
-        <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+    <div
+      className={cn(
+        "flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center",
+        className,
+      )}
+    >
+      <div className="relative min-w-0 sm:min-w-80 sm:flex-[1_1_20rem]">
+        <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2" />
         <Input
+          type="search"
           value={query}
           onChange={(event) => {
             onQueryChange(event.target.value);
           }}
           placeholder={queryPlaceholder}
-          className="pl-9"
+          title={queryPlaceholder}
+          className="pl-10 [&::-webkit-search-cancel-button]:hidden"
         />
       </div>
-      {selects.map((select) => (
-        <Select
-          key={select.placeholder}
-          value={select.value}
-          onValueChange={select.onValueChange}
-        >
-          <SelectTrigger className={cn("w-full md:w-44", select.className)}>
-            {select.kind === "sort" ? (
-              <ArrowUpDown className="text-muted-foreground size-4" />
-            ) : (
-              <Filter className="text-muted-foreground size-4" />
-            )}
-            <SelectValue placeholder={select.placeholder} />
-          </SelectTrigger>
-          <SelectContent>
-            {select.options.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ))}
+      {selects
+        .filter((select) => select.kind === "sort")
+        .map((select) => (
+          <FilterSelect key={select.placeholder} select={select} />
+        ))}
+      {pageSizeControl}
+      {selects
+        .filter((select) => select.kind !== "sort")
+        .map((select) => (
+          <FilterSelect key={select.placeholder} select={select} />
+        ))}
+      {children}
     </div>
+  );
+}
+
+function FilterSelect({ select }: { select: ListFilterSelect }) {
+  return (
+    <Select value={select.value} onValueChange={select.onValueChange}>
+      <SelectTrigger
+        aria-label={select.placeholder}
+        className={cn("w-full sm:w-auto", select.className)}
+      >
+        {select.kind === "sort" ? <ArrowUpDown /> : <Filter />}
+        <SelectValue placeholder={select.placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        {select.options.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }

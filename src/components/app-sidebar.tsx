@@ -1,12 +1,19 @@
 "use client";
 
-import { ChevronsUpDown, LogOut, User } from "lucide-react";
+import { ChevronsUpDown, LogOut, Plug, User } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { toast } from "sonner";
 
 import logoSolvro from "@/assets/logo_solvro.svg";
+import type { IntegrationNavItem } from "@/components/app-nav-items";
 import { appNavItems } from "@/components/app-nav-items";
+import {
+  DiscordIcon,
+  GithubIcon,
+  GoogleDriveIcon,
+} from "@/components/social-icons";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -33,10 +40,28 @@ import {
 } from "@/components/ui/sidebar";
 import { authClient } from "@/lib/auth-client";
 import { grantKey } from "@/lib/permissions/catalog";
+import { showActionError } from "@/lib/show-action-error";
 
 import { ModeToggle } from "./mode-toggle";
 
 const logoSolvroSource = logoSolvro as unknown as string;
+
+function IntegrationIcon({ href }: { href: string }) {
+  switch (href.split("/")[2]) {
+    case "discord": {
+      return <DiscordIcon />;
+    }
+    case "github": {
+      return <GithubIcon />;
+    }
+    case "google-drive": {
+      return <GoogleDriveIcon />;
+    }
+    default: {
+      return <Plug />;
+    }
+  }
+}
 
 function getInitials(fullName: string): string {
   return fullName
@@ -54,12 +79,15 @@ export function AppSidebar({
   memberPhotoUrl,
   memberEmail,
   grantKeys,
+  integrationNavItems = [],
 }: {
   memberId: string;
   memberName: string;
   memberPhotoUrl: string | null;
   memberEmail: string;
   grantKeys: string[];
+  /** Available platforms and previews (empty hides the group). */
+  integrationNavItems?: IntegrationNavItem[];
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -69,9 +97,13 @@ export function AppSidebar({
   const generalNavItems = appNavItems.filter(
     (item) => item.requiredGrant === undefined,
   );
+  const integrationHrefs = new Set(
+    integrationNavItems.map((item) => item.href),
+  );
   const adminNavItems = appNavItems.filter(
     (item) =>
       item.requiredGrant !== undefined &&
+      !integrationHrefs.has(item.href) &&
       grants.has(
         grantKey(item.requiredGrant.resource, item.requiredGrant.action),
       ),
@@ -89,7 +121,11 @@ export function AppSidebar({
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild tooltip="HRownik">
+            <SidebarMenuButton
+              asChild
+              tooltip="HRownik"
+              className="group-data-[collapsible=icon]:p-1!"
+            >
               <Link href="/" onClick={closeMobileSidebar}>
                 <span className="flex size-6 shrink-0 items-center justify-center">
                   <Image
@@ -143,6 +179,44 @@ export function AppSidebar({
                         <item.icon />
                         <span>{item.label}</span>
                       </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
+        {integrationNavItems.length === 0 ? null : (
+          <SidebarGroup>
+            <SidebarGroupLabel>Integracje</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {integrationNavItems.map((item) => (
+                  <SidebarMenuItem key={item.href}>
+                    <SidebarMenuButton
+                      asChild={item.comingSoonMessage === undefined}
+                      isActive={pathname.startsWith(item.href)}
+                      tooltip={item.label}
+                      onClick={
+                        item.comingSoonMessage === undefined
+                          ? undefined
+                          : () => {
+                              closeMobileSidebar();
+                              toast.info(item.comingSoonMessage);
+                            }
+                      }
+                    >
+                      {item.comingSoonMessage === undefined ? (
+                        <Link href={item.href} onClick={closeMobileSidebar}>
+                          <IntegrationIcon href={item.href} />
+                          <span>{item.label}</span>
+                        </Link>
+                      ) : (
+                        <>
+                          <IntegrationIcon href={item.href} />
+                          <span>{item.label}</span>
+                        </>
+                      )}
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}
@@ -217,10 +291,17 @@ export function AppSidebar({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={() => {
-                    void authClient.signOut().then(() => {
-                      closeMobileSidebar();
-                      router.push("/login");
-                    });
+                    void authClient
+                      .signOut()
+                      .then(({ error }) => {
+                        if (error !== null) {
+                          showActionError(error.code ?? error);
+                          return;
+                        }
+                        closeMobileSidebar();
+                        router.push("/login");
+                      })
+                      .catch(showActionError);
                   }}
                 >
                   <LogOut />

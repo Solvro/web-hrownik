@@ -1,9 +1,10 @@
 "use client";
-
+import { Check } from "lucide-react";
 import { useState } from "react";
 
 import { setActiveBoardTerm } from "@/actions/boards";
 import { Button } from "@/components/ui/button";
+import { showActionError } from "@/lib/show-action-error";
 
 export function SetActiveBoardTermButton({
   boardTermId,
@@ -11,17 +12,13 @@ export function SetActiveBoardTermButton({
   boardTermId: string;
 }) {
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function handleClick() {
     setPending(true);
-    setError(null);
     try {
       await setActiveBoardTerm(boardTermId);
     } catch (error_) {
-      setError(
-        error_ instanceof Error ? error_.message : "Coś poszło nie tak.",
-      );
+      showActionError(error_);
     } finally {
       setPending(false);
     }
@@ -36,11 +33,9 @@ export function SetActiveBoardTermButton({
         disabled={pending}
         onClick={() => void handleClick()}
       >
+        <Check aria-hidden="true" data-icon="inline-start" />
         Ustaw jako aktywny
       </Button>
-      {error === null ? null : (
-        <p className="text-destructive text-xs">{error}</p>
-      )}
     </div>
   );
 }

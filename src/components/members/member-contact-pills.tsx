@@ -20,14 +20,14 @@ interface ContactPill {
 
 export function MemberContactPills({
   githubUsername,
-  discordId,
+  discordHandleHint,
   facebookUrl,
   linkedinUrl,
   instagramUrl,
   websiteUrl,
 }: {
   githubUsername: string | null;
-  discordId: string | null;
+  discordHandleHint: string | null;
   facebookUrl: string | null;
   linkedinUrl: string | null;
   instagramUrl: string | null;
@@ -42,9 +42,14 @@ export function MemberContactPills({
           label: githubUsername,
           icon: GithubIcon,
         },
-    discordId === null
+    discordHandleHint === null
       ? null
-      : { key: "discord", href: null, label: discordId, icon: DiscordIcon },
+      : {
+          key: "discord",
+          href: null,
+          label: discordHandleHint,
+          icon: DiscordIcon,
+        },
     facebookUrl === null
       ? null
       : {

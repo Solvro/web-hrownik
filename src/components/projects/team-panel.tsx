@@ -1,29 +1,39 @@
 "use client";
-
-import { useCallback, useRef, useState } from "react";
+import { CircleStop, Plus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useCallback, useState } from "react";
 
 import {
   addTeamMember,
+  assignRepoToTeam,
   deleteTeam,
+  previewAddTeamMember,
+  previewAssignRepoToTeam,
+  previewDeleteTeam,
+  previewRemoveTeamMember,
+  previewUpdateTeamMemberDetails,
+  previewUpdateTeamRepositories,
   removeTeamMember,
+  updateTeam,
   updateTeamMemberDetails,
-  updateTeamName,
   updateTeamRepositories,
 } from "@/actions/projects";
+import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { DeleteButton } from "@/components/delete-button";
 import { MultiSelect } from "@/components/multi-select";
+import { AddTeamMemberForm } from "@/components/projects/add-team-member-form";
+import { TeamForm } from "@/components/projects/team-form";
+import { TeamGithubChipControl } from "@/components/projects/team-github-chip";
+import { TeamMemberDetailsForm } from "@/components/projects/team-member-details-form";
 import { Button } from "@/components/ui/button";
-import { Combobox } from "@/components/ui/combobox";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -31,6 +41,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { TeamGithubChip } from "@/lib/access/github-teams-view";
+import type { AccessTargetRow } from "@/lib/access/views";
+import {
+  teamRepositoryPermissionLabels,
+  teamRepositoryPermissionOptions,
+} from "@/lib/schemas/github";
+import type { TeamRepositoryPermission } from "@/lib/schemas/github";
+import type {
+  AddTeamMemberFormValues,
+  TeamMemberDetailsFormValues,
+} from "@/lib/schemas/projects";
+import { showActionError } from "@/lib/show-action-error";
 
 interface TeamMemberRow {
   teamMemberId: string;
@@ -50,10 +72,6 @@ export interface AvailableMember {
   hasTeamContributions: boolean;
 }
 
-function toDateInput(date: Date | null): string {
-  return date?.toISOString().slice(0, 10) ?? "";
-}
-
 export function TeamPanel({
   teamId,
   teamName,
@@ -61,7 +79,12 @@ export function TeamPanel({
   availableMembers,
   repositories,
   selectedRepositoryIds,
+  repositoryPermissions = {},
   canManage,
+  hasAccessProviders = true,
+  githubChip,
+  githubTargets = [],
+  canEditMappings = false,
   roleDefinitions,
   projectStartedAt,
   projectEndedAt,
@@ -73,82 +96,68 @@ export function TeamPanel({
   availableMembers: AvailableMember[];
   repositories: { id: string; name: string }[];
   selectedRepositoryIds: string[];
+  repositoryPermissions?: Record<string, TeamRepositoryPermission>;
   canManage: boolean;
+  hasAccessProviders?: boolean;
+  githubChip?: TeamGithubChip;
+  githubTargets?: AccessTargetRow[];
+  canEditMappings?: boolean;
   roleDefinitions: { id: string; name: string }[];
   projectStartedAt?: string;
   projectEndedAt?: string;
   firstCommitDate?: string;
 }) {
-  const [name, setName] = useState(teamName);
-  const [selectedMemberId, setSelectedMemberId] = useState<string>("");
-  const [selectedRoleId, setSelectedRoleId] = useState<string>(
-    roleDefinitions[0]?.id ?? "",
-  );
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const [filterActiveOnly, setFilterActiveOnly] = useState(true);
   const [filterProjectContributions, setFilterProjectContributions] =
     useState(false);
   const [filterTeamContributions, setFilterTeamContributions] = useState(true);
 
-  const debounceTimers = useRef<
-    Record<string, ReturnType<typeof setTimeout> | undefined>
-  >({});
-
-  const debouncedSave = useCallback(
-    (
-      teamMemberId: string,
-      roleDefinitionId: string,
-      joinedAt: string,
-      leftAt: string,
-      delayMs = 600,
-    ) => {
-      const existing = debounceTimers.current[teamMemberId];
-      if (existing !== undefined) {
-        clearTimeout(existing);
+  const router = useRouter();
+  const confirmAccess = useAccessConfirmedSubmit();
+  const { run: runConfirmed } = confirmAccess;
+  const saveMemberDetails = useCallback(
+    async (teamMemberId: string, details: TeamMemberDetailsFormValues) => {
+      const saved = await runConfirmed({
+        preview: async () =>
+          previewUpdateTeamMemberDetails(teamMemberId, details),
+        commit: async (approved) =>
+          updateTeamMemberDetails(teamMemberId, details, approved),
+      });
+      if (saved === null) {
+        router.refresh();
       }
-      debounceTimers.current[teamMemberId] = setTimeout(() => {
-        void updateTeamMemberDetails(teamMemberId, {
-          roleDefinitionId,
-          joinedAt,
-          leftAt,
-        });
-        debounceTimers.current[teamMemberId] = undefined;
-      }, delayMs);
+      return saved;
     },
-    [],
+    [runConfirmed, router],
   );
 
-  async function handleAdd() {
-    if (selectedMemberId === "" || selectedRoleId === "") {
-      return;
-    }
+  async function handleAdd(values: AddTeamMemberFormValues) {
     setPending(true);
-    setError(null);
     try {
-      await addTeamMember(teamId, selectedMemberId, selectedRoleId);
-      setSelectedMemberId("");
-      setSelectedRoleId(roleDefinitions[0]?.id ?? "");
+      const saved = await runConfirmed({
+        preview: async () =>
+          previewAddTeamMember(
+            teamId,
+            values.memberId,
+            values.roleDefinitionId,
+          ),
+        commit: async (approved) =>
+          addTeamMember(
+            teamId,
+            values.memberId,
+            values.roleDefinitionId,
+            approved,
+          ),
+      });
+      if (saved === null) {
+        return;
+      }
       setAddDialogOpen(false);
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function handleRename() {
-    if (name.trim() === "" || name.trim() === teamName) {
-      return;
-    }
-    setPending(true);
-    setError(null);
-    try {
-      await updateTeamName(teamId, name);
-    } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
+      showActionError(error_);
     } finally {
       setPending(false);
     }
@@ -156,11 +165,40 @@ export function TeamPanel({
 
   async function handleRepositoryChange(nextRepositoryIds: string[]) {
     setPending(true);
-    setError(null);
     try {
-      await updateTeamRepositories(teamId, nextRepositoryIds);
+      const saved = await runConfirmed({
+        preview: async () =>
+          previewUpdateTeamRepositories(teamId, nextRepositoryIds),
+        commit: async (approved) =>
+          updateTeamRepositories(teamId, nextRepositoryIds, approved),
+      });
+      if (saved === null) {
+        router.refresh();
+      }
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
+      showActionError(error_);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function handlePermissionChange(
+    projectRepositoryId: string,
+    permission: TeamRepositoryPermission,
+  ) {
+    setPending(true);
+    try {
+      const saved = await runConfirmed({
+        preview: async () =>
+          previewAssignRepoToTeam(projectRepositoryId, teamId, permission),
+        commit: async (approved) =>
+          assignRepoToTeam(projectRepositoryId, teamId, permission, approved),
+      });
+      if (saved === null) {
+        router.refresh();
+      }
+    } catch (error_) {
+      showActionError(error_);
     } finally {
       setPending(false);
     }
@@ -168,30 +206,15 @@ export function TeamPanel({
 
   async function handleRemove(teamMemberId: string) {
     setPending(true);
-    setError(null);
     try {
-      await removeTeamMember(teamMemberId);
-    } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function handleRoleChange(
-    memberRow: TeamMemberRow,
-    roleDefinitionId: string,
-  ) {
-    setPending(true);
-    setError(null);
-    try {
-      await updateTeamMemberDetails(memberRow.teamMemberId, {
-        roleDefinitionId,
-        joinedAt: toDateInput(memberRow.joinedAt),
-        leftAt: toDateInput(memberRow.leftAt),
+      await runConfirmed({
+        preview: async () => previewRemoveTeamMember(teamMemberId),
+        commit: async (approved) => removeTeamMember(teamMemberId, approved),
+        confirmLabel: "Usuń z zespołu",
+        destructive: true,
       });
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : "Błąd");
+      showActionError(error_);
     } finally {
       setPending(false);
     }
@@ -212,29 +235,27 @@ export function TeamPanel({
 
   return (
     <div className="space-y-2">
+      {confirmAccess.dialog}
+      {githubChip === undefined ? null : (
+        <TeamGithubChipControl
+          teamId={teamId}
+          chip={githubChip}
+          targets={githubTargets}
+          canEdit={canEditMappings}
+        />
+      )}
       {canManage ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value);
-            }}
-            onBlur={() => void handleRename()}
-            className="w-56"
-            aria-label="Nazwa zespołu"
+        <div className="space-y-2">
+          <TeamForm
+            defaultValues={{ name: teamName }}
+            submitLabel="Zapisz zespół"
+            onSubmit={async (values) => updateTeam(teamId, values)}
           />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={pending || name.trim() === "" || name.trim() === teamName}
-            onClick={() => void handleRename()}
-          >
-            Zmień nazwę
-          </Button>
           {members.length === 0 && selectedRepositoryIds.length === 0 ? (
             <DeleteButton
               action={deleteTeam.bind(null, teamId)}
+              preview={previewDeleteTeam.bind(null, teamId)}
+              hasAccessProviders={hasAccessProviders}
               confirmMessage={`Na pewno usunąć zespół "${teamName}"?`}
             >
               Usuń zespół
@@ -262,76 +283,30 @@ export function TeamPanel({
               </div>
               {canManage ? (
                 <div className="flex items-center gap-2">
-                  <Select
-                    value={memberRow.roleDefinitionId}
-                    onValueChange={(roleDefinitionId) =>
-                      void handleRoleChange(memberRow, roleDefinitionId)
-                    }
-                  >
-                    <SelectTrigger className="w-44">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {roleDefinitions.map((role) => (
-                        <SelectItem key={role.id} value={role.id}>
-                          {role.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <div className="flex items-center gap-1">
-                    <Input
-                      type="date"
-                      defaultValue={toDateInput(memberRow.joinedAt)}
-                      min={projectStartedAt}
-                      max={projectEndedAt}
-                      aria-label={`Data dołączenia: ${memberRow.fullName}`}
-                      className="w-40"
-                      onChange={(event) => {
-                        debouncedSave(
+                  <TeamMemberDetailsForm
+                    memberId={memberRow.teamMemberId}
+                    roleDefinitionId={memberRow.roleDefinitionId}
+                    roleDefinitions={roleDefinitions}
+                    joinedAt={memberRow.joinedAt.toISOString().slice(0, 10)}
+                    leftAt={memberRow.leftAt?.toISOString().slice(0, 10) ?? ""}
+                    projectStartedAt={projectStartedAt}
+                    projectEndedAt={projectEndedAt}
+                    firstCommitDate={firstCommitDate}
+                    disabled={pending}
+                    onSubmit={async (values) => {
+                      setPending(true);
+                      try {
+                        const saved = await saveMemberDetails(
                           memberRow.teamMemberId,
-                          memberRow.roleDefinitionId,
-                          event.target.value,
-                          toDateInput(memberRow.leftAt),
+                          values,
                         );
-                      }}
-                    />
-                    {firstCommitDate === undefined ? null : (
-                      <button
-                        type="button"
-                        className="text-muted-foreground hover:text-foreground cursor-pointer text-[10px] underline underline-offset-2"
-                        title={`Pierwszy commit: ${firstCommitDate}`}
-                        onClick={() => {
-                          const input =
-                            document.querySelector<HTMLInputElement>(
-                              `[aria-label="Data dołączenia: ${memberRow.fullName}"]`,
-                            );
-                          if (input !== null) {
-                            input.value = firstCommitDate;
-                            input.dispatchEvent(
-                              new Event("change", { bubbles: true }),
-                            );
-                          }
-                        }}
-                      >
-                        {firstCommitDate}
-                      </button>
-                    )}
-                  </div>
-                  <Input
-                    type="date"
-                    defaultValue={toDateInput(memberRow.leftAt)}
-                    min={projectStartedAt}
-                    max={projectEndedAt}
-                    aria-label={`Data zakończenia: ${memberRow.fullName}`}
-                    className="w-40"
-                    onChange={(event) => {
-                      debouncedSave(
-                        memberRow.teamMemberId,
-                        memberRow.roleDefinitionId,
-                        toDateInput(memberRow.joinedAt),
-                        event.target.value,
-                      );
+                        return saved !== null;
+                      } catch (error_) {
+                        showActionError(error_);
+                        return false;
+                      } finally {
+                        setPending(false);
+                      }
                     }}
                   />
                   {memberRow.leftAt === null ? (
@@ -342,6 +317,7 @@ export function TeamPanel({
                       disabled={pending}
                       onClick={() => void handleRemove(memberRow.teamMemberId)}
                     >
+                      <CircleStop aria-hidden="true" data-icon="inline-start" />
                       Zakończ
                     </Button>
                   ) : null}
@@ -369,7 +345,45 @@ export function TeamPanel({
             onChange={(value) => void handleRepositoryChange(value)}
             placeholder="Wybierz repozytoria"
           />
-        ) : selectedRepositoryIds.length === 0 ? (
+        ) : null}
+        {canManage && selectedRepositoryIds.length > 0 ? (
+          <ul className="space-y-1">
+            {repositories
+              .filter((repo) => selectedRepositoryIds.includes(repo.id))
+              .map((repo) => (
+                <li
+                  key={repo.id}
+                  className="flex items-center justify-between gap-2 text-sm"
+                >
+                  <span className="truncate">{repo.name}</span>
+                  <Select
+                    value={repositoryPermissions[repo.id] ?? "push"}
+                    disabled={pending}
+                    onValueChange={(value) => {
+                      void handlePermissionChange(
+                        repo.id,
+                        value as TeamRepositoryPermission,
+                      );
+                    }}
+                  >
+                    <SelectTrigger
+                      className="h-7 w-44"
+                      aria-label={`Uprawnienie do ${repo.name}`}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {teamRepositoryPermissionOptions.map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {teamRepositoryPermissionLabels[option]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </li>
+              ))}
+          </ul>
+        ) : canManage ? null : selectedRepositoryIds.length === 0 ? (
           <p className="text-muted-foreground text-sm">
             Brak przypisanych repozytoriów
           </p>
@@ -386,6 +400,7 @@ export function TeamPanel({
         <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
           <DialogTrigger asChild>
             <Button type="button" size="sm">
+              <Plus aria-hidden="true" data-icon="inline-start" />
               Dodaj do zespołu
             </Button>
           </DialogTrigger>
@@ -429,45 +444,19 @@ export function TeamPanel({
                   Z kontrybucjami w zespole
                 </label>
               </div>
-              <Combobox
-                options={filteredMembers.map((option) => ({
-                  value: option.id,
-                  label: option.fullName,
+              <AddTeamMemberForm
+                members={filteredMembers.map((member) => ({
+                  id: member.id,
+                  fullName: member.fullName,
                 }))}
-                value={selectedMemberId}
-                onValueChange={setSelectedMemberId}
-                placeholder="Wybierz członka"
+                roleDefinitions={roleDefinitions}
+                disabled={pending}
+                onSubmit={handleAdd}
               />
-              <Select value={selectedRoleId} onValueChange={setSelectedRoleId}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Rola" />
-                </SelectTrigger>
-                <SelectContent>
-                  {roleDefinitions.map((role) => (
-                    <SelectItem key={role.id} value={role.id}>
-                      {role.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                disabled={
-                  pending || selectedMemberId === "" || selectedRoleId === ""
-                }
-                onClick={() => void handleAdd()}
-              >
-                Dodaj
-              </Button>
-            </DialogFooter>
           </DialogContent>
         </Dialog>
       ) : null}
-      {error === null ? null : (
-        <p className="text-destructive text-sm">{error}</p>
-      )}
     </div>
   );
 }

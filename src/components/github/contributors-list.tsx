@@ -5,9 +5,10 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
+import { ContributorActions } from "@/components/github/contributor-actions";
+import { ListPagination } from "@/components/list-pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { declineNumeric } from "@/lib/polish";
 
 export interface ContributorEntry {
   login: string;
@@ -23,8 +24,11 @@ const defaultPageSize = 25;
 
 export function ContributorsList({
   contributors,
+  members,
 }: {
   contributors: ContributorEntry[];
+  /** Set for the board, who may link or ignore contributors. */
+  members?: { id: string; fullName: string }[];
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -96,19 +100,24 @@ export function ContributorsList({
                   {typeLabels[entry.type]}
                 </Badge>
               </div>
-              <Button
-                asChild
-                variant="outline"
-                size="sm"
-                className="h-7 shrink-0"
-              >
-                <Link
-                  href={`/members/new?githubUsername=${encodeURIComponent(entry.login)}`}
+              <div className="flex shrink-0 gap-1">
+                {members === undefined ? null : (
+                  <ContributorActions login={entry.login} members={members} />
+                )}
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="h-7 shrink-0"
                 >
-                  <UserPlus />
-                  Dodaj członka
-                </Link>
-              </Button>
+                  <Link
+                    href={`/members/new?githubUsername=${encodeURIComponent(entry.login)}`}
+                  >
+                    <UserPlus />
+                    Dodaj członka
+                  </Link>
+                </Button>
+              </div>
             </li>
           ))}
           {paginated.length === 0 ? (
@@ -117,44 +126,17 @@ export function ContributorsList({
         </ul>
       </div>
 
-      <div className="text-muted-foreground flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-        <span>
-          Wyniki {filtered.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–
-          {Math.min(currentPage * pageSize, filtered.length)} z{" "}
-          {declineNumeric(filtered.length, "element", true)}
-        </span>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={currentPage === 1}
-            onClick={() => {
-              const nextPage = Math.max(1, currentPage - 1);
-              setPage(nextPage);
-              updateUrl({ page: nextPage });
-            }}
-          >
-            Poprzednia
-          </Button>
-          <span>
-            Strona {currentPage} z {pageCount}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={currentPage === pageCount}
-            onClick={() => {
-              const nextPage = Math.min(pageCount, currentPage + 1);
-              setPage(nextPage);
-              updateUrl({ page: nextPage });
-            }}
-          >
-            Następna
-          </Button>
-        </div>
-      </div>
+      <ListPagination
+        currentPage={currentPage}
+        pageCount={pageCount}
+        pageSize={pageSize}
+        total={filtered.length}
+        noun="element"
+        onPageChange={(nextPage) => {
+          setPage(nextPage);
+          updateUrl({ page: nextPage });
+        }}
+      />
     </div>
   );
 }

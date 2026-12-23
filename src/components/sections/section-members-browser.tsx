@@ -87,7 +87,7 @@ export function SectionMembersBrowser({
           setQuery(value);
           updateUrl({ q: value });
         }}
-        queryPlaceholder="Szukaj po nazwie, GitHubie, roli lub projekcie..."
+        queryPlaceholder="Szukaj: nazwa, GitHub, rola, projekt…"
         selects={[
           {
             value: status,
@@ -103,7 +103,6 @@ export function SectionMembersBrowser({
               { value: "honorary", label: "honorowi" },
               { value: "all", label: "wszyscy" },
             ],
-            className: "md:w-48",
           },
           {
             value: sort,
@@ -119,7 +118,6 @@ export function SectionMembersBrowser({
               { value: "name-asc", label: "nazwa A-Z" },
               { value: "name-desc", label: "nazwa Z-A" },
             ],
-            className: "md:w-56",
           },
         ]}
       />
