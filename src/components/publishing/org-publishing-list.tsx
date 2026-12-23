@@ -18,6 +18,7 @@ import {
   PROJECTS_BLOCK,
   loadOrgProfiles,
 } from "@/lib/publishing/org-profile";
+import { loadRemovalFailures } from "@/lib/publishing/removals";
 
 import { MarkerSnippet } from "./marker-snippet";
 import { PublicationDialog } from "./publication-dialog";
@@ -42,8 +43,32 @@ const sections = {
 
 export async function OrgPublishingList({ memberId }: { memberId: string }) {
   const profiles = await loadOrgProfiles(await loadActor(memberId, "ui"));
+  // Project repositories have no card here, but a failed removal must show.
+  const failures = await loadRemovalFailures(
+    profiles.map((profile) => profile.repository),
+  );
   return (
     <div className="space-y-4">
+      {failures.length === 0 ? null : (
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle>Dane do usunięcia z repozytoriów</CardTitle>
+            <CardDescription>
+              Ktoś wycofał zgodę albo odszedł, a plik może go nadal wymieniać.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="space-y-2 text-sm">
+              {failures.map((failure) => (
+                <li key={failure.repository}>
+                  <p className="font-medium break-all">{failure.repository}</p>
+                  <p className="text-destructive">{failure.removalProblem}</p>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
       {profiles.map((profile) => (
         <Card key={profile.key} size="sm">
           <CardHeader>
@@ -57,6 +82,7 @@ export async function OrgPublishingList({ memberId }: { memberId: string }) {
             <PublicationStatus
               preview={profile.preview}
               record={profile.record}
+              stale={profile.stale}
             />
             {profile.preview.state === "changes" ||
             profile.preview.state === "unchanged" ? (

@@ -64,6 +64,7 @@ async function toPeople(
     const login =
       logins.get(row.id) ?? (row.showOnWebsite ? row.githubUsername : null);
     const person = people.get(row.id) ?? {
+      memberId: row.id,
       fullName: row.fullName,
       consent: row.showOnWebsite,
       login: login !== null && githubUsernamePattern.test(login) ? login : null,
@@ -77,9 +78,16 @@ async function toPeople(
   return [...people.values()];
 }
 
-export async function loadTeamSection(projectId: string): Promise<TeamSection> {
+/**
+ * A public repository of a project that isn't public names only people who
+ * agreed to it: even a login would tell who works on it.
+ */
+export async function loadTeamSection(
+  projectId: string,
+  { repositoryPrivate }: { repositoryPrivate: boolean },
+): Promise<TeamSection & { consentedOnly: boolean }> {
   const row = await db.query.project.findFirst({
-    columns: { status: true },
+    columns: { status: true, visibility: true },
     where: eq(project.id, projectId),
     with: {
       teams: {
@@ -99,16 +107,22 @@ export async function loadTeamSection(projectId: string): Promise<TeamSection> {
       },
     },
   });
+  const consentedOnly = !repositoryPrivate && row?.visibility !== "public";
   return {
+    consentedOnly,
     completed: row?.status === "completed",
     teams: await Promise.all(
       (row?.teams ?? []).map(async ({ name, members }) => ({
         name,
         members: await toPeople(
-          members.map((membership) => ({
-            member: membership.member,
-            role: membership.roleDefinition.name,
-          })),
+          members
+            .filter(
+              (membership) => !consentedOnly || membership.member.showOnWebsite,
+            )
+            .map((membership) => ({
+              member: membership.member,
+              role: membership.roleDefinition.name,
+            })),
         ),
       })),
     ),

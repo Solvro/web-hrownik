@@ -739,7 +739,9 @@ Konfiguracja wykorzystuje `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG
 - Zgody: imię, nazwisko i role tylko dla `show_on_website`; pozostali z połączonym kontem GitHub widnieją jako login; reszta i osoby `inactive` są pomijane. Zakończony projekt ma dopisek.
 - Karta „README" na stronie projektu (zarząd i liderzy): stan repozytoriów, podgląd diffu, publikacja i przełącznik „Aktualizuj automatycznie" (`project.readme_auto_update`, domyślnie wyłączony).
 - `/settings/github/publishing` (`integrations:write`): profil organizacji w `.github` i `.github-private`, tylko ręcznie. Lista członków trafia wyłącznie do repozytorium, które GitHub w chwili publikacji zgłasza jako prywatne, i obejmuje wszystkich poza `inactive`.
-- `publication_target`: ostatni commit/PR, błąd i czas na repozytorium.
+- `publication_target`: ostatni commit/PR, błąd i czas na repozytorium, widoczność repozytorium i kto jest wymieniony w pliku.
+- Publiczne repozytorium niepublicznego projektu pokazuje tylko osoby ze zgodą (nieznaną widoczność traktujemy jak publiczną).
+- Wycofanie zgody, status `inactive` i usunięcie członka aktualizują wcześniej opublikowane sekcje także przy wyłączonej automatyce; nieudane usunięcie jest widoczne na stronie. Zmienione sekcje mają oznaczenie „Nieaktualne".
 
 **Zostaje:** zmiany w repozytoriach strony i docs (8.3, 8.4), miejsce na zdjęcia po odejściu od Directusa i nadanie aplikacji GitHub uprawnień Contents oraz Pull requests (zapis). Commity HRownika pojawiają się w aktywności projektu jak commity innych botów.
 

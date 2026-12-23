@@ -1,19 +1,20 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 
 import { db } from "@/db";
 import { projectRepository } from "@/db/schema/github";
 import { project } from "@/db/schema/projects";
+import { publicationTarget } from "@/db/schema/publishing";
 import type { Actor } from "@/lib/actor";
 import type { GithubOrgClient } from "@/lib/integrations/github";
 import { getGithubOrgClient } from "@/lib/integrations/github";
 import { OperationError } from "@/lib/operation-error";
 import { assertCanManageProject } from "@/lib/projects/authorize";
 
-import type { MarkdownBlock } from "./markers";
+import type { Repository } from "./github-files";
 import {
   contentHash,
   findPublicationRecord,
-  fullName,
+  isStale,
   previewPublication,
   publish,
   requireGithubClient,
@@ -23,7 +24,7 @@ import type {
   PublicationPreview,
   PublicationRecord,
 } from "./publications";
-import { renderTeamSection } from "./render";
+import { disclosed, renderTeamSection } from "./render";
 import { loadTeamSection } from "./section-data";
 
 export const TEAM_BLOCK = "hrownik-team-section";
@@ -35,19 +36,56 @@ export interface ReadmeRepository {
   fullName: string;
   preview: PublicationPreview;
   record: PublicationRecord | null;
+  /** The team changed since it was last published. */
+  stale: boolean;
 }
 
-async function teamBlocks(projectId: string): Promise<MarkdownBlock[]> {
-  return [
-    {
-      name: TEAM_BLOCK,
-      body: renderTeamSection(await loadTeamSection(projectId)),
-    },
-  ];
+const CONSENTED_ONLY_NOTE =
+  "Projekt nie jest publiczny, a repozytorium jest, więc sekcja pokazuje tylko osoby, które zgodziły się na publikację.";
+
+/** Unknown counts as public, so that nothing is shown by mistake. */
+async function isPrivateRepository(
+  { octokit }: GithubOrgClient,
+  repository: Repository,
+): Promise<boolean> {
+  try {
+    const { data } = await octokit.rest.repos.get(repository);
+    return data.private;
+  } catch (error) {
+    console.warn("[publishing] repository visibility unknown", error);
+    return false;
+  }
+}
+
+async function teamContent(projectId: string, repositoryPrivate: boolean) {
+  const section = await loadTeamSection(projectId, { repositoryPrivate });
+  return {
+    blocks: [{ name: TEAM_BLOCK, body: renderTeamSection(section) }],
+    people: disclosed(section.teams.flatMap((entry) => entry.members)),
+    notes: section.consentedOnly ? [CONSENTED_ONLY_NOTE] : [],
+  };
+}
+
+function repositoryOf(row: RepositoryRow): Repository {
+  const [owner, repo] = row.githubRepoFullName.split("/");
+  return { owner, repo };
+}
+
+export async function planReadme(
+  client: GithubOrgClient,
+  row: RepositoryRow,
+): Promise<PublicationPlan> {
+  const repository = repositoryOf(row);
+  const repositoryPrivate = await isPrivateRepository(client, repository);
+  return {
+    repository,
+    repositoryPrivate,
+    ...(await teamContent(row.projectId, repositoryPrivate)),
+  };
 }
 
 /** Why HRownik can't write to the repository, or null when it can. */
-function unavailable(row: RepositoryRow, org: string): string | null {
+export function unavailable(row: RepositoryRow, org: string): string | null {
   const [owner] = row.githubRepoFullName.split("/");
   if (owner.toLowerCase() !== org.toLowerCase()) {
     return `Repozytorium jest poza organizacją ${org}.`;
@@ -55,11 +93,6 @@ function unavailable(row: RepositoryRow, org: string): string | null {
   return row.githubStatus === "active"
     ? null
     : "Repozytorium jest zarchiwizowane, przeniesione albo usunięte.";
-}
-
-function planFor(row: RepositoryRow, blocks: MarkdownBlock[]): PublicationPlan {
-  const [owner, repo] = row.githubRepoFullName.split("/");
-  return { repository: { owner, repo }, blocks, notes: [] };
 }
 
 async function repositoriesOf(projectId: string) {
@@ -75,22 +108,29 @@ export async function loadReadmeRepositories(
   projectId: string,
 ): Promise<ReadmeRepository[]> {
   assertCanManageProject(actor, projectId);
-  const [client, rows, blocks] = await Promise.all([
+  const [client, rows] = await Promise.all([
     requireGithubClient(),
     repositoriesOf(projectId),
-    teamBlocks(projectId),
   ]);
   return Promise.all(
     rows.map(async (row) => {
       const reason = unavailable(row, client.org);
+      const record = await findPublicationRecord(row.githubRepoFullName);
+      const plan = reason === null ? await planReadme(client, row) : null;
+      const published = await teamContent(
+        projectId,
+        record?.repositoryPrivate ?? false,
+      );
       return {
         id: row.id,
         fullName: row.githubRepoFullName,
         preview:
-          reason === null
-            ? await previewPublication(client, planFor(row, blocks))
-            : { state: "error" as const, message: reason, notes: [] },
-        record: await findPublicationRecord(row.githubRepoFullName),
+          plan === null
+            ? { state: "error" as const, message: reason ?? "", notes: [] }
+            : await previewPublication(client, plan),
+        record,
+        // Compared as last published, so no call to GitHub decides it.
+        stale: isStale(record, published.blocks),
       };
     }),
   );
@@ -110,7 +150,7 @@ async function authorizedPlan(actor: Actor, projectRepositoryId: string) {
   if (reason !== null) {
     throw new OperationError("invalid", reason);
   }
-  return { client, plan: planFor(row, await teamBlocks(row.projectId)) };
+  return { client, plan: await planReadme(client, row) };
 }
 
 export async function previewReadme(
@@ -141,6 +181,20 @@ export async function setReadmeAutoUpdate(
     .update(project)
     .set({ readmeAutoUpdate: enabled })
     .where(eq(project.id, projectId));
+  if (!enabled) {
+    return;
+  }
+  // Switching it on asks to look again at files that had no markers.
+  const rows = await repositoriesOf(projectId);
+  await db
+    .update(publicationTarget)
+    .set({ skippedHash: null, skippedReason: null })
+    .where(
+      inArray(
+        publicationTarget.repository,
+        rows.map((row) => row.githubRepoFullName),
+      ),
+    );
 }
 
 /**
@@ -162,19 +216,25 @@ export async function publishChangedReadmes(
     return;
   }
   for (const { id } of projects) {
-    const blocks = await teamBlocks(id);
-    const hash = contentHash(blocks);
     for (const row of await repositoriesOf(id)) {
-      const plan = planFor(row, blocks);
-      const record = await findPublicationRecord(fullName(plan.repository));
-      if (
-        unavailable(row, github.org) !== null ||
-        record?.contentHash === hash
-      ) {
+      if (unavailable(row, github.org) !== null) {
         continue;
       }
       try {
-        await publish(github, plan, { skipWithoutMarkers: true });
+        const record = await findPublicationRecord(row.githubRepoFullName);
+        if (record !== null) {
+          const { blocks } = await teamContent(
+            id,
+            record.repositoryPrivate ?? false,
+          );
+          const hash = contentHash(blocks);
+          if (record.contentHash === hash || record.skippedHash === hash) {
+            continue;
+          }
+        }
+        await publish(github, await planReadme(github, row), {
+          skipWithoutMarkers: true,
+        });
       } catch (error) {
         // Recorded on the target and shown on the project page.
         console.warn("[publishing] automatic update failed", error);

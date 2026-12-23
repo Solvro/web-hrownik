@@ -10,6 +10,7 @@ import type { SectionPerson } from "@/lib/publishing/render";
 
 function person(values: Partial<SectionPerson>): SectionPerson {
   return {
+    memberId: "member",
     fullName: "Jan Kowalski",
     consent: true,
     login: null,

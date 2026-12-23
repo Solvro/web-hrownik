@@ -3,6 +3,9 @@ import type { Octokit } from "@octokit/rest";
 
 import { GithubRateLimitError } from "@/lib/integrations/github-rate-limit";
 
+const TOO_LARGE_MESSAGE =
+  "Tego pliku nie da się bezpiecznie edytować (jest za duży albo nie jest w UTF-8).";
+
 export const PUBLISH_BRANCH = "hrownik/team-section";
 export const COMMIT_MESSAGE = "docs: update team section [hrownik]";
 
@@ -16,6 +19,8 @@ export class PublicationError extends Error {
 
 // A type, not an interface: it is spread into Octokit parameters.
 export type Repository = Record<"owner" | "repo", string>;
+
+export class MissingFileError extends PublicationError {}
 
 export interface TextFile {
   path: string;
@@ -63,9 +68,7 @@ export async function readTextFile(
   const content = bytes.toString("utf8");
   // Rewriting a huge or differently encoded file would corrupt it.
   if (data.encoding !== "base64" || !Buffer.from(content).equals(bytes)) {
-    throw new PublicationError(
-      "Tego pliku nie da się bezpiecznie edytować (jest za duży albo nie jest w UTF-8).",
-    );
+    throw new PublicationError(TOO_LARGE_MESSAGE);
   }
   return { path: data.path, sha: data.sha, content };
 }
@@ -198,7 +201,7 @@ async function publishOnce(
 ): Promise<PublishOutcome> {
   const file = await readTextFile(octokit, repository, path);
   if (file === null) {
-    throw new PublicationError("W repozytorium nie ma pliku do aktualizacji.");
+    throw new MissingFileError("W repozytorium nie ma pliku do aktualizacji.");
   }
   const next = transform(file);
   if (next === file.content) {
@@ -243,6 +246,10 @@ export function describeGithubError(error: unknown): string {
   }
   if (error instanceof GithubRateLimitError) {
     return "GitHub ogranicza liczbę zapytań. Spróbuj ponownie za kilka minut.";
+  }
+  // Also a 403, but no permission would help.
+  if (hasStatus(error, 403) && /too[_ ]large/i.test((error as Error).message)) {
+    return TOO_LARGE_MESSAGE;
   }
   if (hasStatus(error, 403)) {
     return "HRownik nie ma uprawnień do zapisu w tym repozytorium. Aplikacja GitHub potrzebuje uprawnień Contents i Pull requests (zapis).";

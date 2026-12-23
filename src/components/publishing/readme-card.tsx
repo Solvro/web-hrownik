@@ -66,6 +66,7 @@ async function Repositories({
             <PublicationStatus
               preview={repository.preview}
               record={repository.record}
+              stale={repository.stale}
             />
           </div>
           {repository.preview.state === "changes" ||

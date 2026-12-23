@@ -124,7 +124,9 @@ HRownik rewrites only what is between a pair of markers; the rest of the file st
 | `hrownik-projects-section`                                                 | `profile/README.md` in `.github` or `.github-private` | public projects                                           |
 | `hrownik-members-section`                                                  | `profile/README.md` in `.github-private` only         | everyone who hasn't left, whatever they agreed to publish |
 
-Names and roles appear only for members who agreed to be published; others with a linked GitHub account appear as their login, the rest are left out.
+Names and roles appear only for members who agreed to be published; others with a linked GitHub account appear as their login, the rest are left out. A public repository of a project that isn't public shows only the members who agreed.
+
+Withdrawing consent, becoming inactive or being deleted updates the sections published earlier even with automatic updates off; what could not be removed stays listed on the publishing page. A members list found in a repository that became public is emptied at the next publication.
 
 Project sections are published from the project page (with a diff preview), and after changes when „Aktualizuj automatycznie” is on (off by default). The organization profile is published by hand from **Ustawienia → GitHub → Publikowanie**. When the default branch refuses the commit, HRownik opens one pull request from the branch `hrownik/team-section`.
 

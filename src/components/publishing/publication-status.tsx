@@ -24,17 +24,28 @@ function stateVariant(state: PublicationPreview["state"]) {
 export function PublicationStatus({
   preview,
   record,
+  stale,
 }: {
   preview: PublicationPreview;
   record: PublicationRecord | null;
+  stale: boolean;
 }) {
   const problem = "message" in preview ? preview.message : null;
   const lastError = record?.lastError ?? null;
   return (
     <div className="space-y-1 text-sm">
-      <Badge variant={stateVariant(preview.state)}>
-        {stateLabels[preview.state]}
-      </Badge>
+      <div className="flex flex-wrap gap-1">
+        {stale && preview.state !== "unchanged" ? (
+          <Badge variant="outline" className="text-warning">
+            Nieaktualne
+          </Badge>
+        ) : null}
+        {stale && preview.state === "changes" ? null : (
+          <Badge variant={stateVariant(preview.state)}>
+            {stateLabels[preview.state]}
+          </Badge>
+        )}
+      </div>
       {problem === null ? null : (
         <p className="text-muted-foreground">{problem}</p>
       )}
@@ -43,7 +54,7 @@ export function PublicationStatus({
           {note}
         </p>
       ))}
-      {record === null ? null : (
+      {typeof record?.contentHash === "string" ? (
         <p className="text-muted-foreground">
           Ostatnia aktualizacja: <RelativeTime date={record.updatedAt} />
           {record.lastUrl === null ? null : (
@@ -62,7 +73,10 @@ export function PublicationStatus({
             </>
           )}
         </p>
-      )}
+      ) : null}
+      {typeof record?.removalProblem === "string" ? (
+        <p className="text-destructive">{record.removalProblem}</p>
+      ) : null}
       {lastError === null || lastError === problem ? null : (
         <p className="text-destructive">Ostatni błąd: {lastError}</p>
       )}

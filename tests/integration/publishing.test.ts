@@ -24,6 +24,7 @@ import {
   publishReadme,
   setReadmeAutoUpdate,
 } from "@/lib/publishing/readme";
+import { removeWithdrawnData } from "@/lib/publishing/removals";
 
 import { createFakeRepositories } from "../fixtures/fake-repositories";
 import type {
@@ -161,7 +162,19 @@ describe("publishing", () => {
 
   beforeEach(async () => {
     await db.delete(publicationTarget);
-    await db.update(project).set({ readmeAutoUpdate: false, status: "active" });
+    await db
+      .update(project)
+      .set({ readmeAutoUpdate: false, status: "active", visibility: "public" });
+    for (const [fullName, showOnWebsite] of [
+      ["Jawna Osoba", true],
+      ["Skryta Osoba", false],
+      ["Trzecia Osoba", false],
+    ] as const) {
+      await db
+        .update(member)
+        .set({ showOnWebsite, status: "active" })
+        .where(eq(member.fullName, fullName));
+    }
     useGithub(
       createFakeRepositories({
         "Solvro/app": { files: { "README.md": README } },
@@ -348,7 +361,155 @@ describe("publishing", () => {
     const repository = repositoryNamed("Solvro/.github-private");
     repository.private = false;
     repository.files["profile/README.md"] = ORG_README;
+    // A file that never had the list doesn't get one.
     const after = await publishProfile("private", "Solvro/.github-private");
     expect(after.content).not.toContain("Trzecia");
+  });
+  it("shows only consenting people of an internal project in a public repository", async () => {
+    await db.update(project).set({ visibility: "internal" });
+
+    const preview = await previewReadme(await admin(), repositoryId);
+    expect(preview.notes).toEqual([expect.stringContaining("zgodziły")]);
+    await publishNow();
+    expect(readme()).toContain("Jawna Osoba");
+    expect(readme()).not.toContain("skryty");
+
+    repositoryNamed("Solvro/app").private = true;
+    await publishNow();
+    expect(readme()).toContain("skryty");
+  });
+
+  it("treats a repository of unknown visibility as public", async () => {
+    await db.update(project).set({ visibility: "internal" });
+    const fake = github;
+    repositoryNamed("Solvro/app").private = true;
+    vi.spyOn(fake.octokit.rest.repos, "get").mockRejectedValue(
+      new Error("unavailable"),
+    );
+    await publishNow();
+    expect(readme()).not.toContain("skryty");
+  });
+
+  it.each([
+    ["withdraws consent", { showOnWebsite: false }],
+    ["becomes inactive", { status: "inactive" as const }],
+  ])(
+    "removes a person who %s, with automatic updates off",
+    async (_, change) => {
+      await publishNow();
+      await db
+        .update(member)
+        .set(change)
+        .where(eq(member.fullName, "Jawna Osoba"));
+      const [shown] = await loadReadmeRepositories(await admin(), projectId);
+      expect(shown.stale).toBe(true);
+      const [profile] = await loadOrgProfiles(await admin());
+      expect(profile.stale).toBe(false);
+
+      await removeWithdrawnData();
+      expect(readme()).not.toContain("Jawna");
+      expect(await record()).toMatchObject({ removalProblem: null });
+
+      const calls = github.calls.length;
+      await removeWithdrawnData();
+      expect(github.calls).toHaveLength(calls);
+    },
+  );
+
+  it("removes a deleted person from the organization profile too", async () => {
+    const [extra] = await db
+      .insert(member)
+      .values({ fullName: "Usuwana Osoba", status: "active" })
+      .returning();
+    await publishProfile("private", "Solvro/.github-private");
+    await db.delete(member).where(eq(member.id, extra.id));
+
+    await removeWithdrawnData();
+    expect(
+      repositoryNamed("Solvro/.github-private").files["profile/README.md"],
+    ).not.toContain("Usuwana");
+  });
+
+  it("leaves alone what was never published, changed otherwise, or still belongs", async () => {
+    await removeWithdrawnData();
+    expect(github.calls).toHaveLength(0);
+
+    await publishNow();
+    await publishProfile("private", "Solvro/.github-private");
+    await db
+      .update(project)
+      .set({ status: "completed" })
+      .where(eq(project.id, projectId));
+    await removeWithdrawnData();
+    expect(github.commits).toHaveLength(2);
+
+    // The internal list names everyone, so consent changes nothing there.
+    await db.update(member).set({ showOnWebsite: false });
+    await removeWithdrawnData();
+    expect(github.commits.map((commit) => commit.repository)).toEqual([
+      "Solvro/app",
+      "Solvro/.github-private",
+      "Solvro/app",
+    ]);
+  });
+
+  it("keeps a removal that failed or waits in a pull request visible", async () => {
+    await publishNow();
+    await db.update(member).set({ showOnWebsite: false });
+    github.failNextWrite.push({ status: 403, body: { message: "Forbidden" } });
+    await removeWithdrawnData();
+    let saved = await record();
+    expect(saved?.removalProblem).toContain("uprawnień");
+
+    repositoryNamed("Solvro/app").protected = true;
+    await removeWithdrawnData();
+    saved = await record();
+    expect(saved?.removalProblem).toContain("pull request");
+    expect(saved?.published).toContainEqual(
+      expect.objectContaining({ name: true }),
+    );
+
+    const merged = github.branches.get("Solvro/app:hrownik/team-section");
+    repositoryNamed("Solvro/app").files = { ...merged };
+    await removeWithdrawnData();
+    expect(await record()).toMatchObject({
+      removalProblem: null,
+      pullRequestNumber: null,
+    });
+  });
+
+  it("doesn't read a file without markers again until the section changes", async () => {
+    repositoryNamed("Solvro/app").files["README.md"] = "# Bez znaczników\n";
+    await setReadmeAutoUpdate(await admin(), projectId, true);
+    await publishChangedReadmes();
+    const calls = github.calls.length;
+    const saved = await record();
+    expect(saved?.skippedReason).toContain("znaczników");
+    expect(saved?.lastError).toBeNull();
+
+    await publishChangedReadmes();
+    expect(github.calls).toHaveLength(calls);
+
+    await db
+      .update(project)
+      .set({ status: "completed" })
+      .where(eq(project.id, projectId));
+    await publishChangedReadmes();
+    expect(github.calls.length).toBeGreaterThan(calls);
+  });
+
+  it("empties a member list left in a repository that became public", async () => {
+    await publishProfile("private", "Solvro/.github-private");
+    repositoryNamed("Solvro/.github-private").private = false;
+
+    const { content, preview } = await publishProfile(
+      "private",
+      "Solvro/.github-private",
+    );
+    expect(preview.notes).toEqual([expect.stringContaining("wyczyszczona")]);
+    expect(content).not.toContain("Trzecia");
+    expect(content).toContain(
+      "<!-- hrownik-members-section-start -->\n<!-- hrownik-members-section-end -->",
+    );
   });
 });

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 
 import { db } from "@/db";
 import { publicationTarget } from "@/db/schema/publishing";
+import type { PublishedPerson } from "@/db/schema/publishing";
 import type { GithubOrgClient } from "@/lib/integrations/github";
 import { getGithubOrgClient } from "@/lib/integrations/github";
 import { OperationError } from "@/lib/operation-error";
@@ -10,6 +11,7 @@ import { OperationError } from "@/lib/operation-error";
 import { diffLines } from "./diff";
 import type { DiffLine } from "./diff";
 import {
+  MissingFileError,
   PublicationError,
   describeGithubError,
   findPublicationPullRequest,
@@ -19,6 +21,7 @@ import {
 import type { PublishOutcome, Repository, TextFile } from "./github-files";
 import { replaceBlocks } from "./markers";
 import type { MarkdownBlock } from "./markers";
+import { mergePublished } from "./render";
 
 export const STALE_PUBLICATION_MESSAGE =
   "Treść zmieniła się od czasu podglądu. Sprawdź podgląd jeszcze raz.";
@@ -31,6 +34,9 @@ export interface PublicationPlan {
   blocks: MarkdownBlock[];
   /** Things the person publishing should know. */
   notes: string[];
+  /** Who the blocks show. */
+  people: PublishedPerson[];
+  repositoryPrivate: boolean;
 }
 
 export type PublicationPreview =
@@ -49,6 +55,20 @@ export type PublicationPreview =
     };
 
 export type PublicationRecord = typeof publicationTarget.$inferSelect;
+
+export const REMOVAL_WAITING_MESSAGE =
+  "Usunięcie danych czeka na zmergowanie pull requesta.";
+
+/** Whether the blocks differ from what was last published. */
+export function isStale(
+  record: PublicationRecord | null,
+  blocks: readonly MarkdownBlock[],
+): boolean {
+  return (
+    typeof record?.contentHash === "string" &&
+    record.contentHash !== contentHash(blocks)
+  );
+}
 
 export function fullName({ owner, repo }: Repository): string {
   return `${owner}/${repo}`;
@@ -82,11 +102,13 @@ export async function findPublicationRecord(
   return row ?? null;
 }
 
-async function saveRecord(
+/** `touch` marks the time shown as the last update. */
+export async function saveRecord(
   repository: string,
   values: Partial<typeof publicationTarget.$inferInsert>,
+  { touch = true }: { touch?: boolean } = {},
 ) {
-  const set = { ...values, updatedAt: new Date() };
+  const set = touch ? { ...values, updatedAt: new Date() } : values;
   await db
     .insert(publicationTarget)
     .values({ repository, ...set })
@@ -176,32 +198,48 @@ async function closeStalePullRequest(
 
 /**
  * Publishes and records the result. A file without markers is left alone and
- * gives null when `skipWithoutMarkers`; any other failure is recorded and
- * thrown as a refusal.
+ * gives null when `skipWithoutMarkers`, remembering the attempt; any other
+ * failure is recorded and thrown as a refusal.
  */
 export async function publish(
   client: GithubOrgClient,
-  { repository, path, blocks }: PublicationPlan,
-  options: { fingerprint?: string; skipWithoutMarkers?: boolean } = {},
+  plan: PublicationPlan,
+  options: {
+    fingerprint?: string;
+    skipWithoutMarkers?: boolean;
+    /** Takes personal data out of the file. */
+    removal?: boolean;
+  } = {},
 ): Promise<PublishOutcome | null> {
+  const { repository, path, blocks, people, repositoryPrivate } = plan;
   const name = fullName(repository);
+  const previous = await findPublicationRecord(name);
   let outcome: PublishOutcome;
   try {
     outcome = await publishFile(client.octokit, repository, path, (file) =>
       nextContent(file, blocks, options.fingerprint),
     );
-    if (outcome.status === "unchanged") {
-      const record = await findPublicationRecord(name);
-      // Only a repository known to have one is asked about it.
-      if (typeof record?.pullRequestNumber === "number") {
-        await closeStalePullRequest(client, repository);
-      }
+    // Only a repository known to have one is asked about it.
+    if (
+      outcome.status === "unchanged" &&
+      typeof previous?.pullRequestNumber === "number"
+    ) {
+      await closeStalePullRequest(client, repository);
     }
   } catch (error) {
     if (
-      error instanceof NoMarkersError &&
-      options.skipWithoutMarkers === true
+      options.skipWithoutMarkers === true &&
+      (error instanceof NoMarkersError || error instanceof MissingFileError)
     ) {
+      await saveRecord(
+        name,
+        {
+          repositoryPrivate,
+          skippedHash: contentHash(blocks),
+          skippedReason: error.message,
+        },
+        { touch: false },
+      );
       return null;
     }
     console.warn("[publishing] publish failed", name, error);
@@ -213,20 +251,31 @@ export async function publish(
     throw new OperationError("invalid", message);
   }
 
+  const waiting = outcome.status === "pull_request";
   await saveRecord(name, {
     contentHash: contentHash(blocks),
+    repositoryPrivate,
     lastError: null,
+    skippedHash: null,
+    skippedReason: null,
+    // Until the pull request is merged, the old names are still there too.
+    published: waiting
+      ? mergePublished(previous?.published ?? [], people)
+      : people,
+    ...(!waiting && { removalProblem: null, pullRequestNumber: null }),
+    ...(waiting &&
+      options.removal === true && {
+        removalProblem: REMOVAL_WAITING_MESSAGE,
+      }),
     ...(outcome.status === "committed" && {
       lastCommitSha: outcome.commitSha,
       lastUrl: outcome.url,
-      pullRequestNumber: null,
     }),
     ...(outcome.status === "pull_request" && {
       lastUrl: outcome.url,
       pullRequestNumber: outcome.number,
       ...(outcome.commitSha !== null && { lastCommitSha: outcome.commitSha }),
     }),
-    ...(outcome.status === "unchanged" && { pullRequestNumber: null }),
   });
   return outcome;
 }

@@ -1,3 +1,5 @@
+import type { PublishedPerson } from "@/db/schema/publishing";
+
 /*
  * Markdown of the published sections. Names come from profiles and project
  * leads, so everything is escaped: nobody may inject markup, links, mentions
@@ -5,6 +7,7 @@
  */
 
 export interface SectionPerson {
+  memberId: string;
   fullName: string;
   /** Consent to show the name and roles. */
   consent: boolean;
@@ -67,6 +70,34 @@ function personLine(person: SectionPerson): string | null {
   const roles = person.roles.map((role) => escapeText(role)).join(", ");
   const name = link(escapeText(person.fullName), profile);
   return roles === "" ? `- ${name}` : `- ${name} — ${roles}`;
+}
+
+/** Who the rendered lines say something about. */
+export function disclosed(people: readonly SectionPerson[]): PublishedPerson[] {
+  return mergePublished(
+    people
+      .filter((person) => person.consent || person.login !== null)
+      .map(({ memberId, consent, login }) => ({
+        memberId,
+        name: consent,
+        login,
+      })),
+  );
+}
+
+export function mergePublished(
+  ...lists: readonly (readonly PublishedPerson[])[]
+): PublishedPerson[] {
+  const merged = new Map<string, PublishedPerson>();
+  for (const person of lists.flat()) {
+    const known = merged.get(person.memberId);
+    merged.set(person.memberId, {
+      memberId: person.memberId,
+      name: person.name || known?.name === true,
+      login: known?.login ?? person.login,
+    });
+  }
+  return [...merged.values()];
 }
 
 export function peopleLines(people: readonly SectionPerson[]): string[] {

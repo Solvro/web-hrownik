@@ -8,6 +8,7 @@ import type { MarkdownBlock } from "./markers";
 import {
   findPublicationRecord,
   fullName,
+  isStale,
   previewPublication,
   publish,
   requireGithubClient,
@@ -18,6 +19,8 @@ import type {
   PublicationRecord,
 } from "./publications";
 import {
+  disclosed,
+  mergePublished,
   renderBoardSection,
   renderMembersSection,
   renderProjectsSection,
@@ -50,7 +53,28 @@ function assertCanPublish(actor: Actor) {
   assertActorCan(actor, "integrations", "write", DENIED);
 }
 
-async function planFor(
+async function orgContent(repositoryPrivate: boolean) {
+  const [board, projects, members] = await Promise.all([
+    loadBoardSection(),
+    loadProjectsSection(),
+    repositoryPrivate ? loadMembersSection() : [],
+  ]);
+  const blocks: MarkdownBlock[] = [
+    { name: BOARD_BLOCK, body: renderBoardSection(board.term, board.people) },
+    { name: PROJECTS_BLOCK, body: renderProjectsSection(projects) },
+    // A public repository keeps no list, not even an old one.
+    {
+      name: MEMBERS_BLOCK,
+      body: repositoryPrivate ? renderMembersSection(members) : "",
+    },
+  ];
+  return {
+    blocks,
+    people: mergePublished(disclosed(board.people), disclosed(members)),
+  };
+}
+
+export async function planOrgProfile(
   client: GithubOrgClient,
   key: OrgProfileKey,
 ): Promise<PublicationPlan> {
@@ -59,24 +83,10 @@ async function planFor(
     throw new Error("Unknown organization profile");
   }
   const repository = { owner: client.org, repo: profile.repo };
-  const [board, projects] = await Promise.all([
-    loadBoardSection(),
-    loadProjectsSection(),
-  ]);
-  const blocks: MarkdownBlock[] = [
-    { name: BOARD_BLOCK, body: renderBoardSection(board.term, board.people) },
-    { name: PROJECTS_BLOCK, body: renderProjectsSection(projects) },
-  ];
-  const notes: string[] = [];
-
   // Asked at every publication: a repository can be made public at any time.
   const { data } = await client.octokit.rest.repos.get(repository);
-  if (data.private) {
-    blocks.push({
-      name: MEMBERS_BLOCK,
-      body: renderMembersSection(await loadMembersSection()),
-    });
-  } else {
+  const notes: string[] = [];
+  if (!data.private) {
     const file = await readTextFile(
       client.octokit,
       repository,
@@ -84,11 +94,17 @@ async function planFor(
     );
     if (file?.content.includes(startMarker(MEMBERS_BLOCK)) === true) {
       notes.push(
-        `Lista członków trafia tylko do prywatnego repozytorium. Usuń z tego pliku znaczniki ${MEMBERS_BLOCK}.`,
+        `Lista członków trafia tylko do prywatnego repozytorium, więc sekcja ${MEMBERS_BLOCK} zostanie wyczyszczona.`,
       );
     }
   }
-  return { repository, path: ORG_PROFILE_PATH, blocks, notes };
+  return {
+    repository,
+    path: ORG_PROFILE_PATH,
+    notes,
+    repositoryPrivate: data.private,
+    ...(await orgContent(data.private)),
+  };
 }
 
 export interface OrgProfileState {
@@ -97,6 +113,7 @@ export interface OrgProfileState {
   repository: string;
   preview: PublicationPreview;
   record: PublicationRecord | null;
+  stale: boolean;
 }
 
 export async function loadOrgProfiles(
@@ -107,12 +124,15 @@ export async function loadOrgProfiles(
   return Promise.all(
     ORG_PROFILES.map(async ({ key, repo, title }) => {
       const repository = fullName({ owner: client.org, repo });
+      const record = await findPublicationRecord(repository);
+      const { blocks } = await orgContent(record?.repositoryPrivate ?? false);
       return {
         key,
         title,
         repository,
         preview: await previewProfile(client, key),
-        record: await findPublicationRecord(repository),
+        record,
+        stale: isStale(record, blocks),
       };
     }),
   );
@@ -123,7 +143,7 @@ async function previewProfile(
   key: OrgProfileKey,
 ): Promise<PublicationPreview> {
   try {
-    return await previewPublication(client, await planFor(client, key));
+    return await previewPublication(client, await planOrgProfile(client, key));
   } catch (error) {
     console.warn("[publishing] organization profile failed", key, error);
     return { state: "error", message: describeGithubError(error), notes: [] };
@@ -145,5 +165,5 @@ export async function publishOrgProfile(
 ) {
   assertCanPublish(actor);
   const client = await requireGithubClient();
-  return publish(client, await planFor(client, key), { fingerprint });
+  return publish(client, await planOrgProfile(client, key), { fingerprint });
 }
