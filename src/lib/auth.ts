@@ -84,11 +84,12 @@ export const auth = betterAuth({
     disableSignUp: true,
   },
   user: {
+    // Filled in by the USOS plugin.
     additionalFields: {
-      studentNumber: { type: "number", required: false },
-      usosId: { type: "string", required: false },
-      firstName: { type: "string", required: false },
-      lastName: { type: "string", required: false },
+      studentNumber: { type: "number", required: false, input: false },
+      usosId: { type: "string", required: false, input: false },
+      firstName: { type: "string", required: false, input: false },
+      lastName: { type: "string", required: false, input: false },
     },
   },
   plugins: [
