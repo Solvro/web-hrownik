@@ -28,6 +28,7 @@ export const accessSubjectTypeOptions = [
   "role_definition",
   "team",
   "project",
+  "project_leads",
 ] as const satisfies readonly AccessSubjectType[];
 
 export const accessTargetKindOptions = [
@@ -145,6 +146,15 @@ export const accessExceptionFormSchema = z
 export type AccessExceptionFormValues = z.infer<
   typeof accessExceptionFormSchema
 >;
+
+/** „Zostaw": a GitHub team keeps the repository permission it has. */
+export const keepRepoPermissionSchema = z.object({
+  teamId: accessIdSchema,
+  repoId: accessIdSchema,
+  reason: z.string().trim().min(3, "Podaj powód wyjątku").max(500),
+});
+
+export type KeepRepoPermissionValues = z.infer<typeof keepRepoPermissionSchema>;
 
 export const ignoreExternalAccountSchema = z.object({
   reason: z.string().trim().min(2, "Podaj powód").max(200),

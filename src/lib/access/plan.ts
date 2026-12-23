@@ -250,12 +250,14 @@ function assessMember(
   };
   // Roles/teams of an account that isn't in the guild/org yet.
   const membershipPrecondition = (): Precondition | null => {
-    if (rootTarget === null || rootFact?.state === "member") {
+    if (rootKey === null || rootFact?.state === "member") {
       return null;
     }
-    return context.provider.capabilities.addRequiresMembership
-      ? "awaiting_membership"
-      : "sends_invite";
+    if (context.provider.capabilities.addRequiresMembership) {
+      return "awaiting_membership";
+    }
+    // Only people a rule expects in the org may be invited to it.
+    return expected.has(rootKey) ? "sends_invite" : "not_expected_in_org";
   };
 
   const findings: Finding[] = [];

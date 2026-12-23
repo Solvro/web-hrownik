@@ -100,11 +100,15 @@ async function createTeam(projectId: string, name: string) {
   return row;
 }
 
-async function join(teamId: string, memberId: string) {
+async function join(
+  teamId: string,
+  memberId: string,
+  executor: Transaction | typeof db = db,
+) {
   const role = await db.query.roleDefinition.findFirst({
     where: (table, { eq: equals }) => equals(table.name, "programista"),
   });
-  await db
+  await executor
     .insert(teamMember)
     .values({ teamId, memberId, roleDefinitionId: role?.id ?? "" });
 }
@@ -627,6 +631,11 @@ describe("gitHub teams and repositories", () => {
         subjectId: teamRow.id,
         level: "member",
       });
+      // Only people a rule expects in the organization may be invited.
+      await insertRule(
+        { provider: "github", kind: "github_org", id: "Solvro" },
+        { subjectType: "member_status", statuses: ["active"] },
+      );
       const memberId = await createTestMember("Jan", "active");
       await db
         .update(member)
@@ -678,6 +687,41 @@ describe("gitHub teams and repositories", () => {
       expect(await db.select().from(teamMember)).toHaveLength(1);
       expect(world.teamMembers.get(7)?.size ?? 0).toBe(0);
       expect(await discrepancyKinds()).toContain("missing_access");
+    });
+
+    it("never offers a team add that would invite someone not expected in the organization", async () => {
+      addMember(world, 1, "owner", "admin");
+      addTeam(world, 7, "App Backend");
+      const projectRow = await createProject("app");
+      const teamRow = await createTeam(projectRow.id, "Backend");
+      await insertRule(githubTeam("7"), {
+        subjectType: "team",
+        subjectId: teamRow.id,
+        level: "member",
+      });
+      const memberId = await createTestMember("Jan", "active");
+      await db
+        .update(member)
+        .set({ githubUsername: "outsider" })
+        .where(eq(member.id, memberId));
+      addUser(world, 99, "outsider");
+      await scanGithub();
+      const preview = await previewAccessChanges(
+        async (tx) => join(teamRow.id, memberId, tx),
+        {
+          memberIds: [memberId],
+          permissions: await getMemberPermissions(await getAdminMemberId()),
+        },
+      );
+      const [github] = preview.providers;
+      expect(github.operations).toEqual([]);
+      expect(
+        github.blocked.map(({ operation, reason }) => [
+          operation.precondition,
+          reason,
+        ]),
+      ).toEqual([["not_expected_in_org", "precondition"]]);
+      expect(world.writes).toEqual([]);
     });
 
     it("lets the project leader apply the team add for someone already in the organisation", async () => {

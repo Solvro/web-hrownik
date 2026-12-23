@@ -11,6 +11,7 @@ import {
   MEMBER_ACCESS_BADGE_LABELS,
   accessBadge,
   describeOperation,
+  describePrecondition,
   isDestructiveOperation,
 } from "@/lib/access/describe";
 import { memberHistoryHref } from "@/lib/access/history-filter";
@@ -127,6 +128,19 @@ export function MemberAccessCard({
                 <li className="text-muted-foreground">Brak dostępów.</li>
               ) : null}
             </ul>
+            {provider.discrepancies.some(({ operations }) =>
+              operations.some(
+                ({ precondition }) => precondition === "not_expected_in_org",
+              ),
+            ) ? (
+              <p className="text-destructive text-xs">
+                {describePrecondition("not_expected_in_org", {
+                  provider: provider.key,
+                  kind: "github_org",
+                  id: "",
+                })}
+              </p>
+            ) : null}
             {canAct &&
             provider.discrepancies.some(
               ({ operations }) => operations.length > 0,
@@ -143,7 +157,10 @@ export function MemberAccessCard({
                           ? "destructive"
                           : "outline"
                       }
-                      disabled={pending}
+                      disabled={
+                        pending ||
+                        operation.precondition === "not_expected_in_org"
+                      }
                       onClick={() => void apply([operation])}
                     >
                       <OperationIcon operation={operation} />

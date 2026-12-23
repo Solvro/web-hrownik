@@ -4,7 +4,12 @@ import type { DatabaseExecutor } from "@/db";
 import { boardSettings } from "@/db/schema/boards";
 import { member } from "@/db/schema/members";
 import { project, team, teamMember } from "@/db/schema/projects";
-import { roleAssignment, roleDefinition } from "@/db/schema/roles";
+import {
+  permissionGrant,
+  roleAssignment,
+  roleDefinition,
+  roleDefinitionPermissionGroup,
+} from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
 
 import type { MemberFacts, NamedRef } from "./types";
@@ -30,7 +35,26 @@ export async function loadMemberFacts(
   }
   const ids = memberIds === "all" ? null : [...memberIds];
 
-  const [members, assignments, teamMemberships] = await Promise.all([
+  const [leadRoles, members, assignments, teamMemberships] = await Promise.all([
+    // The same grant that makes someone a project leader in permissions.ts.
+    executor
+      .selectDistinct({
+        roleId: roleDefinitionPermissionGroup.roleDefinitionId,
+      })
+      .from(roleDefinitionPermissionGroup)
+      .innerJoin(
+        permissionGrant,
+        eq(
+          permissionGrant.permissionGroupId,
+          roleDefinitionPermissionGroup.permissionGroupId,
+        ),
+      )
+      .where(
+        and(
+          eq(permissionGrant.resource, "project_team"),
+          eq(permissionGrant.action, "lead"),
+        ),
+      ),
     executor
       .select({
         id: member.id,
@@ -96,6 +120,7 @@ export async function loadMemberFacts(
       ),
   ]);
 
+  const leadRoleIds = new Set(leadRoles.map(({ roleId }) => roleId));
   const factsById = new Map<string, MemberFacts>(
     members.map((row) => [
       row.id,
@@ -107,6 +132,7 @@ export async function loadMemberFacts(
         roles: [],
         teams: [],
         projects: [],
+        leads: [],
       },
     ]),
   );
@@ -121,6 +147,13 @@ export async function loadMemberFacts(
         continue;
       }
       addUnique(facts.projects, { id: row.projectId, name: row.projectName });
+      if (row.scope === "project" && leadRoleIds.has(row.roleId)) {
+        facts.leads.push({
+          id: row.projectId,
+          name: row.projectName,
+          via: row.roleName,
+        });
+      }
     }
     if (row.sectionId !== null && row.sectionName !== null) {
       addUnique(facts.sections, { id: row.sectionId, name: row.sectionName });
@@ -143,6 +176,13 @@ export async function loadMemberFacts(
     // A team role (e.g. Tech Lead) held in an active team counts as holding
     // that role, so rules can target project leads across projects.
     addUnique(facts.roles, { id: row.roleId, name: row.roleName });
+    if (leadRoleIds.has(row.roleId)) {
+      facts.leads.push({
+        id: row.projectId,
+        name: row.projectName,
+        via: `${row.roleName} w zespole ${row.teamName}`,
+      });
+    }
   }
 
   return [...factsById.values()];

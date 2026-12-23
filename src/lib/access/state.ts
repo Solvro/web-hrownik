@@ -1,4 +1,4 @@
-import { and, eq, exists, or } from "drizzle-orm";
+import { and, eq, exists, inArray, or } from "drizzle-orm";
 
 import type { DatabaseExecutor } from "@/db";
 import {
@@ -59,6 +59,7 @@ export async function loadAccessRules(
         subjectExists("role_definition", roleDefinition),
         subjectExists("team", team),
         subjectExists("project", project),
+        subjectExists("project_leads", project),
       ),
     );
   return rows.map((row) => ({
@@ -76,14 +77,20 @@ export async function loadAccessRules(
 /** For mutations deleting a section, role, team or project. */
 export async function deleteRulesForSubject(
   executor: DatabaseExecutor,
-  subjectType: Exclude<AccessSubjectType, "member_status">,
+  subjectType: Exclude<AccessSubjectType, "member_status" | "project_leads">,
   subjectId: string,
 ): Promise<void> {
+  // A project takes the rules about its leaders with it.
   await executor
     .delete(accessRule)
     .where(
       and(
-        eq(accessRule.subjectType, subjectType),
+        inArray(
+          accessRule.subjectType,
+          subjectType === "project"
+            ? [subjectType, "project_leads"]
+            : [subjectType],
+        ),
         eq(accessRule.subjectId, subjectId),
       ),
     );

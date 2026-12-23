@@ -230,6 +230,9 @@ export const accessException = pgTable(
     memberId: text("member_id").references(() => member.id, {
       onDelete: "cascade",
     }),
+    // For target-to-target access: the platform id of the group holding it,
+    // e.g. the GitHub team whose repository permission is kept as it is.
+    granteeTargetId: text("grantee_target_id"),
     targetKind: accessTargetKindEnum("target_kind").notNull(),
     targetId: text("target_id").notNull(),
     kind: accessExceptionKindEnum("kind").notNull(),
@@ -244,7 +247,7 @@ export const accessException = pgTable(
   (table) => [
     check(
       "access_exception_single_subject_check",
-      sql`num_nonnulls(${table.externalAccountId}, ${table.memberId}) = 1`,
+      sql`num_nonnulls(${table.externalAccountId}, ${table.memberId}, ${table.granteeTargetId}) = 1`,
     ),
   ],
 );

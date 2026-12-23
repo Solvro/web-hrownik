@@ -55,7 +55,7 @@ export function explainDelegation(
   const projectIds = new Set<string>();
   for (const rule of rules) {
     const projectId =
-      rule.subjectType === "project"
+      rule.subjectType === "project" || rule.subjectType === "project_leads"
         ? rule.subjectId
         : rule.subjectType === "team" && rule.subjectId !== null
           ? (input.teamProjects.get(rule.subjectId) ?? null)

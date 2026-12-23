@@ -15,11 +15,8 @@ const STATUS_LABELS: Record<MemberStatus, string> = {
   honorary: "honorowy",
 };
 
-/** The reason the rule applies to the member, or null when it doesn't. */
-function matchRule(
-  facts: MemberFacts,
-  rule: AccessRuleInput,
-): AccessReason | null {
+/** Why the rule applies to the member; empty when it doesn't. */
+function matchRule(facts: MemberFacts, rule: AccessRuleInput): AccessReason[] {
   const reason = (label: string): AccessReason => ({
     subjectType: rule.subjectType,
     subjectId: rule.subjectId,
@@ -29,26 +26,31 @@ function matchRule(
   switch (rule.subjectType) {
     case "member_status": {
       return rule.statuses?.includes(facts.status) === true
-        ? reason(`status: ${STATUS_LABELS[facts.status]}`)
-        : null;
+        ? [reason(`status: ${STATUS_LABELS[facts.status]}`)]
+        : [];
     }
     case "section": {
       const section = facts.sections.find(({ id }) => id === rule.subjectId);
-      return section === undefined ? null : reason(`sekcja ${section.name}`);
+      return section === undefined ? [] : [reason(`sekcja ${section.name}`)];
     }
     case "role_definition": {
       const role = facts.roles.find(({ id }) => id === rule.subjectId);
-      return role === undefined ? null : reason(`rola ${role.name}`);
+      return role === undefined ? [] : [reason(`rola ${role.name}`)];
     }
     case "team": {
       const team = facts.teams.find(({ id }) => id === rule.subjectId);
       return team === undefined
-        ? null
-        : reason(`zespół ${team.name} (${team.projectName})`);
+        ? []
+        : [reason(`zespół ${team.name} (${team.projectName})`)];
     }
     case "project": {
       const project = facts.projects.find(({ id }) => id === rule.subjectId);
-      return project === undefined ? null : reason(`projekt ${project.name}`);
+      return project === undefined ? [] : [reason(`projekt ${project.name}`)];
+    }
+    case "project_leads": {
+      return facts.leads
+        .filter(({ id }) => id === rule.subjectId)
+        .map(({ name, via }) => reason(`lider projektu ${name}: ${via}`));
     }
   }
 }
@@ -64,8 +66,8 @@ export function computeExpectedAccess(
 ): ExpectedGrant[] {
   const grants = new Map<string, ExpectedGrant>();
   for (const rule of rules) {
-    const reason = matchRule(facts, rule);
-    if (reason === null) {
+    const reasons = matchRule(facts, rule);
+    if (reasons.length === 0) {
       continue;
     }
     const key = targetKey(rule.target);
@@ -75,11 +77,11 @@ export function computeExpectedAccess(
         memberId: facts.memberId,
         target: rule.target,
         level: rule.level,
-        reasons: [reason],
+        reasons,
       });
     } else {
       existing.level = maxLevel(rule.target.kind, existing.level, rule.level);
-      existing.reasons.push(reason);
+      existing.reasons.push(...reasons);
     }
   }
   return [...grants.entries()]

@@ -271,6 +271,9 @@ export function describePrecondition(
     case "sends_invite": {
       return "Wyślemy też zaproszenie do organizacji.";
     }
+    case "not_expected_in_org": {
+      return "Żadna reguła nie daje tej osobie miejsca w organizacji, więc nie wyślemy jej zaproszenia.";
+    }
     case "target_missing": {
       return `Tego już nie ma ${PROVIDER_LOCATIVE[target.provider]}.`;
     }
@@ -490,6 +493,7 @@ export const SUBJECT_TYPE_LABELS: Record<string, string> = {
   role_definition: "Rola",
   team: "Zespół",
   project: "Projekt",
+  project_leads: "Liderzy projektu",
 };
 
 export const EXCEPTION_KIND_LABELS: Record<"keep" | "skip", string> = {

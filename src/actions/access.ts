@@ -8,8 +8,10 @@ import { db } from "@/db";
 import {
   accessException,
   accessOperation,
+  accessTarget,
   externalAccount,
 } from "@/db/schema/access";
+import { projectRepository } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
 import { project, team } from "@/db/schema/projects";
 import { roleDefinition } from "@/db/schema/roles";
@@ -86,6 +88,7 @@ import type {
   BulkAccountLinkFormValues,
   BulkAccountLinkProvider,
   IgnoreExternalAccountValues,
+  KeepRepoPermissionValues,
   OperationIdentity,
   ParsedOperationIdentity,
 } from "@/lib/schemas/access";
@@ -100,6 +103,7 @@ import {
   bulkAccountLinkProviderSchema,
   bulkAccountLinksSchema,
   ignoreExternalAccountSchema,
+  keepRepoPermissionSchema,
 } from "@/lib/schemas/access";
 import { emptyToNull } from "@/lib/utils";
 
@@ -586,6 +590,51 @@ export async function createAccessException(input: AccessExceptionFormValues) {
   return { id };
 }
 
+/** „Zostaw": stops suggesting a change of a GitHub team's repository permission. */
+export async function keepRepoPermission(input: KeepRepoPermissionValues) {
+  const permissions = await requireIntegrationsWrite();
+  const { teamId, repoId, reason } = keepRepoPermissionSchema.parse(input);
+  const [teamTarget, repository] = await Promise.all([
+    db.query.accessTarget.findFirst({
+      where: and(
+        eq(accessTarget.provider, "github"),
+        eq(accessTarget.kind, "github_team"),
+        eq(accessTarget.externalId, teamId),
+      ),
+    }),
+    db.query.projectRepository.findFirst({
+      where: eq(projectRepository.githubRepoId, repoId),
+    }),
+  ]);
+  if (teamTarget === undefined || repository === undefined) {
+    throw new OperationError(
+      "not_found",
+      "Nie znaleziono zespołu lub repozytorium.",
+    );
+  }
+  await db.transaction(async (tx) => {
+    await tx.insert(accessException).values({
+      provider: "github",
+      granteeTargetId: teamId,
+      targetKind: "github_repo",
+      targetId: repoId,
+      kind: "keep",
+      reason,
+      createdByMemberId: permissions.memberId,
+    });
+    await recordAccessEvent(tx, {
+      provider: "github",
+      action: "exception.create",
+      targetKind: "github_repo",
+      targetId: repoId,
+      subjectSnapshot: { memberName: null, account: null },
+      detail: `keep, zespół ${teamTarget.label}: ${reason}`,
+      triggeredByMemberId: permissions.memberId,
+    });
+  });
+  revalidateAccessViews();
+}
+
 export async function deleteAccessException(exceptionId: string) {
   const permissions = await requireIntegrationsWrite();
   await db.transaction(async (tx) => {
@@ -615,6 +664,7 @@ const subjectTables = {
   role_definition: { table: roleDefinition, id: roleDefinition.id },
   team: { table: team, id: team.id },
   project: { table: project, id: project.id },
+  project_leads: { table: project, id: project.id },
 } as const;
 
 async function assertSubjectExists(

@@ -726,10 +726,12 @@ export async function listAccessExceptions(
       labels[targetKey({ provider, kind: row.targetKind, id: row.targetId })] ??
       row.targetId,
     subjectLabel:
-      row.member?.fullName ??
-      (row.account?.handle === null || row.account?.handle === undefined
-        ? (row.account?.externalId ?? "—")
-        : `@${row.account.handle}`),
+      row.granteeTargetId === null
+        ? (row.member?.fullName ??
+          (row.account?.handle === null || row.account?.handle === undefined
+            ? (row.account?.externalId ?? "—")
+            : `@${row.account.handle}`))
+        : `zespół ${labels[targetKey({ provider, kind: "github_team", id: row.granteeTargetId })] ?? row.granteeTargetId}`,
     reason: row.reason,
     expiresAt: row.expiresAt,
     createdAt: row.createdAt,
