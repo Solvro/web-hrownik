@@ -17,8 +17,10 @@ const defaultPageSize = 25;
 
 export function ProjectReposFilters({
   projectOptions,
+  canSeeAccess,
 }: {
   projectOptions: { value: string; label: string }[];
+  canSeeAccess: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -26,6 +28,9 @@ export function ProjectReposFilters({
   const [query, setQuery] = useState(searchParameters.get("q") ?? "");
   const [projectFilter, setProjectFilter] = useState<string>(
     searchParameters.get("project") ?? "all",
+  );
+  const [show, setShow] = useState(
+    searchParameters.get("show") ?? "without-team",
   );
   const [pageSize, setPageSize] = useState<number>(() => {
     const fromUrl = Number(searchParameters.get("pageSize"));
@@ -39,6 +44,7 @@ export function ProjectReposFilters({
       const isDefault =
         (key === "q" && stringValue === "") ||
         (key === "project" && stringValue === "all") ||
+        (key === "show" && stringValue === "without-team") ||
         (key === "page" && stringValue === "1") ||
         (key === "pageSize" && stringValue === String(defaultPageSize));
       if (isDefault) {
@@ -86,6 +92,21 @@ export function ProjectReposFilters({
         }}
         queryPlaceholder="Szukaj po nazwie repozytorium lub projektu…"
         selects={[
+          {
+            value: show,
+            onValueChange: (value) => {
+              setShow(value);
+              updateUrl({ show: value, page: 1 });
+            },
+            placeholder: "Widok",
+            options: [
+              { value: "without-team", label: "Bez zespołu" },
+              { value: "all", label: "Wszystkie repozytoria" },
+              ...(canSeeAccess
+                ? [{ value: "mismatch", label: "Z rozbieżnościami" }]
+                : []),
+            ],
+          },
           {
             value: projectFilter,
             onValueChange: (value) => {

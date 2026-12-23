@@ -555,6 +555,12 @@ Konfiguracja wykorzystuje `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `DISCORD_INVI
 
 Faza realizuje część GitHuba z [#11](https://github.com/Solvro/web-hrownik/issues/11) na wspólnym mechanizmie z Fazy 5 i stosuje ten sam przepływ: stan oczekiwany przed i po operacji, diff przed zapisem, domyślnie zaznaczone pole, skan wyłącznie wykrywający rozbieżności i audyt. Interfejs rozbudowuje istniejącą stronę `/settings/github`, a backend dodaje do obecnego klienta GitHub App inwentarz, mapowania i wykonawcę operacji. Zdarzenia aktywności z Fazy 2 zostają osobnym strumieniem danych i nie wpływają na dostępy.
 
+### Stan widoków i sygnałów
+
+- Zrobione: „Repozytoria projektów” z widokami „Bez zespołu” (domyślny), „Wszystkie repozytoria” i „Z rozbieżnościami”, z oczekiwanymi i faktycznymi uprawnieniami zespołów oraz dostępem poza zespołami; przegląd z osobnymi licznikami organizacji, zespołów i repozytoriów, a w rozbieżnościach filtr obszaru; webhook `team` aktualizuje migawkę uprawnień, gdy zdarzenie niesie flagi uprawnień (inaczej czeka na skan); ostrzeżenie o różnicach w zespołach na liście i profilu członka; pobranie dawnej aktywności po powiązaniu repozytorium z ustawień.
+- Cofnięcie autoryzacji aplikacji (`github_app_authorization`) jest świadomie ignorowane: powiązanie po numerycznym ID zostaje.
+- „Repozytoria bez projektu” nie pokazują uprawnień, bo zakres zarządzania obejmuje tylko repozytoria przypisane do projektów.
+
 ### Źródło prawdy i obliczanie zmian
 
 - **HRownik rozstrzyga o członkostwie w organizacji, w zespołach GitHuba i o uprawnieniach zespołów do repozytoriów projektów. GitHub odzwierciedla stan oczekiwany wynikający z HRownika.** Ręczna zmiana na GitHubie, np. dodanie osoby do zespołu przez maintainera, tworzy rozbieżność. Zmienia wyłącznie odczytany stan GitHuba.

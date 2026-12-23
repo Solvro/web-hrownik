@@ -514,6 +514,25 @@ describe("provider scan and identity on GitHub", () => {
       expect(warnings[absent]).toEqual(["Nie ma go w organizacji GitHub"]);
       expect(warnings[renamed][0]).toContain("@renamed-now");
     });
+
+    it("names the teams where access differs", async () => {
+      addMember(world, 1, "present");
+      addTeam(world, 7, "Backend");
+      const memberId = await memberWithLogin("Obecny", "present");
+      await insertRule(
+        { provider: "github", kind: "github_team", id: "7" },
+        { subjectType: "member_status", statuses: ["active"], level: "member" },
+      );
+      await scanGithub();
+
+      const expected = ["Zespoły GitHub różnią się od HRownika: Backend"];
+      const everyone = await loadGithubMemberWarnings();
+      const one = await loadGithubMemberWarnings(memberId);
+      expect([everyone[memberId], one[memberId]]).toEqual([expected, expected]);
+      expect(
+        await loadGithubMemberWarnings(memberId, { teams: false }),
+      ).toEqual({});
+    });
   });
 
   describe("member creation", () => {

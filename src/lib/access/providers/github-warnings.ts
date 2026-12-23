@@ -8,6 +8,9 @@ import {
   externalMembership,
 } from "@/db/schema/access";
 import { member } from "@/db/schema/members";
+import { targetLabel } from "@/lib/access/describe";
+import { getDiscrepancies } from "@/lib/access/discrepancies";
+import { loadTargetLabels } from "@/lib/access/views";
 import { normalizeGithubLogin } from "@/lib/integrations/github-members";
 
 import { readStoredMissingLogins } from "./github-scan";
@@ -18,12 +21,14 @@ const IN_ORG_STATUSES = new Set(["new", "active", "honorary"]);
 /**
  * Warnings about members' GitHub state, from the stored snapshot only (no
  * API calls): login differs from the linked account, not in the organization,
- * pending or failed invitation. Keyed by member id.
+ * pending or failed invitation, teams differing from HRownik. Keyed by member
+ * id; pass `memberId` to compute one member only.
  */
-export async function loadGithubMemberWarnings(): Promise<
-  Record<string, string[]>
-> {
-  const [rows, orgRows] = await Promise.all([
+export async function loadGithubMemberWarnings(
+  memberId?: string,
+  { teams: includeTeams = true }: { teams?: boolean } = {},
+): Promise<Record<string, string[]>> {
+  const [rows, orgRows, teamDifferences] = await Promise.all([
     db
       .select({
         memberId: member.id,
@@ -34,11 +39,19 @@ export async function loadGithubMemberWarnings(): Promise<
       })
       .from(externalAccount)
       .innerJoin(member, eq(member.id, externalAccount.memberId))
-      .where(eq(externalAccount.provider, "github")),
+      .where(
+        and(
+          eq(externalAccount.provider, "github"),
+          memberId === undefined ? undefined : eq(member.id, memberId),
+        ),
+      ),
     db
       .select()
       .from(externalMembership)
       .where(eq(externalMembership.targetKind, "github_org")),
+    includeTeams
+      ? loadTeamDifferences(memberId)
+      : new Map<string, Set<string>>(),
   ]);
   // Without a scan every linked member would look absent.
   if (orgRows.length === 0) {
@@ -67,11 +80,40 @@ export async function loadGithubMemberWarnings(): Promise<
     } else if (org === undefined && IN_ORG_STATUSES.has(row.status)) {
       found.push("Nie ma go w organizacji GitHub");
     }
+    const teams = teamDifferences.get(row.memberId);
+    if (teams !== undefined) {
+      found.push(
+        `Zespoły GitHub różnią się od HRownika: ${[...teams].join(", ")}`,
+      );
+    }
     if (found.length > 0) {
       warnings[row.memberId] = found;
     }
   }
   return warnings;
+}
+
+/**
+ * Names of the teams where a member's access differs, by member id. One
+ * computation for everyone, so the member list doesn't query per person.
+ */
+async function loadTeamDifferences(
+  memberId?: string,
+): Promise<Map<string, Set<string>>> {
+  const [discrepancies, labels] = await Promise.all([
+    getDiscrepancies({ provider: "github", memberId }),
+    loadTargetLabels("github"),
+  ]);
+  const teams = new Map<string, Set<string>>();
+  for (const { memberId: id, target } of discrepancies) {
+    if (id === null || target?.kind !== "github_team") {
+      continue;
+    }
+    const names = teams.get(id) ?? new Set<string>();
+    names.add(targetLabel(target, { targets: labels }));
+    teams.set(id, names);
+  }
+  return teams;
 }
 
 export interface GithubLoginCheck {

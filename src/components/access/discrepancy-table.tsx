@@ -32,6 +32,11 @@ import {
   operationButtonLabel,
   targetLabel,
 } from "@/lib/access/describe";
+import {
+  DISCREPANCY_AREA_LABELS,
+  discrepancyArea,
+} from "@/lib/access/discrepancy-area";
+import type { DiscrepancyArea } from "@/lib/access/discrepancy-area";
 import type { Discrepancy } from "@/lib/access/types";
 
 import { useApplyOperations } from "./use-apply-operations";
@@ -93,12 +98,16 @@ export function DiscrepancyTable({
   labels,
   canApply,
   showMember = true,
+  initialArea = null,
 }: {
   discrepancies: Discrepancy[];
   labels: DescribeLabels;
   canApply: boolean;
   showMember?: boolean;
+  /** Preselected GitHub area, from the overview's links. */
+  initialArea?: DiscrepancyArea | null;
 }) {
+  const [area, setArea] = useState<string>(initialArea ?? "all");
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("all");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -108,6 +117,9 @@ export function DiscrepancyTable({
     const normalized = query.trim().toLowerCase();
     return discrepancies.filter((discrepancy) => {
       if (kind !== "all" && discrepancy.kind !== kind) {
+        return false;
+      }
+      if (area !== "all" && discrepancyArea(discrepancy) !== area) {
         return false;
       }
       if (normalized === "") {
@@ -126,7 +138,8 @@ export function DiscrepancyTable({
         .toLowerCase();
       return haystack.includes(normalized);
     });
-  }, [discrepancies, kind, query, labels]);
+  }, [discrepancies, area, kind, query, labels]);
+  const hasAreas = discrepancies.some((row) => discrepancyArea(row) !== null);
 
   const kinds = [...new Set(discrepancies.map((row) => row.kind))];
   const { rows, pagination, setPage } = useListPagination(filtered);
@@ -155,6 +168,25 @@ export function DiscrepancyTable({
         }}
         queryPlaceholder="Szukaj: osoba, konto, cel…"
         selects={[
+          ...(hasAreas || area !== "all"
+            ? [
+                {
+                  value: area,
+                  onValueChange: (value: string) => {
+                    setArea(value);
+                    setPage(1);
+                    setSelected(new Set());
+                  },
+                  placeholder: "Obszar",
+                  options: [
+                    { value: "all", label: "Wszystkie obszary" },
+                    ...Object.entries(DISCREPANCY_AREA_LABELS).map(
+                      ([value, label]) => ({ value, label }),
+                    ),
+                  ],
+                },
+              ]
+            : []),
           {
             value: kind,
             onValueChange: (value) => {
