@@ -9,6 +9,10 @@ import type { Transaction } from "@/db";
 import { db } from "@/db";
 import { projectRepository, teamRepository } from "@/db/schema/github";
 import { project, team } from "@/db/schema/projects";
+import {
+  createMappedGithubTeam,
+  createProjectGithubTeams,
+} from "@/lib/access/github-project-teams";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
 import {
   commitWithAccessChanges,
@@ -18,7 +22,9 @@ import { commitChange, previewChange } from "@/lib/access/prepared-change";
 import type { CommittedWithRedirect } from "@/lib/access/redirect";
 import { redirectUnlessResultsMatter } from "@/lib/access/redirect";
 import type { Actor } from "@/lib/actor";
+import { assertActorCan } from "@/lib/actor";
 import { requireCurrentActor } from "@/lib/current-actor";
+import { isGithubConfigured } from "@/lib/integrations/github";
 import { syncRepositories } from "@/lib/integrations/github-activity";
 import type { SyncResult } from "@/lib/integrations/github-activity";
 import { OperationError } from "@/lib/operation-error";
@@ -74,15 +80,63 @@ async function requireProjectManager(projectId: string): Promise<Actor> {
 /** Project pages are addressed by slug; this refreshes all of them. */
 const PROJECT_PAGE = "/(app)/projects/[id]";
 
-export async function createProject(input: ProjectFormValues) {
+/** What the form's confirmation step chose besides saving in HRownik. */
+export interface CreationOptions {
+  /** Also create the conventional GitHub teams. */
+  createGithubTeams?: boolean;
+}
+
+/** Refuses before anything is saved. */
+function assertCanCreateGithubTeams(actor: Actor) {
+  assertActorCan(
+    actor,
+    "integrations",
+    "write",
+    "Zespoły na GitHubie może tworzyć tylko zarząd.",
+  );
+  if (!isGithubConfigured()) {
+    throw new OperationError(
+      "conflict",
+      "Integracja z GitHubem nie jest skonfigurowana.",
+    );
+  }
+}
+
+/** The save is committed by now, so a GitHub failure is only reported. */
+async function tryGithub(create: () => Promise<string[]>): Promise<string[]> {
+  try {
+    return await create();
+  } catch (error) {
+    console.warn("[access] creating GitHub teams failed:", error);
+    const reason =
+      error instanceof OperationError
+        ? error.message
+        : "Spróbuj ponownie w Ustawienia → GitHub → Zespoły („Utwórz brakujące”).";
+    return [`Nie udało się utworzyć zespołów na GitHubie. ${reason}`];
+  }
+}
+
+/** Redirects to the project unless there is a GitHub result to report. */
+export async function createProject(
+  input: ProjectFormValues,
+  { createGithubTeams = false }: CreationOptions = {},
+): Promise<{ redirectTo: string; githubNotices: string[] }> {
   const actor = await requireCurrentActor();
-  const { result } = await commitChange(
-    await prepareCreateProject(actor, input),
-    {},
+  const change = await prepareCreateProject(actor, input);
+  if (createGithubTeams) {
+    assertCanCreateGithubTeams(actor);
+  }
+  const { result } = await commitChange(change, {});
+  const redirectTo = `/projects/${result.project.slug}${result.repositoryCount > 0 ? "?ingestActivity=1" : ""}`;
+  if (!createGithubTeams) {
+    redirect(redirectTo);
+  }
+  const githubNotices = await tryGithub(async () =>
+    createProjectGithubTeams(result.project, actor.permissions.memberId),
   );
-  redirect(
-    `/projects/${result.project.slug}${result.repositoryCount > 0 ? "?ingestActivity=1" : ""}`,
-  );
+  revalidatePath("/projects");
+  revalidatePath("/settings/github", "layout");
+  return { redirectTo, githubNotices };
 }
 
 /** Platform changes of saving the project form (status, project roles). */
@@ -130,11 +184,31 @@ export async function updateProject(
   );
 }
 
-export async function createTeam(projectId: string, input: TeamFormInput) {
+export async function createTeam(
+  projectId: string,
+  input: TeamFormInput,
+  { createGithubTeams = false }: CreationOptions = {},
+): Promise<{ githubNotices: string[] }> {
   const actor = await requireCurrentActor();
-  const { change } = await prepareCreateTeam(actor, projectId, input);
-  await commitChange(change, {});
+  const { change, project: teamProject } = await prepareCreateTeam(
+    actor,
+    projectId,
+    input,
+  );
+  if (createGithubTeams) {
+    assertCanCreateGithubTeams(actor);
+  }
+  const { result } = await commitChange(change, {});
+  const githubNotices = createGithubTeams
+    ? await tryGithub(async () =>
+        createMappedGithubTeam(
+          { ...result, project: teamProject },
+          actor.permissions.memberId,
+        ),
+      )
+    : [];
   revalidatePath(PROJECT_PAGE, "page");
+  return { githubNotices };
 }
 
 export async function updateTeam(teamId: string, input: TeamFormInput) {

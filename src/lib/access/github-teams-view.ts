@@ -10,7 +10,11 @@ import { githubTeamRepoPermission } from "@/db/schema/github";
 import { project, team } from "@/db/schema/projects";
 
 import type { ProjectTeamPlan } from "./github-conventions";
-import { missingProjectTeams, planProjectTeams } from "./github-conventions";
+import {
+  isReservedTeamName,
+  missingProjectTeams,
+  planProjectTeams,
+} from "./github-conventions";
 import type { TeamTargetChip } from "./team-chips";
 import { loadTeamTargetChips } from "./team-chips";
 
@@ -100,13 +104,39 @@ export interface ProjectTeamSetup {
   projectId: string;
   projectName: string;
   missing: ProjectTeamPlan[];
+  /** No rule maps the project's leaders to a GitHub team yet. */
+  unmappedLeads: boolean;
+  /** Teams whose conventional GitHub team exists but no rule maps them. */
+  unmappedTeams: { teamId: string; name: string }[];
+  /** A team's name clashes with the leaders' team, so it gets none. */
+  reservedName: boolean;
 }
 
-/** Projects whose conventional GitHub teams don't all exist yet. */
+/** Projects whose conventional GitHub teams or leaders mapping are missing. */
 export async function loadProjectTeamSetups(): Promise<ProjectTeamSetup[]> {
-  const [projects, teams, targets] = await Promise.all([
+  const [projects, teams, leadRules, teamRules, targets] = await Promise.all([
     db.select().from(project),
     db.select().from(team),
+    db
+      .select({ projectId: accessRule.subjectId })
+      .from(accessRule)
+      .where(
+        and(
+          eq(accessRule.provider, "github"),
+          eq(accessRule.subjectType, "project_leads"),
+          eq(accessRule.targetKind, "github_team"),
+        ),
+      ),
+    db
+      .select({ teamId: accessRule.subjectId })
+      .from(accessRule)
+      .where(
+        and(
+          eq(accessRule.provider, "github"),
+          eq(accessRule.subjectType, "team"),
+          eq(accessRule.targetKind, "github_team"),
+        ),
+      ),
     db
       .select()
       .from(accessTarget)
@@ -121,19 +151,34 @@ export async function loadProjectTeamSetups(): Promise<ProjectTeamSetup[]> {
     const slug: unknown = row.metadata.slug;
     return row.deletedAt === null && typeof slug === "string" ? [slug] : [];
   });
+  const mappedLeads = new Set(leadRules.map(({ projectId }) => projectId));
+  const mappedTeams = new Set(teamRules.map(({ teamId }) => teamId));
   return projects
     .filter(({ status }) => status !== "completed")
     .flatMap((row) => {
-      const missing = missingProjectTeams(
-        planProjectTeams(
-          row,
-          teams.filter(({ projectId }) => projectId === row.id),
-        ),
-        existing,
+      const own = teams.filter(({ projectId }) => projectId === row.id);
+      const plan = planProjectTeams(row, own);
+      const missing = missingProjectTeams(plan, existing);
+      const unmappedLeads = !mappedLeads.has(row.id);
+      const unmappedTeams = plan.flatMap(({ teamId, name }) =>
+        teamId === null || mappedTeams.has(teamId) || !existing.includes(name)
+          ? []
+          : [{ teamId, name }],
       );
-      return missing.length === 0
+      return missing.length === 0 &&
+        !unmappedLeads &&
+        unmappedTeams.length === 0
         ? []
-        : [{ projectId: row.id, projectName: row.name, missing }];
+        : [
+            {
+              projectId: row.id,
+              projectName: row.name,
+              missing,
+              unmappedLeads,
+              unmappedTeams,
+              reservedName: own.some(({ name }) => isReservedTeamName(name)),
+            },
+          ];
     });
 }
 

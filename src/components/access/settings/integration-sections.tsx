@@ -124,6 +124,7 @@ export async function IntegrationDiscrepanciesSection({
         can(permissions, "integrations", "write") ||
         permissions.leadProjectIds.length > 0
       }
+      canConfigure={can(permissions, "integrations", "write")}
     />
   );
 }

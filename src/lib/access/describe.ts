@@ -254,6 +254,10 @@ export const OPERATION_KIND_LABELS: Record<OperationKind, string> = {
   set_target_permission: "Zmiana uprawnień",
 };
 
+/** A gap in the configuration, so it's shown once, not per person. */
+export const NO_ORG_RULE_MESSAGE =
+  "Brak reguły członkostwa w organizacji GitHub. Dodaj ją w mapowaniach, żeby zapraszać nowe osoby.";
+
 export function describePrecondition(
   precondition: Precondition,
   target: TargetRef,
@@ -270,6 +274,9 @@ export function describePrecondition(
     }
     case "sends_invite": {
       return "Wyślemy też zaproszenie do organizacji.";
+    }
+    case "no_org_rule": {
+      return NO_ORG_RULE_MESSAGE;
     }
     case "target_missing": {
       return `Tego już nie ma ${PROVIDER_LOCATIVE[target.provider]}.`;
@@ -490,6 +497,7 @@ export const SUBJECT_TYPE_LABELS: Record<string, string> = {
   role_definition: "Rola",
   team: "Zespół",
   project: "Projekt",
+  project_leads: "Liderzy projektu",
 };
 
 export const EXCEPTION_KIND_LABELS: Record<"keep" | "skip", string> = {

@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { MemberAccessBadge } from "@/lib/access/describe";
 import {
   MEMBER_ACCESS_BADGE_LABELS,
+  NO_ORG_RULE_MESSAGE,
   accessBadge,
   describeOperation,
   isDestructiveOperation,
@@ -127,6 +128,13 @@ export function MemberAccessCard({
                 <li className="text-muted-foreground">Brak dostępów.</li>
               ) : null}
             </ul>
+            {provider.discrepancies.some(({ operations }) =>
+              operations.some(
+                ({ precondition }) => precondition === "no_org_rule",
+              ),
+            ) ? (
+              <p className="text-destructive text-xs">{NO_ORG_RULE_MESSAGE}</p>
+            ) : null}
             {canAct &&
             provider.discrepancies.some(
               ({ operations }) => operations.length > 0,
@@ -138,12 +146,15 @@ export function MemberAccessCard({
                       key={discrepancy.key}
                       type="button"
                       size="sm"
+                      className="h-auto min-h-8 max-w-full shrink text-left whitespace-normal"
                       variant={
                         isDestructiveOperation(operation)
                           ? "destructive"
                           : "outline"
                       }
-                      disabled={pending}
+                      disabled={
+                        pending || operation.precondition === "no_org_rule"
+                      }
                       onClick={() => void apply([operation])}
                     >
                       <OperationIcon operation={operation} />

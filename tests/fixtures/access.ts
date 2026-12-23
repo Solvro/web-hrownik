@@ -60,6 +60,7 @@ export function memberFacts(
     roles: [],
     teams: [],
     projects: [],
+    leads: [],
     ...overrides,
   };
 }

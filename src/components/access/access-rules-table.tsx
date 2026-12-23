@@ -57,6 +57,7 @@ function subjectName(rule: AccessRuleRow, subjects: AccessSubjectOptions) {
     role_definition: subjects.roles,
     team: subjects.teams,
     project: subjects.projects,
+    project_leads: subjects.projects,
   }[rule.subjectType];
   return options.find(({ id }) => id === rule.subjectId)?.name ?? "—";
 }
@@ -192,6 +193,12 @@ export function AccessRulesTable({
                         target.externalId === rule.targetId,
                     )}
                   />
+                  {rule.subjectType === "project_leads" &&
+                  rule.targetKind === "github_team" ? (
+                    <p className="text-muted-foreground text-xs">
+                      Także „maintain” w repozytoriach projektu
+                    </p>
+                  ) : null}
                 </TableCell>
                 <TableCell>
                   {rule.accessLevel === null

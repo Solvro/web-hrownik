@@ -33,6 +33,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { RESERVED_TEAM_NAME_MESSAGE } from "@/lib/access/github-conventions";
 import type { TeamTargetChip } from "@/lib/access/team-chips";
 import type { AccessTargetRow } from "@/lib/access/views";
 import type { AccessRuleFormValues } from "@/lib/schemas/access";
@@ -254,14 +255,15 @@ export function TeamTargetChipControl({
           <DialogHeader>
             <DialogTitle>Utworzyć zespół na GitHubie?</DialogTitle>
             <DialogDescription>
-              Powstanie zespół {conventionName} (i zespół nadrzędny projektu,
-              jeśli go brakuje). Potem zobaczysz, kogo dotyczy mapowanie.
+              {conventionName === ""
+                ? RESERVED_TEAM_NAME_MESSAGE
+                : `Powstanie zespół ${conventionName ?? ""} (i zespół nadrzędny projektu, jeśli go brakuje). Potem zobaczysz, kogo dotyczy mapowanie.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button
               type="button"
-              disabled={pending}
+              disabled={pending || conventionName === ""}
               onClick={() => {
                 void guarded(createAndMap);
               }}

@@ -75,6 +75,7 @@ const subjectOptionKey: Record<
   role_definition: "roles",
   team: "teams",
   project: "projects",
+  project_leads: "projects",
 };
 
 /**

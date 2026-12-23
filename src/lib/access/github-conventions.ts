@@ -18,6 +18,9 @@ export interface ProjectTeamPlan {
   teamId: string | null;
 }
 
+export const RESERVED_TEAM_NAME_MESSAGE =
+  "Nazwa „leads” jest zajęta przez zespół liderów, więc ten zespół nie dostanie własnego zespołu na GitHubie. Zmień jego nazwę.";
+
 /** GitHub's name → slug rule, close enough to find a team that already exists. */
 export function toTeamSlug(name: string): string {
   return name
@@ -28,6 +31,10 @@ export function toTeamSlug(name: string): string {
     .toLowerCase()
     .replaceAll(/[^a-z0-9]+/g, "-")
     .replaceAll(/^-+|-+$/g, "");
+}
+
+export function isReservedTeamName(name: string): boolean {
+  return toTeamSlug(name) === "leads";
 }
 
 export function planProjectTeams(
@@ -42,12 +49,15 @@ export function planProjectTeams(
       parentName: null,
       teamId: null,
     },
-    ...teams.map((team): ProjectTeamPlan => ({
-      kind: "team",
-      name: `${parent}-${toTeamSlug(team.name)}`,
-      parentName: parent,
-      teamId: team.id,
-    })),
+    // A team called „leads" would take over `<slug>-leads`.
+    ...teams
+      .filter((team) => !isReservedTeamName(team.name))
+      .map((team): ProjectTeamPlan => ({
+        kind: "team",
+        name: `${parent}-${toTeamSlug(team.name)}`,
+        parentName: parent,
+        teamId: team.id,
+      })),
     {
       kind: "leads",
       name: `${parent}-leads`,

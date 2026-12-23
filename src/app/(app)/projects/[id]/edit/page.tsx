@@ -27,7 +27,10 @@ import {
   isRepositoryRegistered,
   repositorySelectionId,
 } from "@/lib/github-repository-id";
-import { listOrgReposOrEmpty } from "@/lib/integrations/github";
+import {
+  isGithubConfigured,
+  listOrgReposOrEmpty,
+} from "@/lib/integrations/github";
 import { listOrgProjects } from "@/lib/integrations/github-projects";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import { projectEndDate } from "@/lib/project-dates";
@@ -358,7 +361,15 @@ export default async function EditProjectPage({
               </div>
             );
           })}
-          <NewTeamForm projectId={projectRow.id} />
+          <NewTeamForm
+            projectId={projectRow.id}
+            projectSlug={projectRow.slug}
+            canCreateGithubTeams={
+              isGithubConfigured() &&
+              can(permissions, "integrations", "write") &&
+              projectRow.status !== "completed"
+            }
+          />
         </CardContent>
       </Card>
       <SubjectAccessCard

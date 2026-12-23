@@ -38,6 +38,7 @@ import { getVisibleDiscrepancies } from "./discrepancies";
 import { computeExpectedAccess } from "./expected";
 import { loadMemberFacts } from "./facts";
 import { getAccessProvider, listAccessProviders } from "./providers/registry";
+import { loadRepoLabels } from "./repo-labels";
 import {
   loadAccessRules,
   loadProviderSnapshot,
@@ -83,7 +84,8 @@ export function listIntegrationProviders(): IntegrationProvider[] {
 export async function loadTargetLabels(
   provider?: AccessProviderKey,
 ): Promise<Record<string, string>> {
-  const [rules, targets] = await Promise.all([
+  const [repoLabels, rules, targets] = await Promise.all([
+    loadRepoLabels(),
     db
       .select()
       .from(accessRule)
@@ -99,7 +101,7 @@ export async function loadTargetLabels(
           : eq(accessTarget.provider, provider),
       ),
   ]);
-  const labels: Record<string, string> = {};
+  const labels: Record<string, string> = repoLabels;
   for (const rule of rules) {
     if (rule.targetLabel !== null) {
       labels[
@@ -726,10 +728,12 @@ export async function listAccessExceptions(
       labels[targetKey({ provider, kind: row.targetKind, id: row.targetId })] ??
       row.targetId,
     subjectLabel:
-      row.member?.fullName ??
-      (row.account?.handle === null || row.account?.handle === undefined
-        ? (row.account?.externalId ?? "—")
-        : `@${row.account.handle}`),
+      row.granteeTargetId === null
+        ? (row.member?.fullName ??
+          (row.account?.handle === null || row.account?.handle === undefined
+            ? (row.account?.externalId ?? "—")
+            : `@${row.account.handle}`))
+        : `zespół ${labels[targetKey({ provider, kind: "github_team", id: row.granteeTargetId })] ?? row.granteeTargetId}`,
     reason: row.reason,
     expiresAt: row.expiresAt,
     createdAt: row.createdAt,

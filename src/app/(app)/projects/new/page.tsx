@@ -2,7 +2,10 @@ import { ProjectForm } from "@/components/projects/project-form";
 import { db } from "@/db";
 import { getCurrentMember } from "@/lib/current-member";
 import { isRepositoryRegistered } from "@/lib/github-repository-id";
-import { listOrgReposOrEmpty } from "@/lib/integrations/github";
+import {
+  isGithubConfigured,
+  listOrgReposOrEmpty,
+} from "@/lib/integrations/github";
 import { listOrgProjects } from "@/lib/integrations/github-projects";
 import { can, getMemberPermissions } from "@/lib/permissions";
 
@@ -43,6 +46,9 @@ export default async function NewProjectPage({
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">Dodaj projekt</h1>
       <ProjectForm
+        canCreateGithubTeams={
+          isGithubConfigured() && can(permissions, "integrations", "write")
+        }
         repoOptions={repoOptions}
         githubProjects={githubProjects}
         defaultValues={

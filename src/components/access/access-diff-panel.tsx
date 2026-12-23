@@ -6,6 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
   BLOCKED_UNAUTHORIZED_MESSAGE,
+  NO_ORG_RULE_MESSAGE,
   PROVIDER_LOCATIVE,
   describePrecondition,
   groupByMember,
@@ -85,10 +86,13 @@ function ProviderSection({
       key: `blocked-${index}`,
       operation,
       blocked: true,
+      // Explained once below the list.
       note:
-        reason === "unauthorized" || operation.precondition === null
-          ? BLOCKED_UNAUTHORIZED_MESSAGE
-          : describePrecondition(operation.precondition, operation.target),
+        operation.precondition === "no_org_rule"
+          ? undefined
+          : reason === "unauthorized" || operation.precondition === null
+            ? BLOCKED_UNAUTHORIZED_MESSAGE
+            : describePrecondition(operation.precondition, operation.target),
     })),
   ];
   const rows = (items: typeof entries) =>
@@ -144,6 +148,11 @@ function ProviderSection({
       ) : (
         <ul className="space-y-1">{rows(entries)}</ul>
       )}
+      {provider.blocked.some(
+        ({ operation }) => operation.precondition === "no_org_rule",
+      ) ? (
+        <p className="text-destructive text-xs">{NO_ORG_RULE_MESSAGE}</p>
+      ) : null}
     </section>
   );
 }

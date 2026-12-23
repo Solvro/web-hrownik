@@ -63,6 +63,8 @@ export const accessSubjectTypeEnum = pgEnum("access_subject_type", [
   "role_definition",
   "team",
   "project",
+  // Leaders of one project, see `MemberFacts.leads`.
+  "project_leads",
 ]);
 
 export const accessTargetKindEnum = pgEnum("access_target_kind", [

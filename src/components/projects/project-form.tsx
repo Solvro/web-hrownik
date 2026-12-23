@@ -13,6 +13,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
+import { toast } from "sonner";
 
 import {
   createProject,
@@ -23,6 +24,7 @@ import {
 } from "@/actions/projects";
 import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { MultiSelect } from "@/components/multi-select";
+import { useGithubTeamsConfirm } from "@/components/projects/use-github-teams-confirm";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -46,6 +48,7 @@ import {
 } from "@/components/ui/select";
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
 import { useSyncedDefaults } from "@/components/use-synced-defaults";
+import { toTeamSlug } from "@/lib/access/github-conventions";
 import { toClubFormDate } from "@/lib/form-dates";
 import { handleFormSubmit } from "@/lib/form-submit";
 import type { OrgProjectsResult } from "@/lib/integrations/github-projects";
@@ -84,6 +87,7 @@ export function ProjectForm({
   memberOptions = [],
   projectRoleDefinitions = [],
   defaultValues,
+  canCreateGithubTeams = false,
 }: (
   | { mode?: "create"; assignmentAccess?: never }
   | { mode: "edit"; assignmentAccess: RoleAssignmentAccess }
@@ -101,8 +105,11 @@ export function ProjectForm({
   memberOptions?: { id: string; fullName: string }[];
   projectRoleDefinitions?: { id: string; name: string }[];
   defaultValues?: ProjectFormValues;
+  /** Offer creating the project's GitHub teams when adding it. */
+  canCreateGithubTeams?: boolean;
 }) {
   const router = useRouter();
+  const githubTeams = useGithubTeamsConfirm();
   const confirmAccess = useAccessConfirmedSubmit();
 
   const form = useForm<ProjectFormValues>({
@@ -178,7 +185,31 @@ export function ProjectForm({
   async function onSubmit(values: ProjectFormValues) {
     try {
       if (mode === "create") {
-        await createProject(values);
+        let createGithubTeams = false;
+        const parent = toTeamSlug(values.slug);
+        if (canCreateGithubTeams && values.status !== "completed") {
+          const answer = await githubTeams.ask({
+            title: "Dodać projekt?",
+            checkboxLabel: `Utwórz zespoły ${parent} i ${parent}-leads na GitHubie`,
+            submitLabel: "Dodaj projekt",
+          });
+          if (answer === null) {
+            return;
+          }
+          createGithubTeams = answer;
+        }
+        // Returns only when there is a GitHub result to report.
+        const created = await createProject(values, { createGithubTeams });
+        if (created.githubNotices.length > 0) {
+          toast.error("Projekt zapisany, ale sprawdź zespoły na GitHubie", {
+            description: created.githubNotices.join(" "),
+          });
+        } else if (createGithubTeams) {
+          toast.success("Utworzono zespoły na GitHubie");
+        }
+        setNavigating(true);
+        form.reset(values);
+        router.push(created.redirectTo);
       } else if (projectId !== undefined) {
         // Redirects on success unless platform results need a look first.
         // A new slug turns this page into a 404 as soon as the save lands, so
@@ -226,6 +257,7 @@ export function ProjectForm({
       className="max-w-2xl"
     >
       <UnsavedChangesGuard when={hasUnsavedChanges} />
+      {githubTeams.dialog}
       <FieldSet disabled={form.formState.isSubmitting || navigating}>
         <FieldGroup>
           <Controller

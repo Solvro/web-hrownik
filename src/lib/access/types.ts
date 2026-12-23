@@ -67,6 +67,11 @@ export interface MemberFacts {
   teams: (NamedRef & { projectId: string; projectName: string })[];
   /** Projects of those teams plus active project-scoped role assignments. */
   projects: NamedRef[];
+  /**
+   * Projects the member leads, one entry per role that grants
+   * `project_team:lead` (in a team or project-wide); `via` names that role.
+   */
+  leads: (NamedRef & { via: string })[];
 }
 
 export interface ExpectedGrant {
@@ -138,6 +143,7 @@ export interface AccountSnapshot {
  * - `awaiting_membership` — the account must join the guild/org first,
  * - `sends_invite` — runs, but also invites the account to the org
  *   (GitHub team membership of a non-member),
+ * - `no_org_rule` — it would invite to an org that no membership rule covers,
  * - `target_missing` — the target disappeared from the platform,
  * - `not_manageable` — the bot/app can't change the target.
  */
@@ -145,6 +151,7 @@ export type Precondition =
   | "missing_identity"
   | "awaiting_membership"
   | "sends_invite"
+  | "no_org_rule"
   | "target_missing"
   | "not_manageable";
 

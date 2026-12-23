@@ -33,7 +33,8 @@ export function TeamForm({
   defaultValues?: TeamFormInput;
   submitLabel: string;
   resetOnSuccess?: boolean;
-  onSubmit: (values: TeamFormInput) => Promise<void>;
+  /** Resolving to `false` means nothing was saved (the user backed out). */
+  onSubmit: (values: TeamFormInput) => Promise<unknown>;
 }) {
   const form = useForm<TeamFormInput, unknown, TeamFormValues>({
     resolver: zodResolver(teamFormSchema),
@@ -46,7 +47,9 @@ export function TeamForm({
 
   async function handleSubmit(values: TeamFormValues) {
     try {
-      await onSubmit({ name: values.name });
+      if ((await onSubmit({ name: values.name })) === false) {
+        return;
+      }
       form.reset(resetOnSuccess ? emptyValues : { name: values.name });
     } catch (error) {
       // A name clash belongs next to the field.

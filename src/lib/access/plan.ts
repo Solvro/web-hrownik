@@ -250,12 +250,16 @@ function assessMember(
   };
   // Roles/teams of an account that isn't in the guild/org yet.
   const membershipPrecondition = (): Precondition | null => {
-    if (rootTarget === null || rootFact?.state === "member") {
+    if (rootKey === null || rootFact?.state === "member") {
       return null;
     }
-    return context.provider.capabilities.addRequiresMembership
-      ? "awaiting_membership"
-      : "sends_invite";
+    if (context.provider.capabilities.addRequiresMembership) {
+      return "awaiting_membership";
+    }
+    // Only people a rule expects in the org may be invited to it. In a managed
+    // org `gateByRoot` already dropped the grants of everyone else, so a grant
+    // without the org's means no rule covers membership at all.
+    return expected.has(rootKey) ? "sends_invite" : "no_org_rule";
   };
 
   const findings: Finding[] = [];

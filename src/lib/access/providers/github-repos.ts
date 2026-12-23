@@ -1,9 +1,10 @@
 import { RequestError } from "@octokit/request-error";
-import { and, eq, lt } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 
 import type { DatabaseExecutor, Transaction } from "@/db";
 import { db } from "@/db";
 import {
+  accessException,
   accessRule,
   accessTarget,
   externalMembership,
@@ -13,7 +14,7 @@ import {
   projectRepository,
   teamRepository,
 } from "@/db/schema/github";
-import { team } from "@/db/schema/projects";
+import { project, team } from "@/db/schema/projects";
 import {
   getRepoById,
   listRepoDirectCollaborators,
@@ -230,6 +231,10 @@ export interface ExpectedRepoPermission {
   repoId: string;
   repoName: string;
   permission: string;
+  /** `permission` is only the most the team may hold (completed project). */
+  ceiling?: boolean;
+  /** The team of the project's leaders. */
+  leads?: boolean;
 }
 
 export interface RepoMismatch extends Omit<
@@ -258,7 +263,10 @@ export function findRepoMismatches(input: {
   );
   return input.expected.flatMap((expected) => {
     const own = actual.get(`${expected.teamId}|${expected.repoId}`) ?? null;
-    if (own === expected.permission) {
+    if (
+      own === expected.permission ||
+      (expected.ceiling === true && rank(own) <= rank(expected.permission))
+    ) {
       return [];
     }
     const effective = effectivePermission(
@@ -309,45 +317,109 @@ export function findStaleAssignments(input: {
 
 /**
  * Expected permissions: every HRownik team assigned a repository, through
- * the GitHub teams its `team` rules map to. Repositories match by numeric id.
+ * the GitHub teams its `team` rules map to, and `maintain` on all of a
+ * project's repositories for the teams its `project_leads` rules map to.
+ * A completed project expects nothing above `pull` (suspended ones keep
+ * their permissions). Repositories match by numeric id.
  */
 export async function loadExpectedRepoPermissions(
   executor: DatabaseExecutor = db,
 ): Promise<ExpectedRepoPermission[]> {
-  const rows = await executor
-    .select({
-      teamId: accessRule.targetId,
-      repoId: projectRepository.githubRepoId,
-      repoName: projectRepository.githubRepoFullName,
-      permission: teamRepository.permission,
-    })
-    .from(teamRepository)
-    .innerJoin(team, eq(team.id, teamRepository.teamId))
-    .innerJoin(
-      projectRepository,
-      eq(projectRepository.id, teamRepository.projectRepositoryId),
-    )
-    .innerJoin(
-      accessRule,
-      and(
-        eq(accessRule.subjectType, "team"),
-        eq(accessRule.subjectId, team.id),
-        eq(accessRule.targetKind, "github_team"),
+  const columns = {
+    teamId: accessRule.targetId,
+    repoId: projectRepository.githubRepoId,
+    repoName: projectRepository.githubRepoFullName,
+    status: project.status,
+  };
+  const [assigned, led] = await Promise.all([
+    executor
+      .select({ ...columns, permission: teamRepository.permission })
+      .from(teamRepository)
+      .innerJoin(team, eq(team.id, teamRepository.teamId))
+      .innerJoin(
+        projectRepository,
+        eq(projectRepository.id, teamRepository.projectRepositoryId),
+      )
+      .innerJoin(project, eq(project.id, projectRepository.projectId))
+      .innerJoin(
+        accessRule,
+        and(
+          eq(accessRule.subjectType, "team"),
+          eq(accessRule.subjectId, team.id),
+          eq(accessRule.targetKind, "github_team"),
+        ),
       ),
-    );
-  // Two HRownik teams can map to one GitHub team: it needs the highest level.
+    executor
+      .select(columns)
+      .from(accessRule)
+      .innerJoin(project, eq(project.id, accessRule.subjectId))
+      .innerJoin(projectRepository, eq(projectRepository.projectId, project.id))
+      .where(
+        and(
+          eq(accessRule.subjectType, "project_leads"),
+          eq(accessRule.targetKind, "github_team"),
+        ),
+      ),
+  ]);
+  const rows = [
+    ...assigned.map((row) => ({ ...row, leads: false })),
+    ...led.map((row) => ({ ...row, permission: "maintain", leads: true })),
+  ];
+  // Several rules can point at one GitHub team: it needs the highest level.
   const best = new Map<string, ExpectedRepoPermission>();
-  for (const row of rows) {
+  for (const { status, leads, ...row } of rows) {
+    const completed = status === "completed";
+    const permission = completed ? "pull" : row.permission;
     const key = `${row.teamId}|${row.repoId}`;
     const known = best.get(key);
-    if (known === undefined || rank(row.permission) > rank(known.permission)) {
-      best.set(key, row);
+    if (known === undefined || rank(permission) > rank(known.permission)) {
+      best.set(key, { ...row, permission, ceiling: completed, leads });
     }
   }
   return [...best.values()];
 }
 
-/** GitHub teams mapped by a `team` rule, with the project repositories they may be cleaned of. */
+/** What the board saw when it chose to leave a permission as it is. */
+interface KeptPermission {
+  keptLevel: string | null;
+  expectedLevel: string | null;
+}
+
+async function loadKeptRepoPermissions(
+  executor: DatabaseExecutor,
+): Promise<Map<string, KeptPermission>> {
+  const rows = await executor
+    .select()
+    .from(accessException)
+    .where(
+      and(
+        eq(accessException.kind, "keep"),
+        eq(accessException.targetKind, "github_repo"),
+        isNotNull(accessException.granteeTargetId),
+        or(
+          isNull(accessException.expiresAt),
+          gt(accessException.expiresAt, new Date()),
+        ),
+      ),
+    );
+  return new Map(
+    rows.map((row) => [`${row.granteeTargetId ?? ""}|${row.targetId}`, row]),
+  );
+}
+
+/** Kept only while both sides are still what the board saw. */
+function isKept(
+  kept: ReadonlyMap<string, KeptPermission>,
+  teamId: string,
+  repoId: string,
+  actual: string | null,
+  expected: string | null,
+): boolean {
+  const entry = kept.get(`${teamId}|${repoId}`);
+  return entry?.keptLevel === actual && entry.expectedLevel === expected;
+}
+
+/** GitHub teams mapped by a team or leaders rule, with the project repositories they may be cleaned of. */
 async function loadRemovalScope(executor: DatabaseExecutor) {
   const [mapped, repos] = await Promise.all([
     executor
@@ -355,7 +427,7 @@ async function loadRemovalScope(executor: DatabaseExecutor) {
       .from(accessRule)
       .where(
         and(
-          eq(accessRule.subjectType, "team"),
+          inArray(accessRule.subjectType, ["team", "project_leads"]),
           eq(accessRule.targetKind, "github_team"),
         ),
       ),
@@ -380,11 +452,23 @@ function teamTarget(teamId: string): TargetRef {
   return { provider: "github", kind: "github_team", id: teamId };
 }
 
+function permissionReason(mismatch: RepoMismatch, teamLabel: string): string {
+  const { repoName } = mismatch;
+  if (mismatch.permission === null) {
+    return `Zespół ${teamLabel} nie ma już przypisanego repozytorium ${repoName}.`;
+  }
+  if (mismatch.ceiling === true) {
+    return `Projekt jest zakończony, więc zespół ${teamLabel} powinien mieć w ${repoName} najwyżej odczyt.`;
+  }
+  return mismatch.leads === true
+    ? `Zespół liderów ${teamLabel} powinien mieć uprawnienie „maintain” w ${repoName}.`
+    : `Zespół ${teamLabel} powinien mieć dostęp do ${repoName}.`;
+}
+
 function permissionOperation(
   mismatch: RepoMismatch,
   teamLabel: string,
 ): PlannedOperation {
-  const removal = mismatch.permission === null;
   return {
     provider: "github",
     kind: "set_target_permission",
@@ -396,19 +480,15 @@ function permissionOperation(
     grantee: teamTarget(mismatch.teamId),
     precondition: null,
     requires: "board",
-    reasons: [
-      removal
-        ? `Zespół ${teamLabel} nie ma już przypisanego repozytorium ${mismatch.repoName}.`
-        : `Zespół ${teamLabel} powinien mieć dostęp do ${mismatch.repoName}.`,
-    ],
+    reasons: [permissionReason(mismatch, teamLabel)],
   };
 }
 
-/** Repository permission mismatches of the stored snapshot, as discrepancies. */
-async function listRepoMismatchDiscrepancies(
+/** Every difference of the stored snapshot, kept ones included. */
+async function loadRepoMismatches(
   executor: DatabaseExecutor,
   targets: readonly TargetState[],
-): Promise<Discrepancy[]> {
+): Promise<RepoMismatch[]> {
   const [expected, snapshot, scope] = await Promise.all([
     loadExpectedRepoPermissions(executor),
     executor.select().from(githubTeamRepoPermission),
@@ -426,62 +506,81 @@ async function listRepoMismatchDiscrepancies(
       .filter(({ deletedAt }) => deletedAt === null)
       .map(({ target }) => target.id),
   );
-  const labels = new Map(teams.map((state) => [state.target.id, state.label]));
   // Set by the scan that could read repository permissions; without it an
   // empty snapshot would make every assigned repository look unshared.
   const snapshotKnown = targets.some(
     ({ target, metadata }) =>
       target.kind === "github_org" && metadata.repoPermissions === true,
   );
-  const discrepancies: Discrepancy[] = [];
+  if (!snapshotKnown) {
+    return [];
+  }
+  const actual = snapshot.map((row) => ({
+    teamId: row.teamId,
+    repoId: row.repoId,
+    permission: row.permission as RepoPermission,
+  }));
+  const liveExpected = expected.filter(({ teamId }) => live.has(teamId));
+  return [
+    ...findRepoMismatches({ expected: liveExpected, actual, parents }),
+    ...findStaleAssignments({
+      // Deleted teams count as expecting nothing: their rows are moot.
+      expected,
+      actual: actual.filter(({ teamId }) => live.has(teamId)),
+      mappedTeams: scope.mappedTeams,
+      repoNames: scope.repoNames,
+    }),
+  ];
+}
 
-  if (snapshotKnown) {
-    const actual = snapshot.map((row) => ({
-      teamId: row.teamId,
-      repoId: row.repoId,
-      permission: row.permission as RepoPermission,
-    }));
-    const liveExpected = expected.filter(({ teamId }) => live.has(teamId));
-    const mismatches = [
-      ...findRepoMismatches({ expected: liveExpected, actual, parents }),
-      ...findStaleAssignments({
-        // Deleted teams count as expecting nothing: their rows are moot.
-        expected,
-        actual: actual.filter(({ teamId }) => live.has(teamId)),
-        mappedTeams: scope.mappedTeams,
-        repoNames: scope.repoNames,
-      }),
-    ];
-    for (const mismatch of mismatches) {
-      const operation = permissionOperation(
-        mismatch,
-        labels.get(mismatch.teamId) ?? mismatch.teamId,
-      );
-      discrepancies.push({
-        key: `repo_permission_mismatch|github|${mismatch.teamId}|${mismatch.repoId}`,
-        kind: "repo_permission_mismatch",
-        provider: "github",
-        memberId: null,
-        account: null,
-        target: repoTarget(mismatch.repoId),
-        expected:
-          mismatch.permission === null
-            ? null
-            : { level: mismatch.permission, reasons: [] },
-        actual: null,
-        operations: [operation],
-        delegatedProjectId: null,
-        candidates: [],
-        details: {
-          teamId: mismatch.teamId,
-          teamLabel: labels.get(mismatch.teamId) ?? null,
-          repoName: mismatch.repoName,
-          expected: mismatch.permission,
-          actual: mismatch.own,
-          effective: mismatch.actual,
-        },
-      });
+/** Repository permission mismatches of the stored snapshot, as discrepancies. */
+async function listRepoMismatchDiscrepancies(
+  executor: DatabaseExecutor,
+  targets: readonly TargetState[],
+): Promise<Discrepancy[]> {
+  const [mismatches, kept] = await Promise.all([
+    loadRepoMismatches(executor, targets),
+    loadKeptRepoPermissions(executor),
+  ]);
+  const labels = new Map(
+    targets
+      .filter(({ target }) => target.kind === "github_team")
+      .map((state) => [state.target.id, state.label]),
+  );
+  const discrepancies: Discrepancy[] = [];
+  for (const mismatch of mismatches) {
+    const { teamId, repoId, own, permission } = mismatch;
+    if (isKept(kept, teamId, repoId, own, permission)) {
+      continue;
     }
+    const operation = permissionOperation(
+      mismatch,
+      labels.get(mismatch.teamId) ?? mismatch.teamId,
+    );
+    discrepancies.push({
+      key: `repo_permission_mismatch|github|${mismatch.teamId}|${mismatch.repoId}`,
+      kind: "repo_permission_mismatch",
+      provider: "github",
+      memberId: null,
+      account: null,
+      target: repoTarget(mismatch.repoId),
+      expected:
+        mismatch.permission === null
+          ? null
+          : { level: mismatch.permission, reasons: [] },
+      actual: null,
+      operations: [operation],
+      delegatedProjectId: null,
+      candidates: [],
+      details: {
+        teamId: mismatch.teamId,
+        teamLabel: labels.get(mismatch.teamId) ?? null,
+        repoName: mismatch.repoName,
+        expected: mismatch.permission,
+        actual: mismatch.own,
+        effective: mismatch.actual,
+      },
+    });
   }
 
   return discrepancies;
@@ -582,6 +681,18 @@ function hasKeepException(
   );
 }
 
+/** The current difference of one team and repository, kept or not. */
+export async function findRepoMismatch(
+  targets: readonly TargetState[],
+  teamId: string,
+  repoId: string,
+): Promise<RepoMismatch | undefined> {
+  const mismatches = await loadRepoMismatches(db, targets);
+  return mismatches.find(
+    (mismatch) => mismatch.teamId === teamId && mismatch.repoId === repoId,
+  );
+}
+
 /** Whether a retried repository permission change is still needed. */
 export async function isRepoPermissionStillNeeded(
   operation: PlannedOperation,
@@ -604,7 +715,8 @@ export async function isRepoPermissionStillNeeded(
     return collaborators.length > 0;
   }
   const teamId = operation.grantee.id;
-  const [expected, snapshot, teams] = await Promise.all([
+  const [kept, expected, snapshot, teams] = await Promise.all([
+    loadKeptRepoPermissions(db),
     loadExpectedRepoPermissions(),
     db.select().from(githubTeamRepoPermission),
     db
@@ -626,11 +738,24 @@ export async function isRepoPermissionStillNeeded(
   const own = snapshot.find(
     (row) => row.teamId === teamId && row.repoId === operation.target.id,
   );
+  if (
+    isKept(
+      kept,
+      teamId,
+      operation.target.id,
+      own?.permission ?? null,
+      wanted?.permission ?? null,
+    )
+  ) {
+    return false;
+  }
   if (operation.level === null) {
     // Removal: needed only while the team still holds it and isn't expected to.
     return wanted === undefined && own !== undefined;
   }
-  if (wanted === undefined) {
+  // A queued change for a level no longer expected (e.g. the project was
+  // reopened since) must not run.
+  if (wanted?.permission !== operation.level) {
     return false;
   }
   return (
