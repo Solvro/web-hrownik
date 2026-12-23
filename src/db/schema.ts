@@ -10,4 +10,5 @@ export * from "./schema/api-keys";
 export * from "./schema/recruitment";
 export * from "./schema/access";
 export * from "./schema/knowledge";
+export * from "./schema/budgets";
 export * from "./schema/relations";

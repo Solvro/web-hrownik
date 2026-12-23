@@ -11,6 +11,8 @@ import {
 } from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { deleteRulesForSubject } from "@/lib/access/state";
+import { PROJECT_BUDGET_BLOCKS_DELETE } from "@/lib/budgets/messages";
+import { countProjectBudgetCommitments } from "@/lib/budgets/queries";
 import {
   parseFormDate,
   toFormDate,
@@ -269,6 +271,11 @@ export async function deleteProjectRecord(
   tx: Transaction,
   projectId: string,
 ): Promise<void> {
+  // Entries past the plan are the club's money: the budget goes only while
+  // everything in it is still just planned or rejected.
+  if ((await countProjectBudgetCommitments(projectId, tx)) > 0) {
+    throw new OperationError("conflict", PROJECT_BUDGET_BLOCKS_DELETE);
+  }
   const teams = await tx
     .select({ id: team.id })
     .from(team)

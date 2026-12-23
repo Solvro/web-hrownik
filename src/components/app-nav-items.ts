@@ -6,6 +6,7 @@ import {
   Shapes,
   ShieldCheck,
   Users,
+  Wallet,
 } from "lucide-react";
 import type { ComponentProps, ComponentType } from "react";
 
@@ -45,6 +46,12 @@ export const appNavItems: {
   { href: "/sections", label: "Sekcje", icon: Shapes },
   { href: "/projects", label: "Projekty", icon: FolderKanban },
   { href: "/knowledge", label: "Baza wiedzy", icon: BookOpen },
+  {
+    href: "/budget",
+    label: "Budżet",
+    icon: Wallet,
+    requiredGrant: { resource: "finances", action: "read" },
+  },
   {
     href: "/settings/roles",
     label: "Role i uprawnienia",
