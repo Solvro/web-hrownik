@@ -73,9 +73,6 @@ export default async function MemberProfilePage({
     notFound();
   }
 
-  const allGithubWarnings = await loadGithubMemberWarnings();
-  const githubWarnings = allGithubWarnings[id] ?? [];
-
   const roleAssignments = await db.query.roleAssignment.findMany({
     where: eq(roleAssignment.memberId, id),
     orderBy: desc(roleAssignment.startedAt),
@@ -112,6 +109,12 @@ export default async function MemberProfilePage({
     currentMember === null
       ? null
       : await getMemberPermissions(currentMember.id);
+  const allGithubWarnings = await loadGithubMemberWarnings(id, {
+    teams:
+      permissions !== null &&
+      (permissions.memberId === id || can(permissions, "integrations", "read")),
+  });
+  const githubWarnings = allGithubWarnings[id] ?? [];
   const canManageMembers =
     permissions !== null && can(permissions, "members", "write");
   const canEdit =

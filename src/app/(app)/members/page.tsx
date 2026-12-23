@@ -6,11 +6,15 @@ import { MembersTable } from "@/components/members/members-table";
 import { Button } from "@/components/ui/button";
 import { db } from "@/db";
 import { member } from "@/db/schema/members";
+import { getVisibleDiscrepancies } from "@/lib/access/discrepancies";
 import {
   loadGithubLoginCheck,
   loadGithubMemberWarnings,
 } from "@/lib/access/providers/github-warnings";
-import { getVisibleDiscrepancyCounts } from "@/lib/access/views";
+import {
+  countDiscrepancies,
+  listIntegrationProviders,
+} from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
 import { can, getMemberPermissions } from "@/lib/permissions";
 import { getHigherMemberIds } from "@/lib/roles/authority";
@@ -25,19 +29,26 @@ export default async function MembersPage() {
   const canReadIntegrations =
     permissions !== null && can(permissions, "integrations", "read");
 
+  const discrepancies =
+    permissions === null || listIntegrationProviders().length === 0
+      ? null
+      : await getVisibleDiscrepancies(permissions);
+
   // GitHub data comes from the stored scan only: no GitHub API calls here.
-  const [members, discrepancyCounts, githubLoginCheck, githubWarnings] =
-    await Promise.all([
-      db.query.member.findMany({
-        orderBy: asc(member.fullName),
-        with: {
-          roleAssignments: { with: { roleDefinition: true, section: true } },
-        },
-      }),
-      permissions === null ? null : getVisibleDiscrepancyCounts(permissions),
-      permissions === null ? null : loadGithubLoginCheck(),
-      canReadIntegrations ? loadGithubMemberWarnings() : {},
-    ]);
+  const [members, githubLoginCheck, githubWarnings] = await Promise.all([
+    db.query.member.findMany({
+      orderBy: asc(member.fullName),
+      with: {
+        roleAssignments: { with: { roleDefinition: true, section: true } },
+      },
+    }),
+    permissions === null ? null : loadGithubLoginCheck(),
+    canReadIntegrations
+      ? loadGithubMemberWarnings(undefined, {
+          discrepancies: discrepancies ?? [],
+        })
+      : {},
+  ]);
 
   const canWriteMembers =
     permissions !== null && can(permissions, "members", "write");
@@ -75,7 +86,11 @@ export default async function MembersPage() {
 
       <MembersTable
         bulkEdit={bulkEdit}
-        accessDiscrepancies={discrepancyCounts?.byMember}
+        accessDiscrepancies={
+          discrepancies === null
+            ? undefined
+            : countDiscrepancies(discrepancies).byMember
+        }
         githubLoginCheck={githubLoginCheck}
         githubWarnings={githubWarnings}
         members={members.map((memberRow) => ({

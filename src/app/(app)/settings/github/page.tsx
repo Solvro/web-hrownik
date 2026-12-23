@@ -1,13 +1,13 @@
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import {
+  Building2,
   FolderKanban,
   GitBranch,
-  TriangleAlert,
   UserPlus,
   Users,
 } from "lucide-react";
 import Link from "next/link";
-import { Suspense } from "react";
+import { Suspense, cache } from "react";
 
 import { IntegrationOverviewSection } from "@/components/access/settings/integration-sections";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,12 +15,23 @@ import { db } from "@/db";
 import { externalAccount } from "@/db/schema/access";
 import { githubActivityEvent } from "@/db/schema/github";
 import { member } from "@/db/schema/members";
-import { getVisibleDiscrepancyCounts } from "@/lib/access/views";
+import { getVisibleDiscrepancies } from "@/lib/access/discrepancies";
+import {
+  DISCREPANCY_AREA_LABELS,
+  discrepancyArea,
+} from "@/lib/access/discrepancy-area";
+import type { DiscrepancyArea } from "@/lib/access/discrepancy-area";
 import { getCurrentMember } from "@/lib/current-member";
 import { isRepositoryRegistered } from "@/lib/github-repository-id";
 import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, getMemberPermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
+
+const DISCREPANCY_CARDS = [
+  { area: "org", icon: Building2 },
+  { area: "teams", icon: Users },
+  { area: "repos", icon: GitBranch },
+] as const;
 
 function CountShimmer({ className }: { className?: string }) {
   return (
@@ -42,26 +53,32 @@ export default function GithubSettingsPage() {
         <IntegrationOverviewSection provider="github" />
       </Suspense>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Link href="/settings/github/discrepancies" className="block">
-          <Card size="sm">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <TriangleAlert className="size-4" />
-                Rozbieżności
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-3xl font-bold">
-                <Suspense fallback={<CountShimmer className="h-9 w-12" />}>
-                  <DiscrepancyCount kind="total" />
-                </Suspense>
-              </p>
-              <p className="text-muted-foreground text-sm">
-                do rozstrzygnięcia
-              </p>
-            </CardContent>
-          </Card>
-        </Link>
+        {DISCREPANCY_CARDS.map(({ area, icon: Icon }) => (
+          <Link
+            key={area}
+            href={`/settings/github/discrepancies?area=${area}`}
+            className="block"
+          >
+            <Card size="sm">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Icon className="size-4" />
+                  Rozbieżności: {DISCREPANCY_AREA_LABELS[area].toLowerCase()}
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-3xl font-bold">
+                  <Suspense fallback={<CountShimmer className="h-9 w-12" />}>
+                    <DiscrepancyCount kind={area} />
+                  </Suspense>
+                </p>
+                <p className="text-muted-foreground text-sm">
+                  do rozstrzygnięcia
+                </p>
+              </CardContent>
+            </Card>
+          </Link>
+        ))}
         <Link href="/settings/github/accounts" className="block">
           <Card size="sm">
             <CardHeader>
@@ -224,22 +241,32 @@ async function ReposWithoutTeamCount() {
   return linkedRepos.filter((repo) => repo.teams.length === 0).length;
 }
 
+// One computation for all the tiles of a request.
+const loadDiscrepancies = cache(async () => {
+  const currentMember = await getCurrentMember();
+  if (currentMember === null) {
+    return null;
+  }
+  const permissions = await getMemberPermissions(currentMember.id);
+  return can(permissions, "integrations", "read")
+    ? getVisibleDiscrepancies(permissions, { provider: "github" })
+    : null;
+});
+
 async function DiscrepancyCount({
   kind,
 }: {
-  kind: "total" | "unknown_account";
+  kind: DiscrepancyArea | "unknown_account";
 }) {
-  const currentMember = await getCurrentMember();
-  if (currentMember === null) {
+  const discrepancies = await loadDiscrepancies();
+  if (discrepancies === null) {
     return "—";
   }
-  const permissions = await getMemberPermissions(currentMember.id);
-  if (!can(permissions, "integrations", "read")) {
-    return "—";
-  }
-  const counts = await getVisibleDiscrepancyCounts(permissions, "github");
-  if (counts === null) {
-    return "—";
-  }
-  return kind === "total" ? counts.total : (counts.byKind[kind] ?? 0);
+  // Unknown accounts have their own tile and aren't listed as discrepancies.
+  return discrepancies.filter((discrepancy) =>
+    kind === "unknown_account"
+      ? discrepancy.kind === kind
+      : discrepancy.kind !== "unknown_account" &&
+        discrepancyArea(discrepancy) === kind,
+  ).length;
 }

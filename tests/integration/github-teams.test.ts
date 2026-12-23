@@ -13,6 +13,8 @@ import {
 import { member } from "@/db/schema/members";
 import { project, team, teamMember } from "@/db/schema/projects";
 import { getDiscrepancies } from "@/lib/access/discrepancies";
+import { hasRepoIssue } from "@/lib/access/github-repo-issues";
+import { loadRepoAccess } from "@/lib/access/github-repo-view";
 import {
   commitWithAccessChanges,
   previewAccessChanges,
@@ -23,6 +25,7 @@ import { registerAccessProvider } from "@/lib/access/providers/registry";
 import type { ExecutableOperation } from "@/lib/access/providers/types";
 import type { PlannedOperation } from "@/lib/access/types";
 import * as githubOrg from "@/lib/integrations/github-org";
+import { handleGithubWebhook } from "@/lib/integrations/github-webhooks";
 import { getMemberPermissions } from "@/lib/permissions";
 import type { MemberPermissions } from "@/lib/permissions";
 
@@ -408,6 +411,76 @@ describe("gitHub teams and repositories", () => {
       );
       expect(mismatches).toHaveLength(1);
       expect(mismatches[0].operations[0]).toMatchObject({ level: "maintain" });
+    });
+
+    it("shows expected and actual permissions per repository and marks problems", async () => {
+      addMember(world, 2, "visitor");
+      addTeam(world, 7, "App Backend");
+      addTeam(world, 8, "App Web");
+      const projectRow = await createProject("app");
+      const backend = await createTeam(projectRow.id, "Backend");
+      const web = await createTeam(projectRow.id, "Web");
+      for (const [teamId, githubId] of [
+        [backend.id, "7"],
+        [web.id, "8"],
+      ]) {
+        await insertRule(githubTeam(githubId), {
+          subjectType: "team",
+          subjectId: teamId,
+          level: "member",
+        });
+      }
+      await assignRepo(projectRow.id, backend.id, "Solvro/app", 42, "push");
+      await assignRepo(projectRow.id, web.id, "Solvro/site", 43, "push");
+      world.teamRepos.set(7, new Map([["Solvro/app", "admin"]]));
+      world.teamRepos.set(8, new Map([["Solvro/site", "push"]]));
+      world.repoCollaborators.set("Solvro/site", new Map([[2, "push"]]));
+      await scanGithub();
+
+      const { known, repos } = await loadRepoAccess();
+
+      expect(known).toBe(true);
+      expect(repos["42"].teams).toEqual([
+        expect.objectContaining({
+          label: "App Backend",
+          expected: "push",
+          actual: "admin",
+          mismatch: true,
+        }),
+      ]);
+      expect(repos["43"].teams).toEqual([
+        expect.objectContaining({
+          expected: "push",
+          actual: "push",
+          mismatch: false,
+        }),
+      ]);
+      expect(repos["43"].direct).toEqual([{ name: "@visitor", level: "push" }]);
+      expect([hasRepoIssue(repos["42"]), hasRepoIssue(repos["43"])]).toEqual([
+        true,
+        true,
+      ]);
+      expect(hasRepoIssue({ ...repos["43"], direct: [] })).toBe(false);
+    });
+
+    it("keeps a permission a webhook stored while the scan was reading", async () => {
+      await setupAssigned("push");
+      const read = vi.mocked(githubOrg.listTeamRepos).getMockImplementation();
+      vi.mocked(githubOrg.listTeamRepos).mockImplementation(async (slug) => {
+        const stale = (await read?.(slug)) ?? [];
+        await handleGithubWebhook("team", {
+          action: "added_to_repository",
+          organization: { login: "Solvro" },
+          team: { id: 7 },
+          repository: { id: 42, permissions: { maintain: true } },
+        });
+        return stale;
+      });
+
+      await scanGithub();
+
+      const rows = await db.select().from(githubTeamRepoPermission);
+      expect(rows.map((row) => row.permission)).toEqual(["maintain"]);
     });
 
     it("reports no mismatch when team repositories could not be read", async () => {

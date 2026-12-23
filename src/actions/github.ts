@@ -2,6 +2,7 @@
 
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import * as z from "zod";
 
 import type { Transaction } from "@/db";
@@ -34,6 +35,7 @@ import {
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
 import { insertAccessRule } from "@/lib/access/rules";
 import { getCurrentMember } from "@/lib/current-member";
+import { syncRepositories } from "@/lib/integrations/github-activity";
 import { githubLoginEquals } from "@/lib/integrations/github-members";
 import type { OrgTeam } from "@/lib/integrations/github-org";
 import {
@@ -62,6 +64,21 @@ import { githubLoginSchema } from "@/lib/schemas/github";
 
 const REQUEST_DECIDED_MESSAGE = "Ta prośba została już rozpatrzona.";
 
+/** Fetches the past activity of a just linked repository, like the project form. */
+function backfillAfterResponse(githubRepoId: string) {
+  after(async () => {
+    try {
+      const repos = await db.query.projectRepository.findMany({
+        where: eq(projectRepository.githubRepoId, githubRepoId),
+      });
+      await syncRepositories(repos);
+    } catch (error) {
+      // The link is saved; „Synchronizuj aktywność” on the project retries.
+      console.warn("[github] activity backfill failed:", error);
+    }
+  });
+}
+
 export async function linkRepoToProject(
   githubRepoId: string,
   projectId: string,
@@ -83,6 +100,7 @@ export async function linkRepoToProject(
     githubRepoFullName: orgRepo.fullName,
     githubRepoId,
   });
+  backfillAfterResponse(githubRepoId);
 
   revalidatePath("/settings/github");
   revalidatePath(`/settings/github/repositories`);
@@ -164,6 +182,7 @@ export async function linkRepoToProjectAndTeam(
     approved: accessApprovalsSchema.parse(approved),
     origin: "repository.link",
   });
+  backfillAfterResponse(githubRepoId);
 
   revalidatePath("/settings/github");
   revalidatePath(`/settings/github/repositories`);

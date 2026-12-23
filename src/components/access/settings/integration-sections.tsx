@@ -10,6 +10,7 @@ import { OpenOperationsList } from "@/components/access/open-operations-list";
 import { db } from "@/db";
 import { externalAccount } from "@/db/schema/access";
 import { member } from "@/db/schema/members";
+import type { DiscrepancyArea } from "@/lib/access/discrepancy-area";
 import type { AccessProviderKey } from "@/lib/access/types";
 import {
   listAccessEvents,
@@ -76,8 +77,10 @@ export async function IntegrationOverviewSection({
 /** „Rozbieżności": every visible discrepancy with suggested actions. */
 export async function IntegrationDiscrepanciesSection({
   provider,
+  area = null,
 }: {
   provider: AccessProviderKey;
+  area?: DiscrepancyArea | null;
 }) {
   const permissions = await viewerPermissions();
   if (permissions === null) {
@@ -88,6 +91,8 @@ export async function IntegrationDiscrepanciesSection({
   });
   return (
     <DiscrepancyTable
+      key={area ?? "all"}
+      initialArea={area}
       discrepancies={discrepancies.filter(
         ({ kind }) => kind !== "unknown_account",
       )}

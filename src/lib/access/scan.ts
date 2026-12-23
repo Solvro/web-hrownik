@@ -497,7 +497,7 @@ export async function runAccessScan(
           scanStartedAt,
           now,
         );
-        await provider.persistScan?.(tx, result);
+        await provider.persistScan?.(tx, result, scanStartedAt);
         return {
           ...result.stats,
           accounts: accountIds.size,

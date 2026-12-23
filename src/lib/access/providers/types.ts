@@ -231,7 +231,12 @@ export interface AccessProvider {
    * Stores `ScanResult.extra` (e.g. GitHub team → repo permissions) inside
    * the transaction that publishes the snapshot.
    */
-  persistScan?: (tx: Transaction, result: ScanResult) => Promise<void>;
+  persistScan?: (
+    tx: Transaction,
+    result: ScanResult,
+    /** Rows written since then are newer than what the scan read. */
+    scanStartedAt: Date,
+  ) => Promise<void>;
   /**
    * Whether a retried operation of a kind the core doesn't plan (e.g.
    * `set_target_permission`) is still needed. Defaults to yes.
