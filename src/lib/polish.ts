@@ -73,6 +73,12 @@ export const polishNouns = {
     paucal: "elementy",
     plural: "elementów",
   },
+  pozycja: {
+    singular: "pozycja",
+    paucal: "pozycje",
+    plural: "pozycji",
+    genitiveSingular: "pozycji",
+  },
 } satisfies Record<string, NumericForms>;
 
 export type PolishNoun = keyof typeof polishNouns;

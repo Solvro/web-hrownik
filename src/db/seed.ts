@@ -4,8 +4,10 @@ import { and, eq, inArray, notExists } from "drizzle-orm";
 import { db } from "@/db";
 import { account, user } from "@/db/auth-schema";
 import { boardSettings, boardTerm } from "@/db/schema/boards";
+import { budgetCategory } from "@/db/schema/budgets";
 import { member, memberEmail } from "@/db/schema/members";
 import { env } from "@/env";
+import { defaultBudgetCategories } from "@/lib/budgets/default-categories";
 
 import {
   permissionGrant,
@@ -70,6 +72,8 @@ const ZARZAD_GRANTS = [
   { resource: "roles", action: "write" },
   { resource: "integrations", action: "read" },
   { resource: "integrations", action: "write" },
+  { resource: "finances", action: "read" },
+  { resource: "finances", action: "write" },
 ];
 
 const SEED_BOARD_NAME = "XVIII Zarząd";
@@ -248,6 +252,11 @@ async function seed() {
         roleDefinitionPermissionGroup.permissionGroupId,
       ],
     });
+
+  await db
+    .insert(budgetCategory)
+    .values(defaultBudgetCategories)
+    .onConflictDoNothing();
 
   const adminUser = await seedAdminUser(zarzadGroup.id);
 

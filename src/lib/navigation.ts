@@ -32,6 +32,19 @@ export const staticNavigation: Partial<Record<string, NavigationCrumb[]>> = {
   ],
   "/sections": [{ href: "/sections", label: "Sekcje" }],
   "/boards": [{ href: "/boards", label: "Zarządy" }],
+  "/budget": [{ href: "/budget", label: "Budżet" }],
+  "/budget/projects": [
+    { href: "/budget", label: "Budżet" },
+    { href: "/budget/projects", label: "Budżety projektów" },
+  ],
+  "/budget/categories": [
+    { href: "/budget", label: "Budżet" },
+    { href: "/budget/categories", label: "Kategorie" },
+  ],
+  "/budget/new": [
+    { href: "/budget", label: "Budżet" },
+    { href: "/budget/new", label: "Dodaj pozycję" },
+  ],
   "/settings/roles": [{ href: "/settings/roles", label: "Role i uprawnienia" }],
   "/settings/api-keys": [{ href: "/settings/api-keys", label: "Klucze API" }],
 };

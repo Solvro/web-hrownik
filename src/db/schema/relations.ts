@@ -12,6 +12,7 @@ import {
 } from "./access";
 import { apiKey, apiKeyEndpointStat } from "./api-keys";
 import { boardSettings, boardTerm } from "./boards";
+import { budget, budgetCategory, budgetEntry } from "./budgets";
 import {
   githubActivityEvent,
   projectRepository,
@@ -367,3 +368,29 @@ export const knowledgeArticleTagRelations = relations(
     }),
   }),
 );
+
+export const budgetRelations = relations(budget, ({ one, many }) => ({
+  project: one(project, {
+    fields: [budget.projectId],
+    references: [project.id],
+  }),
+  entries: many(budgetEntry),
+}));
+
+export const budgetCategoryRelations = relations(
+  budgetCategory,
+  ({ many }) => ({
+    entries: many(budgetEntry),
+  }),
+);
+
+export const budgetEntryRelations = relations(budgetEntry, ({ one }) => ({
+  budget: one(budget, {
+    fields: [budgetEntry.budgetId],
+    references: [budget.id],
+  }),
+  category: one(budgetCategory, {
+    fields: [budgetEntry.categoryId],
+    references: [budgetCategory.id],
+  }),
+}));

@@ -813,60 +813,88 @@ Pozostałe decyzje: adres artykułu to tytuł plus losowa końcówka (numerowani
 
 Poza zakresem: historia wersji, załączniki i wgrywanie obrazów, API/MCP dla bazy wiedzy.
 
-### 11.2 Finanse projektów i budżet organizacji
+### 11.2 Finanse projektów i budżet organizacji ✅ zrobione
 
 Zakres:
 
-- Moduł ma zastąpić małe Excelki używane do budżetów, rozliczeń i planowania kosztów.
-- Budżet organizacji obejmuje wpływy i wydatki całego koła.
-- Budżet projektu obejmuje wpływy i wydatki konkretnego projektu.
-- Każda pozycja budżetu rozróżnia plan i wykonanie: kwotę planowaną, kwotę rzeczywistą, datę planowaną, datę realizacji.
-- Wpisy mają kategorie, opis, status i opcjonalny link do faktury, potwierdzenia, dokumentu Drive albo innego załącznika.
-- Kierownicy projektów mogą edytować budżety swoich projektów.
-- Zarząd widzi i edytuje budżet organizacji oraz wszystkie budżety projektowe.
-- Widoki pokazują podsumowania: suma planowanych wpływów, suma planowanych wydatków, wykonanie, różnica względem planu, nierozliczone pozycje.
+- Moduł zastępuje małe Excelki używane do budżetów, rozliczeń i planowania kosztów.
+- Budżet organizacji obejmuje wpływy i wydatki całego koła, osobno na każdy rok kalendarzowy.
+- Budżet projektu obejmuje wpływy i wydatki konkretnego projektu; powstaje razem z pierwszą pozycją.
+- Każda pozycja rozróżnia plan i wykonanie: kwotę planowaną i rzeczywistą, datę planowaną i datę realizacji.
+- Wpisy mają kategorię, opis, status i opcjonalny link (https) do faktury, potwierdzenia lub dokumentu na Drive.
+- Widoki pokazują podsumowania liczone w SQL: planowane wpływy i wydatki, rzeczywiste wpływy i wydatki, różnicę względem planu, dostępne środki i nierozliczone pozycje. Odrzucone pozycje nigdy się nie liczą.
 
-Proponowany model danych:
+Model danych (`src/db/schema/budgets.ts`, migracja `0034_finances_budgets`):
 
 ```
 budget
   id, name
   scope: enum('organization','project')
-  project_id (nullable, fk -> project.id)
-  fiscal_year (nullable)
+  project_id (nullable, unique, fk -> project.id, cascade)
+  fiscal_year (nullable, unique)        -- rok kalendarzowy budżetu koła
+  check: organization <=> fiscal_year bez project_id, project <=> project_id bez fiscal_year
   created_at, updated_at
 
 budget_category
   id, name
   type: enum('income','expense')
+  unique(type, name)
 
 budget_entry
-  id, budget_id -> budget.id
-  category_id -> budget_category.id
+  id, budget_id -> budget.id (cascade)
+  category_id -> budget_category.id (restrict)
   type: enum('income','expense')
   status: enum('planned','approved','incurred','settled','rejected')
   title, description
-  planned_amount, actual_amount
-  planned_at, occurred_at
-  document_url (nullable)
-  created_by_member_id -> member.id
-  updated_by_member_id -> member.id
+  planned_amount, actual_amount          -- bigint, grosze; null = brak
+  planned_at, occurred_at                -- date (YYYY-MM-DD, bez strefy)
+  document_url (nullable, https)
+  approved_at (nullable)                 -- ustawia serwer, gdy finanse akceptują (też od razu rozliczają); czyści powrót do planned/rejected
+  version                                -- rośnie przy każdym zapisie (ochrona przed nieaktualnym formularzem)
+  created_by_member_id, updated_by_member_id -> member.id (set null)
   created_at, updated_at
+  check: kwoty > 0 i jest przynajmniej jedna kwota; jest przynajmniej jedna data
 ```
 
 Trasy:
 
-- `/budget` — budżet organizacji, dostępny dla zarządu i osób finansowych.
-- `/budget/projects` — zbiorczy widok budżetów projektowych.
-- `/projects/[id]/budget` — budżet konkretnego projektu dla zarządu i kierowników projektu.
-- `/projects/[id]/budget/new` — dodanie pozycji budżetowej projektu.
-- `/budget/entries/[id]/edit` — edycja pozycji budżetowej.
+- `/budget?year=` — budżet koła na rok: podsumowanie i lista pozycji (filtry: rodzaj, status, kategoria, okres, tekst; sortowanie; paginacja; eksport CSV bieżącego filtra). Bez budżetu na dany rok: stan pusty z przyciskiem utworzenia (`finances:write`).
+- `/budget/new?year=` — nowa pozycja budżetu koła.
+- `/budget/projects?year=` — budżety projektów obok siebie, ich suma i budżet koła z tego samego roku.
+- `/budget/categories` — kategorie (dodawanie, zmiana nazwy, usuwanie nieużywanych), tylko `finances:write`.
+- `/budget/entries/[id]/edit` — edycja pozycji (dla koła i projektów).
+- `/projects/[id]/budget` i `/projects/[id]/budget/new` — budżet projektu (`[id]` to slug, jak w reszcie tras projektu); na stronie projektu jest link „Budżet” dla osób, które mogą go widzieć.
 
-Otwarte decyzje:
+Uprawnienia (nowy zasób `finances`: `read`, `write`, etykieta „Finanse”; grupa „Zarząd” dostaje oba, także w istniejących bazach przez migrację):
 
-- Czy kwoty mają być tylko w PLN, czy potrzebne są waluty?
-- Czy potrzebny jest workflow akceptacji pozycji przez skarbnika/zarząd przed oznaczeniem jako `approved`?
-- Czy załączniki mają być tylko URL-em do Drive'a, czy pliki mają być uploadowane do aplikacji?
+- Budżet koła widzi i zmienia tylko `finances:read` / `finances:write` (widok: `read` lub `write`).
+- Budżet projektu widzą jego kierownicy (`canManageProject`) i `finances:read`; inni członkowie nie widzą nic, także sum ani tytułów. Pozycje dodaje i zmienia kierownik swojego projektu albo `finances:write`.
+- Reguły statusów (`src/lib/budgets/rules.ts`): kierownik zapisuje pozycję jako `planned` lub `incurred`. `approved`, `settled`, `rejected` ustawia tylko `finances:write`. Kierownik nie edytuje i nie usuwa pozycji `approved`, `settled` ani `rejected`, z jednym wyjątkiem: do `approved` może dopisać rzeczywistą kwotę, datę i dokument, co zmienia ją na `incurred`. Pozycja `incurred` z `approved_at` zostaje zablokowana tak samo: kierownik poprawia tylko kwotę rzeczywistą, datę realizacji i dokument, bez zmiany reszty pól, powrotu do `planned` i usunięcia (reszta pól zostaje bez zmian po stronie serwera; formularz pokazuje je jako zablokowane, a lista i formularz informują o dacie akceptacji). Usunięcie pozycji wymaga aktualnej wersji z listy.
+- Każda operacja (odczyt i zapis) sprawdza uprawnienia na serwerze: `src/lib/budgets/operations.ts`.
+
+Przyjęte wartości domyślne (docs zostawiały je otwarte; łatwo je zmienić):
+
+- Tylko PLN. Kwoty to całkowite grosze (`bigint`), wpisywane po polsku („1 234,56”); jeden przetestowany parser i formater: `src/lib/budgets/money.ts`. Żadnych floatów.
+- Załączniki tylko jako linki https (`document_url`), bez uploadu plików.
+- Zatwierdzanie: według reguł wyżej (kierownik proponuje, zarząd/finanse decydują). Wyjaśnienie jest przy polu statusu w formularzu.
+- Jeden budżet koła na rok kalendarzowy, tworzony na żądanie przez `finances:write`; jeden budżet projektu, tworzony z pierwszą pozycją.
+- Kategorie: startowa lista (wpływy: Granty, Sponsorzy, Środki uczelniane, Zwroty, Inne wpływy; wydatki: Infrastruktura, Wydarzenia, Materiały, Delegacje, Merch, Inne wydatki) w seedzie i w migracji; zarządza nimi `finances:write`; kategorii używanej przez pozycję nie można usunąć, a rodzaj kategorii się nie zmienia.
+- Podsumowania: plan = pozycje bez `rejected`; „rzeczywiste” = `incurred` i `settled`; różnica względem planu = rzeczywiste saldo − planowane saldo; dostępne środki = rzeczywiste saldo − wydatki `approved`, które jeszcze nie zaszły; nierozliczone = liczba pozycji `incurred`.
+- Porównanie projektów z budżetem koła: pozycja projektu liczy się do roku swojej daty realizacji, a bez niej do roku daty planowanej.
+- Dni to zwykłe daty (kolumna `date`), więc rok pozycji nie zależy od strefy czasowej serwera.
+- Eksport CSV: separator `;`, BOM UTF-8 (otwiera się poprawnie w polskim Excelu), do 5000 wierszy; komórki zaczynające się od `=`, `+`, `-`, `@`, tabulatora lub CR dostają apostrof (ochrona przed wstrzykiwaniem formuł; `toCsv` w `src/lib/csv.ts`).
+- Ochrona przed nieaktualnym formularzem: pole `version` pozycji; zapis z przestarzałą wersją kończy się komunikatem „Dane zmieniły się od otwarcia formularza…”.
+- Usuwanie projektu: blokowane, dopóki jego budżet ma pozycje inne niż `planned`/`rejected`; w przeciwnym razie budżet znika razem z projektem (kaskada). Okno potwierdzenia na stronie projektu opisuje obie sytuacje.
+- Kierownik jest rozpoznawany przez `canManageProject`, więc osoba z `projects:write` bez `finances:*` też widzi budżety projektów i ma prawa kierownika.
+- Pozycja nawigacji „Budżet” dla `finances:read` albo `finances:write`. Listy i formularze dostają tylko nazwy kategorii; liczniki użycia (z wszystkich budżetów) widzi wyłącznie menedżer kategorii.
+
+Zostaje otwarte:
+
+- Wiele walut i przeliczanie.
+- Upload plików zamiast linków; historia zmian pozycji (poza ostatnim autorem i datą).
+- Limity kwot, po których kierownik wymaga zatwierdzenia, oraz osobna rola skarbnika.
+- API/MCP dla finansów (pozostałe moduły mają je w `/api/v1`).
+- Powiązanie z faktycznym bilansem konta bankowego koła.
 
 ### 11.3 Agendy i spotkania zarządowe
 
@@ -944,9 +972,6 @@ Do zbadania przed planowaniem szczegółów:
 - Jaki jest faktyczny cel „grupki" w onboardingu?
 - Jakie tech-stacki/template-repo mają być dostępne przy tworzeniu nowego projektu (Faza 9)?
 - Bezpośrednie API Eventownika (Faza 4.2) — wymaga kluczy API/webhooków po stronie Eventownika.
-- Czy moduł finansów ma obsługiwać tylko PLN, czy też wiele walut?
-- Kto formalnie zatwierdza pozycje budżetowe: zarząd, skarbnik, czy kierownik projektu do określonego limitu?
-- Czy dokumenty finansowe mają być przechowywane jako linki do Drive'a, czy jako upload plików do aplikacji?
 - Czy notatki ze spotkań zarządu mają mieć granularną widoczność per punkt agendy, czy wystarczy widoczność całego spotkania?
 - Jaki domyślny poziom dostępu do dysku współdzielonego koła (`writer` / `fileOrganizer`) i czy członkowie honorowi mają go zachować (Faza 7)?
 - Jakie dane ma zawierać `.github-private` (pełna lista członków? kontakty?) i kto z zespołu ma trafiać do sekcji README — wszyscy czy tylko osoby z `show_on_website` (Faza 8)?

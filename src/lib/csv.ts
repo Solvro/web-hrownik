@@ -55,3 +55,25 @@ export function parseDelimitedText(text: string): string[][] {
 
   return rows.filter((cells) => cells.some((cell) => cell.trim() !== ""));
 }
+
+/**
+ * A spreadsheet runs a cell that starts with one of these as a formula, so
+ * text from the database must not be able to start one.
+ */
+export function neutralizeSpreadsheetFormula(cell: string): string {
+  return /^[=+\-@\t\r]/u.test(cell) ? `'${cell}` : cell;
+}
+
+/** Quotes a cell when needed, after neutralizing spreadsheet formulas. */
+export function csvCell(cell: string, delimiter: string): string {
+  const safe = neutralizeSpreadsheetFormula(cell);
+  return safe.includes(delimiter) || /["\n\r]/u.test(safe)
+    ? `"${safe.replaceAll('"', '""')}"`
+    : safe;
+}
+
+export function toCsv(rows: string[][], delimiter = ","): string {
+  return rows
+    .map((row) => row.map((cell) => csvCell(cell, delimiter)).join(delimiter))
+    .join("\r\n");
+}

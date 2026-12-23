@@ -205,6 +205,7 @@ export function canEditOwnProfile(
 export function filterNavItems<
   T extends {
     requiredGrant?: { resource: PermissionResourceKey; action: string };
+    orGrant?: { resource: PermissionResourceKey; action: string };
   },
 >(permissions: MemberPermissions | null, items: readonly T[]): T[] {
   return items.filter((item) => {
@@ -214,10 +215,9 @@ export function filterNavItems<
     if (permissions === null) {
       return false;
     }
-    return can(
-      permissions,
-      item.requiredGrant.resource,
-      item.requiredGrant.action,
+    return [item.requiredGrant, item.orGrant].some(
+      (grant) =>
+        grant !== undefined && can(permissions, grant.resource, grant.action),
     );
   });
 }

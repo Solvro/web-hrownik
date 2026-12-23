@@ -169,3 +169,21 @@ export const projectReportReviewEnum = pgEnum("project_report_review", [
   "accepted",
   "returned",
 ]);
+
+export const budgetScopeEnum = pgEnum("budget_scope", [
+  "organization",
+  "project",
+]);
+
+export const budgetEntryTypeEnum = pgEnum("budget_entry_type", [
+  "income",
+  "expense",
+]);
+
+export const budgetEntryStatusEnum = pgEnum("budget_entry_status", [
+  "planned",
+  "approved",
+  "incurred",
+  "settled",
+  "rejected",
+]);

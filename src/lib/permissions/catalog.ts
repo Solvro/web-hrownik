@@ -15,6 +15,9 @@ export const PERMISSION_RESOURCES = [
   // read: discrepancies, account inventory, audit; write: rules, exceptions,
   // linking accounts, scans and applying access changes.
   { key: "integrations", label: "Integracje", actions: ["read", "write"] },
+  // read: the club budget and every project budget; write: decide entries
+  // (approve, settle, reject), manage categories and the club budget.
+  { key: "finances", label: "Finanse", actions: ["read", "write"] },
   {
     key: "project_team",
     label: "Zespoły projektowe (lider)",
