@@ -207,7 +207,11 @@ describe("the public team endpoint", () => {
 
   it("lists only public, active projects", async () => {
     const { data } = await load();
-    expect(data.projects.map(({ slug }) => slug)).toEqual(["otwarty"]);
+    // Other test files leave their own projects behind.
+    const slugs = data.projects.map(({ slug }) => slug);
+    expect(slugs).toContain("otwarty");
+    expect(slugs).not.toContain("wewnetrzny");
+    expect(slugs).not.toContain("zamkniety");
   });
 
   it("lets a member withdraw and give consent, but not for someone else", async () => {

@@ -14,6 +14,7 @@ import { ProjectActivityPanel } from "@/components/projects/project-activity-pan
 import { ProjectClosingSection } from "@/components/projects/project-closing-section";
 import { ProjectLinkPills } from "@/components/projects/project-link-pills";
 import { TeamPanel } from "@/components/projects/team-panel";
+import { ReadmeCard } from "@/components/publishing/readme-card";
 import { ProjectStatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -476,6 +477,13 @@ export default async function ProjectPage({
       {knowledgeViewer === null ? null : (
         <ProjectKnowledgeCard actor={knowledgeViewer} projectId={projectId} />
       )}
+      {canManage && currentMember !== null ? (
+        <ReadmeCard
+          memberId={currentMember.id}
+          projectId={projectId}
+          autoUpdate={projectRow.readmeAutoUpdate}
+        />
+      ) : null}
 
       <Card size="sm">
         <CardHeader>

@@ -733,7 +733,17 @@ Konfiguracja wykorzystuje `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG
 - `GET /api/v1/public/team` (klucz API): aktywny zarząd, sekcje z obecnymi członkami i publiczne aktywne projekty z zespołami. Tylko osoby ze zgodą i o statusie innym niż `inactive`; pola z jawnej listy (`src/lib/publishing/public-team.ts`).
 - Powiadomienia o zmianach (`src/lib/publishing/{triggers,notify}.ts`): `WEBSITE_REVALIDATE_URL` + `WEBSITE_REVALIDATE_SECRET` i `DOCS_REPOSITORY`, z debounce w pamięci procesu.
 
-**Zostaje:** zmiany w repozytoriach strony i docs (8.3, 8.4) oraz miejsce na zdjęcia po odejściu od Directusa.
+**Zrobione (8.1 i 8.2):**
+
+- Silnik markerów (`src/lib/publishing/{markers,render,github-files,publications}.ts`): podmienia tylko treść między markerami, błędne markery zgłasza, pliku bez markerów nie dotyka. Commit przez Contents API z SHA blobu (jedna ponowna próba po 409), a przy chronionej gałęzi jeden PR z `hrownik/team-section`.
+- Zgody: imię, nazwisko i role tylko dla `show_on_website`; pozostali z połączonym kontem GitHub widnieją jako login; reszta i osoby `inactive` są pomijane. Zakończony projekt ma dopisek.
+- Karta „README" na stronie projektu (zarząd i liderzy): stan repozytoriów, podgląd diffu, publikacja i przełącznik „Aktualizuj automatycznie" (`project.readme_auto_update`, domyślnie wyłączony).
+- `/settings/github/publishing` (`integrations:write`): profil organizacji w `.github` i `.github-private`, tylko ręcznie. Lista członków trafia wyłącznie do repozytorium, które GitHub w chwili publikacji zgłasza jako prywatne, i obejmuje wszystkich poza `inactive`.
+- `publication_target`: ostatni commit/PR, błąd i czas na repozytorium, widoczność repozytorium i kto jest wymieniony w pliku.
+- Publiczne repozytorium niepublicznego projektu pokazuje tylko osoby ze zgodą (nieznaną widoczność traktujemy jak publiczną).
+- Wycofanie zgody, status `inactive` i usunięcie członka aktualizują wcześniej opublikowane sekcje także przy wyłączonej automatyce; nieudane usunięcie jest widoczne na stronie. Zmienione sekcje mają oznaczenie „Nieaktualne".
+
+**Zostaje:** zmiany w repozytoriach strony i docs (8.3, 8.4), miejsce na zdjęcia po odejściu od Directusa i nadanie aplikacji GitHub uprawnień Contents oraz Pull requests (zapis). Commity HRownika pojawiają się w aktywności projektu jak commity innych botów.
 
 Pozostała część issue #11 („Dodatkowe miejsca do synchronizacji") i issue [#63](https://github.com/Solvro/web-hrownik/issues/63). HRownik przestaje być kopią Directusa — staje się źródłem dla strony i dokumentacji. Dwa kierunki: **HRownik pcha** treść do repozytoriów, **strona i docs pobierają** dane z API HRownika.
 

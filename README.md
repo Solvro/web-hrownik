@@ -94,7 +94,7 @@ Enable the **Server Members** privileged intent. Permissions: View Channels, Cre
 ### GitHub App
 
 - Organization permissions: Members (read and write) and Projects (read, for connecting a project to a GitHub Project; read and write if `GITHUB_REPORTS_PROJECT_NUMBER` is set).
-- Repository permissions: Administration (read and write, for team repository permissions), Contents, Issues, Pull requests and Metadata (read). `GITHUB_REPORTS_REPOSITORY` additionally needs Issues (read and write). GitHub's Administration write permission also allows deleting repositories. HRownik never does that; it needs the permission only to set team permissions.
+- Repository permissions: Administration (read and write, for team repository permissions), Contents (read and write, to publish team sections and to dispatch the docs build), Pull requests (read and write, for protected default branches), Issues and Metadata (read). `GITHUB_REPORTS_REPOSITORY` additionally needs Issues (read and write). GitHub's Administration write permission also allows deleting repositories. HRownik never does that; it needs the permission only to set team permissions.
 - Webhook URL `<NEXT_PUBLIC_APP_URL>/api/v1/webhooks/github` with the secret from `GITHUB_WEBHOOK_SECRET`. Subscribe to: organization, membership, team, member, repository, installation, installation_repositories, push, pull_request and issues.
 - Callback URL (user authorization): `<NEXT_PUBLIC_APP_URL>/api/v1/github/oauth/callback`.
 
@@ -112,6 +112,23 @@ Optionally, HRownik says when this data changes (both are off while unset, failu
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WEBSITE_REVALIDATE_URL`, `WEBSITE_REVALIDATE_SECRET` | `POST` to the URL with `Authorization: Bearer <secret>` and `{"event":"hrownik-data-changed"}`.                                                                 |
 | `DOCS_REPOSITORY`                                     | `owner/repo` receiving a `repository_dispatch` of type `hrownik-data-changed`. The GitHub App needs **Contents: read and write** and access to that repository. |
+
+#### Sections in READMEs
+
+HRownik rewrites only what is between a pair of markers; the rest of the file stays as it is. Files without markers are never written, and broken (missing, repeated or reversed) markers are reported instead of fixed. Markers inside code blocks are ignored.
+
+| Markers                                                                    | Where                                                 | Content                                                   |
+| -------------------------------------------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------- |
+| `<!-- hrownik-team-section-start -->`, `<!-- hrownik-team-section-end -->` | a project repository's README                         | the project's teams                                       |
+| `hrownik-board-section` (`-start`, `-end`)                                 | `profile/README.md` in `.github` or `.github-private` | the active board                                          |
+| `hrownik-projects-section`                                                 | `profile/README.md` in `.github` or `.github-private` | public projects                                           |
+| `hrownik-members-section`                                                  | `profile/README.md` in `.github-private` only         | everyone who hasn't left, whatever they agreed to publish |
+
+Names and roles appear only for members who agreed to be published; others with a linked GitHub account appear as their login, the rest are left out. A public repository of a project that isn't public shows only the members who agreed.
+
+Withdrawing consent, becoming inactive or being deleted updates the sections published earlier even with automatic updates off; what could not be removed stays listed on the publishing page. A members list found in a repository that became public is emptied at the next publication.
+
+Project sections are published from the project page (with a diff preview), and after changes when „Aktualizuj automatycznie” is on (off by default). The organization profile is published by hand from **Ustawienia → GitHub → Publikowanie**. When the default branch refuses the commit, HRownik opens one pull request from the branch `hrownik/team-section`.
 
 ### Cron
 

@@ -11,9 +11,9 @@ const FULL: InstallationHealth = {
   permissions: {
     members: "write",
     administration: "write",
-    contents: "read",
+    contents: "write",
     issues: "read",
-    pull_requests: "read",
+    pull_requests: "write",
     metadata: "read",
   },
   repositorySelection: "all",

@@ -260,6 +260,13 @@
       "when": 1798004655434,
       "tag": "0036_member_show_on_website",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798004677445,
+      "tag": "0037_readme_publishing",
+      "breakpoints": true
     }
   ]
 }
