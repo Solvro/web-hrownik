@@ -3,6 +3,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Check,
   FileWarning,
+  Globe,
   Plus,
   Save,
   Sparkles,
@@ -25,7 +26,6 @@ import {
 import { useAccessConfirmedSubmit } from "@/components/access/use-access-confirmed-submit";
 import { MultiSelect } from "@/components/multi-select";
 import { CreateRepositoryDialog } from "@/components/projects/create-repository-dialog";
-import type { RepositoryTemplateOption } from "@/components/projects/create-repository-dialog";
 import { useGithubTeamsConfirm } from "@/components/projects/use-github-teams-confirm";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -67,9 +67,11 @@ import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import type { ProjectFormValues } from "@/lib/schemas/projects";
 import { projectFormWithDatesSchema } from "@/lib/schemas/projects";
 import {
+  REPOSITORY_CHECK_FAILED_PREFIX,
   defaultRepositoryVisibility,
   newRepositoryVisibilityLabels,
 } from "@/lib/schemas/repositories";
+import type { NewRepositoryValues } from "@/lib/schemas/repositories";
 import { showActionError } from "@/lib/show-action-error";
 
 function slugify(value: string) {
@@ -94,7 +96,7 @@ export function ProjectForm({
   projectRoleDefinitions = [],
   defaultValues,
   canCreateGithubTeams = false,
-  newRepositoryTemplates = null,
+  canCreateRepository = false,
 }: (
   | { mode?: "create"; assignmentAccess?: never }
   | { mode: "edit"; assignmentAccess: RoleAssignmentAccess }
@@ -115,10 +117,7 @@ export function ProjectForm({
   /** Offer creating the project's GitHub teams when adding it. */
   canCreateGithubTeams?: boolean;
   /** Offer creating a repository when adding the project (the board only). */
-  newRepositoryTemplates?: {
-    templates: RepositoryTemplateOption[];
-    failed: boolean;
-  } | null;
+  canCreateRepository?: boolean;
 }) {
   const router = useRouter();
   const githubTeams = useGithubTeamsConfirm();
@@ -164,10 +163,15 @@ export function ProjectForm({
   const status = form.watch("status");
   const selectedRepoIds = form.watch("repositoryIds");
   const newRepository = form.watch("newRepository");
+  const visibility = form.watch("visibility");
   // Confirmed in the dialog; the server compares it with what it would create.
   const [repositoryFingerprint, setRepositoryFingerprint] = useState<
     string | null
   >(null);
+  // Why saving was refused because of the new repository; cleared by changing it.
+  const [repositoryRefusal, setRepositoryRefusal] = useState<string | null>(
+    null,
+  );
   const suggestedRepoOptions = repoOptions.filter(
     (repo) =>
       !selectedRepoIds.includes(repo.value) &&
@@ -198,6 +202,12 @@ export function ProjectForm({
     listedProjects.some((entry) => entry.value === linkedGithubProject.value)
       ? listedProjects
       : [linkedGithubProject, ...listedProjects];
+
+  function collectRepository(values: NewRepositoryValues, fingerprint: string) {
+    setRepositoryFingerprint(fingerprint);
+    setRepositoryRefusal(null);
+    form.setValue("newRepository", values, { shouldDirty: true });
+  }
 
   async function onSubmit(values: ProjectFormValues) {
     try {
@@ -266,6 +276,14 @@ export function ProjectForm({
       // A taken slug belongs next to the field.
       if (refusalMessage(error) === PROJECT_SLUG_TAKEN_MESSAGE) {
         form.setError("slug", { message: PROJECT_SLUG_TAKEN_MESSAGE });
+        return;
+      }
+      const refusal = refusalMessage(error);
+      if (
+        refusal?.startsWith(REPOSITORY_CHECK_FAILED_PREFIX) === true &&
+        form.getValues("newRepository") !== undefined
+      ) {
+        setRepositoryRefusal(refusal);
         return;
       }
       showActionError(error);
@@ -622,55 +640,95 @@ export function ProjectForm({
               </Field>
             )}
           />
-          {mode === "create" && newRepositoryTemplates !== null ? (
+          {mode === "create" && canCreateRepository ? (
             <Field>
               <FieldLabel>Nowe repozytorium</FieldLabel>
               {newRepository === undefined ? (
                 <div>
                   <CreateRepositoryDialog
                     mode="collect"
-                    templates={newRepositoryTemplates.templates}
-                    templatesFailed={newRepositoryTemplates.failed}
+                    projectVisibility={visibility}
                     defaultName={slug}
-                    defaultVisibility={defaultRepositoryVisibility(
-                      form.watch("visibility"),
-                    )}
-                    onConfirmed={(values, fingerprint) => {
-                      setRepositoryFingerprint(fingerprint);
-                      form.setValue("newRepository", values, {
-                        shouldDirty: true,
-                      });
-                    }}
+                    defaultVisibility={defaultRepositoryVisibility(visibility)}
+                    onConfirmed={collectRepository}
                   />
                 </div>
               ) : (
-                <div className="flex items-center gap-2 rounded-md border p-2 text-sm">
-                  <span className="min-w-0 flex-1 wrap-anywhere">
-                    Powstanie repozytorium {newRepository.name} (
-                    {newRepositoryVisibilityLabels[
-                      newRepository.visibility
-                    ].toLowerCase()}
-                    ).
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setRepositoryFingerprint(null);
-                      form.setValue("newRepository", undefined, {
-                        shouldDirty: true,
-                      });
-                    }}
-                  >
-                    <X aria-hidden="true" data-icon="inline-start" />
-                    Usuń
-                  </Button>
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm">
+                    <span className="min-w-0 flex-1 wrap-anywhere">
+                      Powstanie repozytorium {newRepository.name} (
+                      {newRepositoryVisibilityLabels[
+                        newRepository.visibility
+                      ].toLowerCase()}
+                      {newRepository.templateId === ""
+                        ? ", puste z README"
+                        : ", z szablonu"}
+                      ).
+                    </span>
+                    <CreateRepositoryDialog
+                      mode="collect"
+                      triggerLabel="Popraw"
+                      projectVisibility={visibility}
+                      initialValues={newRepository}
+                      defaultName={slug}
+                      defaultVisibility={defaultRepositoryVisibility(
+                        visibility,
+                      )}
+                      onConfirmed={collectRepository}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setRepositoryFingerprint(null);
+                        setRepositoryRefusal(null);
+                        form.setValue("newRepository", undefined, {
+                          shouldDirty: true,
+                        });
+                      }}
+                    >
+                      <X aria-hidden="true" data-icon="inline-start" />
+                      Usuń
+                    </Button>
+                  </div>
+                  {visibility === "internal" &&
+                  newRepository.visibility === "public" ? (
+                    <Alert variant="warning">
+                      <Globe />
+                      <AlertTitle>
+                        Publiczne repozytorium wewnętrznego projektu
+                      </AlertTitle>
+                      <AlertDescription>
+                        Każdy w internecie zobaczy zawartość repozytorium, choć
+                        projekt jest wewnętrzny.
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
+                  {repositoryRefusal === null ? null : (
+                    <Alert variant="destructive">
+                      <FileWarning />
+                      <AlertTitle>Projekt nie został zapisany</AlertTitle>
+                      <AlertDescription>
+                        {repositoryRefusal.replace(
+                          REPOSITORY_CHECK_FAILED_PREFIX,
+                          "",
+                        )}{" "}
+                        Popraw repozytorium albo je usuń, a potem zapisz projekt
+                        jeszcze raz. Wpisane dane projektu zostały.
+                      </AlertDescription>
+                    </Alert>
+                  )}
                 </div>
               )}
               <FieldDescription>
-                Powstanie dopiero po zapisaniu projektu. Gdy GitHub odmówi,
-                projekt i tak zostanie zapisany.
+                Repozytorium powstanie po zapisaniu projektu, ale przed zapisem
+                sprawdzamy jeszcze raz nazwę i szablon. Jeśli kontrola się nie
+                powiedzie, projekt się nie zapisze, dopóki nie poprawisz
+                repozytorium albo go nie usuniesz. Jeśli GitHub odmówi dopiero
+                po zapisie, projekt zostanie, a repozytorium utworzysz na jego
+                stronie.
               </FieldDescription>
             </Field>
           ) : null}

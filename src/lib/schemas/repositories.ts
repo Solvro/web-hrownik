@@ -5,6 +5,30 @@ import { teamRepositoryPermissionSchema } from "@/lib/schemas/github";
 export const REPOSITORY_NAME_TAKEN_MESSAGE =
   "Repozytorium o tej nazwie już istnieje w organizacji. Wybierz inną nazwę.";
 
+const RENAMED_PREFIX = "Nazwa ";
+
+/** The name leads to a repository that was renamed or moved. */
+export function repositoryRenamedMessage(
+  name: string,
+  currentFullName: string,
+) {
+  return `${RENAMED_PREFIX}${name} prowadzi do repozytorium ${currentFullName}, które zostało przemianowane lub przeniesione. Użycie jej zepsułoby stare linki, więc wybierz inną nazwę.`;
+}
+
+/** Refusals that belong next to the name field. */
+export function isRepositoryNameRefusal(message: string | null): boolean {
+  return (
+    message !== null &&
+    (message === REPOSITORY_NAME_TAKEN_MESSAGE ||
+      (message.startsWith(RENAMED_PREFIX) &&
+        message.includes(" prowadzi do repozytorium ")))
+  );
+}
+
+/** Starts the refusal of a failed check before a new project is saved. */
+export const REPOSITORY_CHECK_FAILED_PREFIX =
+  "Projekt nie został zapisany, bo nowego repozytorium nie da się utworzyć. ";
+
 const NAME_PATTERN = /^[\w.-]+$/;
 
 /** GitHub's rules for a repository name, as far as they can be checked offline. */
@@ -47,7 +71,12 @@ export const newRepositoryTeamSchema = z.object({
 /** What the person chose; the server turns it into a plan and checks it again. */
 export const newRepositorySchema = z.object({
   name: repositoryNameSchema,
-  description: z.string().trim().max(350),
+  // One line: GitHub refuses control characters, and the summary shows what is sent.
+  description: z
+    .string()
+    .trim()
+    .max(350)
+    .transform((value) => value.replaceAll(/[\s\p{Cc}]+/gu, " ").trim()),
   visibility: newRepositoryVisibilitySchema,
   /** Numeric GitHub id of a template repository; "" is an empty repository with a README. */
   templateId: z.string().trim().regex(/^\d*$/),

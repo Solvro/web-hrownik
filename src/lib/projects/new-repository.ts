@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 
 import { db } from "@/db";
 import { projectRepository } from "@/db/schema/github";
-import { team } from "@/db/schema/projects";
+import { project, team } from "@/db/schema/projects";
 import { recordAccessEvent } from "@/lib/access/audit";
 import type { Actor } from "@/lib/actor";
 import { assertActorCan } from "@/lib/actor";
@@ -14,14 +14,15 @@ import {
 } from "@/lib/integrations/github";
 import {
   createOrgRepository,
+  findOrgRepository,
   generateOrgRepository,
   listTemplateRepositories,
-  orgRepositoryExists,
 } from "@/lib/integrations/github-create-repo";
 import { OperationError } from "@/lib/operation-error";
 import {
   REPOSITORY_NAME_TAKEN_MESSAGE,
   newRepositorySchema,
+  repositoryRenamedMessage,
 } from "@/lib/schemas/repositories";
 import type { NewRepositoryVisibility } from "@/lib/schemas/repositories";
 
@@ -74,8 +75,27 @@ export async function planNewRepository(
   const values = parsed.data;
   const org = getGithubOrgName() ?? "";
 
-  if (await orgRepositoryExists(values.name)) {
-    throw new OperationError("conflict", REPOSITORY_NAME_TAKEN_MESSAGE, "name");
+  // Before anything is asked of GitHub.
+  if (projectId !== null) {
+    const [found] = await db
+      .select({ id: project.id })
+      .from(project)
+      .where(eq(project.id, projectId))
+      .limit(1);
+    if ((found as typeof found | undefined) === undefined) {
+      throw new OperationError("not_found", "Nie znaleziono projektu.");
+    }
+  }
+
+  const current = await findOrgRepository(values.name);
+  if (current !== null) {
+    throw new OperationError(
+      "conflict",
+      current.toLowerCase() === `${org}/${values.name}`.toLowerCase()
+        ? REPOSITORY_NAME_TAKEN_MESSAGE
+        : repositoryRenamedMessage(values.name, current),
+      "name",
+    );
   }
 
   let template: NewRepositoryPlan["template"] = null;
@@ -228,7 +248,7 @@ export async function createProjectRepository(
 }
 
 /** Templates for the form; GitHub being unreachable only leaves the empty repository. */
-export async function loadRepositoryTemplates(): Promise<{
+export async function loadRepositoryTemplates(actor: Actor): Promise<{
   templates: {
     id: string;
     fullName: string;
@@ -237,6 +257,7 @@ export async function loadRepositoryTemplates(): Promise<{
   }[];
   failed: boolean;
 }> {
+  assertCanCreate(actor);
   try {
     const found = await listTemplateRepositories();
     return {

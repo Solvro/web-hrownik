@@ -43,6 +43,7 @@ import type { ProjectStatusValue } from "@/lib/projects/mutations";
 import {
   STALE_REPOSITORY_PLAN_MESSAGE,
   createProjectRepository,
+  loadRepositoryTemplates,
   planNewRepository,
 } from "@/lib/projects/new-repository";
 import type {
@@ -80,6 +81,7 @@ import type {
   TeamMemberDetailsFormValues,
   assignProjectMemberToTeamSchema,
 } from "@/lib/schemas/projects";
+import { REPOSITORY_CHECK_FAILED_PREFIX } from "@/lib/schemas/repositories";
 import type { NewRepositoryValues } from "@/lib/schemas/repositories";
 
 async function requireProjectManager(projectId: string): Promise<Actor> {
@@ -146,9 +148,23 @@ export async function createProject(
   }
   if (newRepository !== undefined) {
     // Refused before anything is saved: the confirmed plan must still hold.
-    const plan = await planNewRepository(actor, null, newRepository);
-    if (plan.fingerprint !== newRepositoryFingerprint) {
-      throw new OperationError("conflict", STALE_REPOSITORY_PLAN_MESSAGE);
+    try {
+      const plan = await planNewRepository(actor, null, newRepository);
+      if (plan.fingerprint !== newRepositoryFingerprint) {
+        throw new OperationError("conflict", STALE_REPOSITORY_PLAN_MESSAGE);
+      }
+    } catch (error) {
+      if (error instanceof OperationError) {
+        throw new OperationError(
+          error.code,
+          `${REPOSITORY_CHECK_FAILED_PREFIX}${error.message}`,
+        );
+      }
+      console.warn("[github] checking the new repository failed:", error);
+      throw new OperationError(
+        "conflict",
+        `${REPOSITORY_CHECK_FAILED_PREFIX}GitHub nie odpowiedział. Spróbuj ponownie za chwilę.`,
+      );
     }
   }
   const { result } = await commitChange(change, {});
@@ -183,6 +199,12 @@ export async function createProject(
   revalidatePath("/projects");
   revalidatePath("/settings/github", "layout");
   return { redirectTo, githubNotices, createdRepository };
+}
+
+/** The templates for the dialog, read when it opens. */
+export async function listRepositoryTemplates() {
+  const actor = await requireCurrentActor();
+  return loadRepositoryTemplates(actor);
 }
 
 /** What creating a repository would do on GitHub; changes nothing. */

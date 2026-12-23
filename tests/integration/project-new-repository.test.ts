@@ -6,6 +6,7 @@ import {
   assignRepoToTeams,
   createNewProjectRepository,
   createProject,
+  listRepositoryTemplates,
   previewAssignRepoToTeams,
   previewNewRepository,
 } from "@/actions/projects";
@@ -21,7 +22,11 @@ import { githubAccessProvider } from "@/lib/access/providers/github";
 import { registerAccessProvider } from "@/lib/access/providers/registry";
 import * as createRepo from "@/lib/integrations/github-create-repo";
 import * as githubOrg from "@/lib/integrations/github-org";
-import { REPOSITORY_NAME_TAKEN_MESSAGE } from "@/lib/schemas/repositories";
+import { OperationError } from "@/lib/operation-error";
+import {
+  REPOSITORY_CHECK_FAILED_PREFIX,
+  REPOSITORY_NAME_TAKEN_MESSAGE,
+} from "@/lib/schemas/repositories";
 import type { NewRepositoryValues } from "@/lib/schemas/repositories";
 
 import { githubTeam } from "../fixtures/access";
@@ -87,13 +92,14 @@ const TEMPLATE = {
 
 let world: FakeOrgWorld;
 let templates = [TEMPLATE];
-let existing = new Set<string>();
+/** Lower-cased name → the full name it leads to now. */
+let existing = new Map<string, string>();
 let nextRepoId = 5000;
 
 const make = async (name: string) => {
   await Promise.resolve();
   nextRepoId += 1;
-  existing.add(name.toLowerCase());
+  existing.set(name.toLowerCase(), `Solvro/${name}`);
   world.repoIds.set(`Solvro/${name}`, nextRepoId);
   return {
     id: nextRepoId,
@@ -107,9 +113,9 @@ function installGithubRepos() {
     // eslint-disable-next-line @typescript-eslint/require-await
     async () => templates,
   );
-  vi.mocked(createRepo.orgRepositoryExists).mockImplementation(
+  vi.mocked(createRepo.findOrgRepository).mockImplementation(
     // eslint-disable-next-line @typescript-eslint/require-await
-    async (name) => existing.has(name.toLowerCase()),
+    async (name) => existing.get(name.toLowerCase()) ?? null,
   );
   vi.mocked(createRepo.createOrgRepository).mockImplementation(async (input) =>
     make(input.name),
@@ -172,10 +178,12 @@ describe("creating a repository for a project", () => {
     await db.delete(githubTeamRepoPermission);
     current.memberId = "";
     templates = [TEMPLATE];
-    existing = new Set();
+    existing = new Map();
     world = createWorld();
     installFakeGithubOrg(world, vi.mocked(githubOrg));
     registerAccessProvider(githubAccessProvider);
+    vi.mocked(createRepo.findOrgRepository).mockReset();
+    vi.mocked(createRepo.listTemplateRepositories).mockReset();
     vi.mocked(createRepo.createOrgRepository).mockReset();
     vi.mocked(createRepo.generateOrgRepository).mockReset();
     installGithubRepos();
@@ -194,6 +202,24 @@ describe("creating a repository for a project", () => {
       expect(createRepo.createOrgRepository).not.toHaveBeenCalled();
     });
 
+    it("lists templates only for the board, when the dialog asks", async () => {
+      const projectRow = await insertProject();
+      expect(await listRepositoryTemplates()).toMatchObject({
+        failed: false,
+        templates: [{ id: "77", fullName: "Solvro/web-template" }],
+      });
+      current.memberId = await createProjectLeader(projectRow.id);
+      await expect(listRepositoryTemplates()).rejects.toThrow("tylko zarząd");
+      vi.mocked(createRepo.listTemplateRepositories).mockRejectedValueOnce(
+        new Error("down"),
+      );
+      current.memberId = "";
+      expect(await listRepositoryTemplates()).toEqual({
+        templates: [],
+        failed: true,
+      });
+    });
+
     it("refuses a member without any grants", async () => {
       const projectRow = await insertProject();
       current.memberId = await createMemberWithoutGrants();
@@ -210,16 +236,43 @@ describe("creating a repository for a project", () => {
         await expect(
           previewNewRepository(projectRow.id, values({ name })),
         ).rejects.toThrow();
-        expect(createRepo.orgRepositoryExists).not.toHaveBeenCalled();
+        expect(createRepo.findOrgRepository).not.toHaveBeenCalled();
       },
     );
 
     it("refuses a name that is already taken, however it is cased", async () => {
       const projectRow = await insertProject();
-      existing.add("taken");
+      existing.set("taken", "Solvro/taken");
       await expect(
         previewNewRepository(projectRow.id, values({ name: "Taken" })),
       ).rejects.toThrow(REPOSITORY_NAME_TAKEN_MESSAGE);
+    });
+
+    it("refuses a name that leads to a renamed repository, naming it", async () => {
+      const projectRow = await insertProject();
+      existing.set("old-name", "Solvro/new-name");
+      await expect(
+        previewNewRepository(projectRow.id, values({ name: "old-name" })),
+      ).rejects.toThrow(
+        /Nazwa old-name prowadzi do repozytorium Solvro\/new-name/,
+      );
+    });
+
+    it("refuses a project that no longer exists before asking GitHub", async () => {
+      await expect(
+        previewNewRepository(randomUUID(), values()),
+      ).rejects.toThrow("Nie znaleziono projektu.");
+      expect(createRepo.findOrgRepository).not.toHaveBeenCalled();
+      expect(createRepo.listTemplateRepositories).not.toHaveBeenCalled();
+    });
+
+    it("keeps the description to one line", async () => {
+      const projectRow = await insertProject();
+      const plan = await previewNewRepository(
+        projectRow.id,
+        values({ description: " Pierwsza\r\n\n  druga\tlinia \u0000 koniec " }),
+      );
+      expect(plan.description).toBe("Pierwsza druga linia koniec");
     });
 
     it("refuses a template that is no longer one, and a foreign team", async () => {
@@ -451,6 +504,41 @@ describe("creating a repository for a project", () => {
           { newRepositoryFingerprint: plan.fingerprint },
         ),
       ).rejects.toThrow("Plan się zmienił");
+      expect(
+        await db.query.project.findFirst({ where: eq(project.slug, slug) }),
+      ).toBeUndefined();
+    });
+
+    it("passes the may-exist warning of a lost response to the notices", async () => {
+      const slug = unique("np");
+      const newRepository = values({ name: slug });
+      const plan = await previewNewRepository(null, newRepository);
+      vi.mocked(createRepo.createOrgRepository).mockRejectedValueOnce(
+        new OperationError(
+          "conflict",
+          "Repozytorium Solvro/x mogło jednak powstać (https://github.com/Solvro/x).",
+        ),
+      );
+      const result = await createProject(
+        { ...projectInput(slug), newRepository },
+        { newRepositoryFingerprint: plan.fingerprint },
+      );
+      expect(result.githubNotices).toEqual([
+        "Repozytorium Solvro/x mogło jednak powstać (https://github.com/Solvro/x).",
+      ]);
+    });
+
+    it("refuses the save, saving nothing, when the check fails", async () => {
+      const slug = unique("np");
+      const newRepository = values({ name: slug });
+      const plan = await previewNewRepository(null, newRepository);
+      existing.set(slug, `Solvro/${slug}`);
+      await expect(
+        createProject(
+          { ...projectInput(slug), newRepository },
+          { newRepositoryFingerprint: plan.fingerprint },
+        ),
+      ).rejects.toThrow(REPOSITORY_CHECK_FAILED_PREFIX);
       expect(
         await db.query.project.findFirst({ where: eq(project.slug, slug) }),
       ).toBeUndefined();

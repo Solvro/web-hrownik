@@ -1,6 +1,6 @@
 import { ExternalLink, GitBranch } from "lucide-react";
 import Link from "next/link";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 import { RepoStatusBadge } from "@/components/github/repo-status-badge";
 import type { RepoGithubStatus } from "@/components/github/repo-status-badge";
@@ -65,6 +65,7 @@ export function ProjectLinkPills({
   githubProject,
   repositories,
   projectSlug,
+  action = null,
 }: {
   productionUrl: string | null;
   driveFolderUrl: string | null;
@@ -73,6 +74,8 @@ export function ProjectLinkPills({
   githubProject: { title: string; url: string } | null;
   repositories: RepoPill[];
   projectSlug: string;
+  /** Sits with the repositories, e.g. „Utwórz nowe repozytorium”. */
+  action?: ReactNode;
 }) {
   const externalLinks: ExternalLinkPill[] = [
     productionUrl === null
@@ -116,7 +119,11 @@ export function ProjectLinkPills({
         },
   ].filter((link) => link !== null);
 
-  if (externalLinks.length === 0 && repositories.length === 0) {
+  if (
+    externalLinks.length === 0 &&
+    repositories.length === 0 &&
+    action === null
+  ) {
     return null;
   }
 
@@ -158,6 +165,7 @@ export function ProjectLinkPills({
           <RepoStatusBadge status={repo.status} />
         </span>
       ))}
+      {action}
     </div>
   );
 }

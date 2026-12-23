@@ -3,13 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as github from "@/lib/integrations/github";
 import {
   createOrgRepository,
+  findOrgRepository,
   generateOrgRepository,
   listTemplateRepositories,
-  orgRepositoryExists,
 } from "@/lib/integrations/github-create-repo";
 import {
-  REPOSITORY_NAME_TAKEN_MESSAGE,
   defaultRepositoryVisibility,
+  newRepositorySchema,
   repositoryNameSchema,
 } from "@/lib/schemas/repositories";
 
@@ -53,6 +53,16 @@ describe("repository names", () => {
     "a/b",
   ])("rejects %j", (name) => {
     expect(repositoryNameSchema.safeParse(name).success).toBe(false);
+  });
+  it("collapses the description to one line", () => {
+    const parsed = newRepositorySchema.parse({
+      name: "x",
+      description: " a\r\n\nb\tc \u0000d ",
+      visibility: "private",
+      templateId: "",
+      teams: [],
+    });
+    expect(parsed.description).toBe("a b c d");
   });
   it("follows the project's visibility", () => {
     expect(defaultRepositoryVisibility("internal")).toBe("private");
@@ -164,7 +174,7 @@ describe("github repository creation calls", () => {
     }));
     await expect(
       createOrgRepository({ name: "new", description: "", private: true }),
-    ).rejects.toThrow(REPOSITORY_NAME_TAKEN_MESSAGE);
+    ).rejects.toThrow(/Solvro\/new już istnieje na GitHubie/);
 
     useGithub(() => ({ status: 403, body: { message: "Forbidden" } }));
     await expect(
@@ -175,13 +185,65 @@ describe("github repository creation calls", () => {
     ).rejects.toThrow("GitHub odmówił");
   });
 
-  it("tells whether a name exists", async () => {
+  it("tells where a name leads, following a rename", async () => {
     useGithub((url) =>
       url.pathname.endsWith("/taken")
-        ? { body: { id: 1 } }
-        : { status: 404, body: { message: "Not Found" } },
+        ? { body: { id: 1, full_name: "Solvro/taken" } }
+        : url.pathname.endsWith("/old")
+          ? { body: { id: 2, full_name: "Solvro/renamed" } }
+          : { status: 404, body: { message: "Not Found" } },
     );
-    expect(await orgRepositoryExists("taken")).toBe(true);
-    expect(await orgRepositoryExists("free")).toBe(false);
+    expect(await findOrgRepository("taken")).toBe("Solvro/taken");
+    expect(await findOrgRepository("old")).toBe("Solvro/renamed");
+    expect(await findOrgRepository("free")).toBeNull();
+  });
+
+  describe("a failure that proves nothing", () => {
+    const mayExist =
+      /mogło jednak powstać \(https:\/\/github.com\/Solvro\/new\).*Nie twórz go ponownie.*Ustawienia → GitHub → Repozytoria/;
+
+    it.each([500, 502, 504, 422])("warns after a %i", async (status) => {
+      useGithub(() => ({ status, body: { message: "oops" } }));
+      await expect(
+        createOrgRepository({ name: "new", description: "", private: true }),
+      ).rejects.toThrow(mayExist);
+      await expect(
+        generateOrgRepository(
+          { fullName: "Solvro/t" },
+          { name: "new", description: "", private: true },
+        ),
+      ).rejects.toThrow(mayExist);
+    });
+
+    it("warns after a dropped connection", async () => {
+      useGithub(() => {
+        throw new TypeError("fetch failed");
+      });
+      await expect(
+        createOrgRepository({ name: "new", description: "", private: true }),
+      ).rejects.toThrow(mayExist);
+    });
+
+    it("says it already exists when the create call itself reports it", async () => {
+      useGithub(() => ({
+        status: 422,
+        body: { errors: [{ message: "name already exists on this account" }] },
+      }));
+      await expect(
+        createOrgRepository({ name: "new", description: "", private: true }),
+      ).rejects.toThrow(
+        /Solvro\/new już istnieje na GitHubie \(https:\/\/github.com\/Solvro\/new\).*Nie twórz go ponownie/,
+      );
+    });
+
+    it("does not warn when GitHub clearly refused", async () => {
+      useGithub(() => ({ status: 404, body: { message: "Not Found" } }));
+      await expect(
+        generateOrgRepository(
+          { fullName: "Solvro/t" },
+          { name: "new", description: "", private: true },
+        ),
+      ).rejects.not.toThrow(mayExist);
+    });
   });
 });

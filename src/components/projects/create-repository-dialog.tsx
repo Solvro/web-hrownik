@@ -3,13 +3,14 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowLeft, GitBranchPlus, Globe, Lock, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
 import { toast } from "sonner";
 
 import {
   assignRepoToTeams,
   createNewProjectRepository,
+  listRepositoryTemplates,
   previewAssignRepoToTeams,
   previewNewRepository,
 } from "@/actions/projects";
@@ -38,7 +39,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { handleFormSubmit } from "@/lib/form-submit";
 import { refusalMessage } from "@/lib/operation-error";
 import type { NewRepositoryPlan } from "@/lib/projects/new-repository";
@@ -48,6 +48,7 @@ import {
 } from "@/lib/schemas/github";
 import {
   REPOSITORY_NAME_TAKEN_MESSAGE,
+  isRepositoryNameRefusal,
   newRepositorySchema,
   newRepositoryVisibilityLabels,
 } from "@/lib/schemas/repositories";
@@ -67,7 +68,13 @@ export interface RepositoryTemplateOption {
 const EMPTY_TEMPLATE = "none";
 
 /** What the person is about to create, in the words of the form. */
-export function PlanSummary({ plan }: { plan: NewRepositoryPlan }) {
+export function PlanSummary({
+  plan,
+  projectVisibility,
+}: {
+  plan: NewRepositoryPlan;
+  projectVisibility: "internal" | "public";
+}) {
   return (
     <div className="space-y-3">
       <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-2 text-sm">
@@ -109,6 +116,9 @@ export function PlanSummary({ plan }: { plan: NewRepositoryPlan }) {
           <AlertTitle>Repozytorium będzie publiczne</AlertTitle>
           <AlertDescription>
             Każdy w internecie zobaczy jego zawartość.
+            {projectVisibility === "internal"
+              ? " Projekt jest wewnętrzny, a jego repozytorium będzie widoczne publicznie."
+              : ""}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -123,9 +133,8 @@ export function PlanSummary({ plan }: { plan: NewRepositoryPlan }) {
 }
 
 interface CommonProps {
-  templates: RepositoryTemplateOption[];
-  /** The list of templates could not be read from GitHub. */
-  templatesFailed?: boolean;
+  projectVisibility: "internal" | "public";
+  initialValues?: NewRepositoryValues;
   defaultName: string;
   defaultVisibility: NewRepositoryVisibility;
   triggerLabel?: string;
@@ -148,14 +157,43 @@ type Props = CommonProps &
 const formSchema = newRepositorySchema;
 
 function DialogBody(props: Props & { onClose: () => void }) {
-  const { templates, templatesFailed = false, onClose } = props;
+  const { onClose } = props;
+  // Read from GitHub only now, so project pages don't wait for it.
+  const [templateList, setTemplateList] = useState<{
+    state: "loading" | "ready" | "failed";
+    templates: RepositoryTemplateOption[];
+  }>({ state: "loading", templates: [] });
+  useEffect(() => {
+    let cancelled = false;
+    listRepositoryTemplates().then(
+      (result) => {
+        if (!cancelled) {
+          setTemplateList({
+            state: result.failed ? "failed" : "ready",
+            templates: result.templates,
+          });
+        }
+      },
+      () => {
+        if (!cancelled) {
+          setTemplateList({ state: "failed", templates: [] });
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const templates = templateList.templates;
+  const templatesFailed = templateList.state === "failed";
+  const templatesLoading = templateList.state === "loading";
   const router = useRouter();
   const confirmAccess = useAccessConfirmedSubmit();
   const [plan, setPlan] = useState<NewRepositoryPlan | null>(null);
   const [creating, setCreating] = useState(false);
   const form = useForm<NewRepositoryValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: {
+    defaultValues: props.initialValues ?? {
       name: props.defaultName,
       description: "",
       visibility: props.defaultVisibility,
@@ -171,8 +209,10 @@ function DialogBody(props: Props & { onClose: () => void }) {
     try {
       setPlan(await previewNewRepository(projectId, values));
     } catch (error) {
-      if (refusalMessage(error) === REPOSITORY_NAME_TAKEN_MESSAGE) {
-        form.setError("name", { message: REPOSITORY_NAME_TAKEN_MESSAGE });
+      if (isRepositoryNameRefusal(refusalMessage(error))) {
+        form.setError("name", {
+          message: refusalMessage(error) ?? REPOSITORY_NAME_TAKEN_MESSAGE,
+        });
         return;
       }
       showActionError(error);
@@ -215,9 +255,11 @@ function DialogBody(props: Props & { onClose: () => void }) {
         router.refresh();
       }
     } catch (error) {
-      if (refusalMessage(error) === REPOSITORY_NAME_TAKEN_MESSAGE) {
+      if (isRepositoryNameRefusal(refusalMessage(error))) {
         setPlan(null);
-        form.setError("name", { message: REPOSITORY_NAME_TAKEN_MESSAGE });
+        form.setError("name", {
+          message: refusalMessage(error) ?? REPOSITORY_NAME_TAKEN_MESSAGE,
+        });
       } else {
         showActionError(error);
         setPlan(null);
@@ -238,7 +280,7 @@ function DialogBody(props: Props & { onClose: () => void }) {
             repozytoriów.
           </DialogDescription>
         </DialogHeader>
-        <PlanSummary plan={plan} />
+        <PlanSummary plan={plan} projectVisibility={props.projectVisibility} />
         <DialogFooter>
           <Button
             type="button"
@@ -290,6 +332,7 @@ function DialogBody(props: Props & { onClose: () => void }) {
           <Field data-invalid={fieldState.invalid}>
             <FieldLabel htmlFor="new-repository-template">Szablon</FieldLabel>
             <Select
+              disabled={templatesLoading}
               value={field.value === "" ? EMPTY_TEMPLATE : field.value}
               onValueChange={(value) => {
                 field.onChange(value === EMPTY_TEMPLATE ? "" : value);
@@ -316,11 +359,13 @@ function DialogBody(props: Props & { onClose: () => void }) {
               </SelectContent>
             </Select>
             <FieldDescription>
-              {templatesFailed
-                ? "Nie udało się pobrać szablonów z GitHuba. Możesz utworzyć puste repozytorium."
-                : (templates.find((entry) => entry.id === field.value)
-                    ?.description ??
-                  "Szablony to repozytoria organizacji oznaczone jako szablon na GitHubie.")}
+              {templatesLoading
+                ? "Wczytywanie szablonów z GitHuba…"
+                : templatesFailed
+                  ? "Nie udało się pobrać szablonów z GitHuba. Możesz utworzyć puste repozytorium."
+                  : (templates.find((entry) => entry.id === field.value)
+                      ?.description ??
+                    "Szablony to repozytoria organizacji oznaczone jako szablon na GitHubie.")}
             </FieldDescription>
             {fieldState.invalid ? (
               <FieldError errors={[fieldState.error]} />
@@ -354,10 +399,10 @@ function DialogBody(props: Props & { onClose: () => void }) {
             <FieldLabel htmlFor="new-repository-description">
               Opis (opcjonalnie)
             </FieldLabel>
-            <Textarea
+            <Input
               {...field}
               id="new-repository-description"
-              rows={2}
+              autoComplete="off"
               aria-invalid={fieldState.invalid}
             />
             {fieldState.invalid ? (

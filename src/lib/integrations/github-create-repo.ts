@@ -2,7 +2,6 @@ import { RequestError } from "@octokit/request-error";
 
 import { getGithubOrgClient } from "@/lib/integrations/github";
 import { OperationError } from "@/lib/operation-error";
-import { REPOSITORY_NAME_TAKEN_MESSAGE } from "@/lib/schemas/repositories";
 
 export interface TemplateRepository {
   id: number;
@@ -51,15 +50,19 @@ export async function listTemplateRepositories(): Promise<
     .toSorted((a, b) => a.fullName.localeCompare(b.fullName));
 }
 
-/** Whether a repository of that name exists in the organization already. */
-export async function orgRepositoryExists(name: string): Promise<boolean> {
+/**
+ * The full name the repository name leads to now, or null when it leads
+ * nowhere. GitHub follows redirects, so the old name of a renamed or moved
+ * repository answers with its new full name.
+ */
+export async function findOrgRepository(name: string): Promise<string | null> {
   const { octokit, org } = await requireClient();
   try {
-    await octokit.rest.repos.get({ owner: org, repo: name });
-    return true;
+    const { data } = await octokit.rest.repos.get({ owner: org, repo: name });
+    return data.full_name;
   } catch (error) {
     if (error instanceof RequestError && error.status === 404) {
-      return false;
+      return null;
     }
     throw error;
   }
@@ -73,17 +76,41 @@ function isNameTaken(error: unknown): boolean {
   );
 }
 
-function refusal(error: unknown): never {
+/** Statuses that prove GitHub refused before creating anything. */
+const DEFINITE_REFUSALS = new Set([400, 401, 403, 404]);
+
+const FIND_IT_HINT =
+  "Nie twórz go ponownie. Jeśli istnieje, przypisz je do projektu w Ustawienia → GitHub → Repozytoria.";
+
+/**
+ * Turns a failed create call into what the person should know. Unless GitHub
+ * clearly refused, the repository may exist anyway (lost response, a copy
+ * that failed after the repository was made), so the message says where to
+ * look. Nothing is adopted automatically.
+ */
+function refusal(error: unknown, org: string, name: string): never {
+  const fullName = `${org}/${name}`;
+  const url = `https://github.com/${fullName}`;
   if (isNameTaken(error)) {
-    throw new OperationError("conflict", REPOSITORY_NAME_TAKEN_MESSAGE, "name");
-  }
-  if (error instanceof RequestError && error.status === 403) {
     throw new OperationError(
-      "forbidden",
-      "GitHub odmówił utworzenia repozytorium. Sprawdź uprawnienia aplikacji i ustawienia organizacji.",
+      "conflict",
+      `Repozytorium ${fullName} już istnieje na GitHubie (${url}), choć przed chwilą nazwa była wolna. Mogło powstać w poprzedniej próbie. ${FIND_IT_HINT}`,
     );
   }
-  throw error;
+  if (error instanceof RequestError && DEFINITE_REFUSALS.has(error.status)) {
+    if (error.status === 403) {
+      throw new OperationError(
+        "forbidden",
+        "GitHub odmówił utworzenia repozytorium. Sprawdź uprawnienia aplikacji i ustawienia organizacji.",
+      );
+    }
+    throw error;
+  }
+  console.warn("[github] creating a repository failed:", error);
+  throw new OperationError(
+    "conflict",
+    `Nie dostaliśmy potwierdzenia od GitHuba, więc repozytorium ${fullName} mogło jednak powstać (${url}). ${FIND_IT_HINT}`,
+  );
 }
 
 interface CreateInput {
@@ -111,7 +138,7 @@ export async function createOrgRepository(
     });
     return { id: data.id, fullName: data.full_name, htmlUrl: data.html_url };
   } catch (error) {
-    return refusal(error);
+    return refusal(error, org, input.name);
   }
 }
 
@@ -137,6 +164,6 @@ export async function generateOrgRepository(
     });
     return { id: data.id, fullName: data.full_name, htmlUrl: data.html_url };
   } catch (error) {
-    return refusal(error);
+    return refusal(error, org, input.name);
   }
 }
