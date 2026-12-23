@@ -13,6 +13,7 @@ import {
 import { getVisibleDiscrepancyCounts } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
 import { can, getMemberPermissions } from "@/lib/permissions";
+import { getHigherMemberIds } from "@/lib/roles/authority";
 
 export default async function MembersPage() {
   const currentMember = await getCurrentMember();
@@ -38,12 +39,24 @@ export default async function MembersPage() {
       canReadIntegrations ? loadGithubMemberWarnings() : {},
     ]);
 
+  const canWriteMembers =
+    permissions !== null && can(permissions, "members", "write");
+  const bulkEdit =
+    currentMember !== null && canWriteMembers
+      ? {
+          lockedIds: await getHigherMemberIds(
+            currentMember.id,
+            members.map(({ id }) => id),
+          ),
+        }
+      : undefined;
+
   return (
     <div className="flex flex-1 flex-col gap-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-2xl font-semibold">Członkowie</h1>
-        {permissions !== null && can(permissions, "members", "write") ? (
-          <div className="flex flex-col gap-2 min-[360px]:flex-row sm:flex-row">
+        {canWriteMembers ? (
+          <div className="flex flex-col gap-2 sm:flex-row">
             <Button asChild variant="outline" className="w-full sm:w-auto">
               <Link href="/members/import">
                 <FileUp />
@@ -61,6 +74,7 @@ export default async function MembersPage() {
       </div>
 
       <MembersTable
+        bulkEdit={bulkEdit}
         accessDiscrepancies={discrepancyCounts?.byMember}
         githubLoginCheck={githubLoginCheck}
         githubWarnings={githubWarnings}

@@ -419,6 +419,33 @@ export function previewHasChanges(preview: {
   );
 }
 
+/** Operations of a change to several people, one group per person by name. */
+export function groupByMember<T>(
+  items: readonly T[],
+  memberIdOf: (item: T) => string | null,
+  labels: DescribeLabels,
+): { memberId: string | null; name: string | null; items: T[] }[] {
+  const groups = new Map<string | null, T[]>();
+  for (const item of items) {
+    const memberId = memberIdOf(item);
+    const group = groups.get(memberId);
+    if (group === undefined) {
+      groups.set(memberId, [item]);
+    } else {
+      group.push(item);
+    }
+  }
+  return [...groups]
+    .map(([memberId, grouped]) => ({
+      memberId,
+      name: memberId === null ? null : (labels.members?.[memberId] ?? null),
+      items: grouped,
+    }))
+    .toSorted((first, second) =>
+      (first.name ?? "").localeCompare(second.name ?? "", "pl"),
+    );
+}
+
 /** Why a target is (not) delegated to a project's leaders. */
 export function describeDelegation(
   status:

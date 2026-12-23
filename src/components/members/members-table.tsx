@@ -8,9 +8,12 @@ import { toast } from "sonner";
 
 import { ListFilters } from "@/components/list-filters";
 import { ListPagination } from "@/components/list-pagination";
+import { BulkSelectionBar } from "@/components/members/bulk-selection-bar";
 import { MemberStatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DisabledReason } from "@/components/ui/disabled-reason";
 import {
   Select,
   SelectContent,
@@ -32,6 +35,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { HIGHER_MEMBER_DENIED } from "@/lib/roles/messages";
 import type { MemberStatus } from "@/lib/schemas/members";
 
 export interface MembersTableRow {
@@ -72,8 +76,14 @@ export function MembersTable({
   accessDiscrepancies,
   githubLoginCheck,
   githubWarnings,
+  bulkEdit,
 }: {
   members: MembersTableRow[];
+  /** Set for people who may change many members at once. */
+  bulkEdit?: {
+    /** People with higher permissions, who can't be selected. */
+    lockedIds: string[];
+  };
   /** Open access discrepancies per member; undefined hides the filter (no integration). */
   accessDiscrepancies?: Record<string, number>;
   /** Logins the last full scan found missing on GitHub; null when unknown. */
@@ -110,6 +120,10 @@ export function MembersTable({
   const [accessFilter, setAccessFilter] = useState<"all" | "discrepancies">(
     (searchParameters.get("access") as "all" | "discrepancies" | null) ?? "all",
   );
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const lockedIds = useMemo(() => new Set(bulkEdit?.lockedIds), [bulkEdit]);
   const invalidGithubIds = useMemo(
     () => new Set(githubLoginCheck?.invalidIds),
     [githubLoginCheck],
@@ -249,6 +263,35 @@ export function MembersTable({
     currentPage * pageSize,
   );
 
+  const selected = members.filter(
+    (row) => selectedIds.has(row.id) && !lockedIds.has(row.id),
+  );
+  const matching = filtered.filter((row) => !lockedIds.has(row.id));
+  const selectedMatching = matching.filter((row) =>
+    selectedIds.has(row.id),
+  ).length;
+
+  function select(ids: readonly string[], checked: boolean) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      for (const id of ids) {
+        if (checked) {
+          next.add(id);
+        } else {
+          next.delete(id);
+        }
+      }
+      return next;
+    });
+  }
+
+  function selectMatching(checked: boolean) {
+    select(
+      matching.map(({ id }) => id),
+      checked,
+    );
+  }
+
   return (
     <div className="flex flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-start gap-2">
@@ -386,10 +429,42 @@ export function MembersTable({
         ></ListFilters>
       </div>
 
+      {bulkEdit === undefined ? null : (
+        <BulkSelectionBar
+          selected={selected}
+          hidden={selected.length - selectedMatching}
+          matching={matching.length}
+          onSelectMatching={() => {
+            selectMatching(true);
+          }}
+          onClear={() => {
+            setSelectedIds(new Set());
+          }}
+        />
+      )}
+
       <div className="flex-1">
         <Table>
           <TableHeader>
             <TableRow>
+              {bulkEdit === undefined ? null : (
+                <TableHead className="w-8">
+                  <Checkbox
+                    aria-label="Zaznacz wszystkich pasujących do filtrów"
+                    disabled={matching.length === 0}
+                    checked={
+                      selectedMatching === 0
+                        ? false
+                        : selectedMatching === matching.length
+                          ? true
+                          : "indeterminate"
+                    }
+                    onCheckedChange={(checked) => {
+                      selectMatching(checked === true);
+                    }}
+                  />
+                </TableHead>
+              )}
               <TableHead>Imię i nazwisko</TableHead>
               <TableHead>Indeks</TableHead>
               <TableHead>Sekcje</TableHead>
@@ -400,7 +475,36 @@ export function MembersTable({
             {paginated.map((memberRow) => {
               const githubUsernameInvalid = invalidGithubIds.has(memberRow.id);
               return (
-                <TableRow key={memberRow.id}>
+                <TableRow
+                  key={memberRow.id}
+                  data-state={
+                    selectedIds.has(memberRow.id) ? "selected" : undefined
+                  }
+                >
+                  {bulkEdit === undefined ? null : (
+                    <TableCell>
+                      <DisabledReason
+                        decision={
+                          lockedIds.has(memberRow.id)
+                            ? { allowed: false, reason: HIGHER_MEMBER_DENIED }
+                            : { allowed: true }
+                        }
+                      >
+                        <Checkbox
+                          aria-label={`Zaznacz: ${memberRow.fullName}`}
+                          disabled={lockedIds.has(memberRow.id)}
+                          className="disabled:bg-muted"
+                          checked={
+                            selectedIds.has(memberRow.id) &&
+                            !lockedIds.has(memberRow.id)
+                          }
+                          onCheckedChange={(checked) => {
+                            select([memberRow.id], checked === true);
+                          }}
+                        />
+                      </DisabledReason>
+                    </TableCell>
+                  )}
                   <TableCell>
                     <span className="inline-flex items-center gap-1.5">
                       <Link
@@ -516,7 +620,7 @@ export function MembersTable({
             {paginated.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={4}
+                  colSpan={bulkEdit === undefined ? 4 : 5}
                   className="text-muted-foreground text-center"
                 >
                   Brak wyników.

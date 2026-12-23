@@ -78,6 +78,7 @@ function AccessDialog({ store }: { store: AccessDialogStore }) {
             executions={state.executions}
             labels={state.labels}
             planned={state.planned}
+            byMember={state.byMember}
           />
         ) : (
           <>
@@ -91,6 +92,7 @@ function AccessDialog({ store }: { store: AccessDialogStore }) {
               apply={state.apply}
               disabled={state.phase === "committing"}
               onApplyChange={store.setApply}
+              byMember={state.options.byMember}
             />
           </>
         )}

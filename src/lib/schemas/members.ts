@@ -32,6 +32,29 @@ export type MemberStatus = (typeof memberStatusOptions)[number];
 
 export type EmailKind = z.infer<typeof emailSchema>["kind"];
 
+/** Most people whose status changes in one go. */
+export const MEMBER_BULK_LIMIT = 100;
+
+export const memberBulkStatusFormSchema = z.object({
+  status: z.enum(memberStatusOptions, "Wybierz status"),
+});
+
+export const memberBulkStatusSchema = memberBulkStatusFormSchema.extend({
+  memberIds: z
+    .array(z.string().trim().min(1))
+    .min(1, "Zaznacz co najmniej jedną osobę")
+    .max(
+      MEMBER_BULK_LIMIT,
+      `Możesz zmienić naraz najwyżej ${MEMBER_BULK_LIMIT} osób`,
+    )
+    .transform((ids) => [...new Set(ids)]),
+});
+
+export type MemberBulkStatusFormValues = z.infer<
+  typeof memberBulkStatusFormSchema
+>;
+export type MemberBulkStatusInput = z.input<typeof memberBulkStatusSchema>;
+
 export const memberFormSchema = z.object({
   fullName: z.string().trim().min(2, "Podaj imię i nazwisko").max(120),
   parentId: z.string().trim().optional().or(z.literal("")),

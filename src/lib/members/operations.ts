@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 
 import type { Transaction } from "@/db";
 import { db } from "@/db";
@@ -19,6 +19,7 @@ import {
   assertCouldHandOutRolesOf,
   assertNotHigherMember,
   computeAuthority,
+  isHigherMember,
   isUpcomingTerm,
   snapshot,
 } from "@/lib/roles/hierarchy";
@@ -26,10 +27,15 @@ import {
   SIGN_IN_DENIED,
   STALE_FORM_MESSAGE,
   UPCOMING_TERM_DENIED,
+  higherBulkMembersDenied,
 } from "@/lib/roles/messages";
-import type { MemberFormValues } from "@/lib/schemas/members";
+import type {
+  MemberBulkStatusInput,
+  MemberFormValues,
+} from "@/lib/schemas/members";
 import {
   activeRoleKey,
+  memberBulkStatusSchema,
   memberFormSchema,
   memberSelfEditSchema,
 } from "@/lib/schemas/members";
@@ -452,6 +458,81 @@ export async function prepareUpdateMember(
         roleAssignments,
       });
       return requireMember(tx, memberId);
+    },
+  };
+}
+
+export interface BulkStatusResult {
+  changedIds: string[];
+  /** Selected people who already had the status. */
+  unchanged: number;
+}
+
+/**
+ * The status of several people at once, under the rules of the single edit.
+ * Everyone changes or nobody does.
+ */
+export function prepareBulkMemberStatus(
+  actor: Actor,
+  input: MemberBulkStatusInput,
+): PreparedChange<BulkStatusResult> {
+  assertCanWriteMembers(
+    actor,
+    "Tylko zarząd może zmieniać status wielu osób naraz.",
+  );
+  const { memberIds, status } = memberBulkStatusSchema.parse(input);
+  return {
+    actor,
+    origin: "member.bulk-status",
+    memberIds,
+    mutate: async (tx) => {
+      // Accounts before profiles, the lock order of scans and the single edit.
+      await tx
+        .select({ id: externalAccount.id })
+        .from(externalAccount)
+        .where(
+          and(
+            inArray(externalAccount.memberId, memberIds),
+            eq(externalAccount.provider, "github"),
+          ),
+        )
+        .orderBy(asc(externalAccount.id))
+        .for("update");
+      const rows = await tx
+        .select({
+          id: member.id,
+          fullName: member.fullName,
+          status: member.status,
+        })
+        .from(member)
+        .where(inArray(member.id, memberIds))
+        .orderBy(asc(member.fullName));
+      if (rows.length !== memberIds.length) {
+        throw new OperationError(
+          "not_found",
+          "Nie znaleziono części zaznaczonych osób. Odśwież stronę i zaznacz je ponownie.",
+        );
+      }
+      const state = await snapshot(tx);
+      const higher = rows.filter((row) =>
+        isHigherMember(state, actor.permissions.memberId, row.id),
+      );
+      if (higher.length > 0) {
+        throw new OperationError(
+          "forbidden",
+          higherBulkMembersDenied(higher.map(({ fullName }) => fullName)),
+        );
+      }
+      const changedIds = rows
+        .filter((row) => row.status !== status)
+        .map(({ id }) => id);
+      if (changedIds.length > 0) {
+        await tx
+          .update(member)
+          .set({ status, updatedAt: new Date() })
+          .where(inArray(member.id, changedIds));
+      }
+      return { changedIds, unchanged: rows.length - changedIds.length };
     },
   };
 }
