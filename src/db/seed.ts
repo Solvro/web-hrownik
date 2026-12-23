@@ -65,6 +65,7 @@ const ZARZAD_GRANTS = [
   { resource: "sections", action: "write" },
   { resource: "projects", action: "read" },
   { resource: "projects", action: "write" },
+  { resource: "knowledge", action: "write" },
   { resource: "roles", action: "read" },
   { resource: "roles", action: "write" },
   { resource: "integrations", action: "read" },

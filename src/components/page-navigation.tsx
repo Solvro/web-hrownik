@@ -137,6 +137,7 @@ export function AppNavigation({
       "startDate",
       "endDate",
       "historia",
+      "tag",
     ];
     const parameters = new URLSearchParams();
     for (const key of keys) {

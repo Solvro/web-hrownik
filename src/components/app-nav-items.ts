@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Building2,
   FolderKanban,
   KeyRound,
@@ -43,6 +44,7 @@ export const appNavItems: {
   },
   { href: "/sections", label: "Sekcje", icon: Shapes },
   { href: "/projects", label: "Projekty", icon: FolderKanban },
+  { href: "/knowledge", label: "Baza wiedzy", icon: BookOpen },
   {
     href: "/settings/roles",
     label: "Role i uprawnienia",

@@ -776,49 +776,39 @@ Pozostała część issue #11 („Dodatkowe miejsca do synchronizacji") i issue 
 
 Celem tej fazy jest dalsze ograniczenie rozproszonych Exceli, dokumentów i notatek. HRownik ma stać się miejscem, w którym zarząd i kierownicy projektów utrzymują wiedzę operacyjną, budżety oraz historię spotkań/decyzji.
 
-### 11.1 Knowledge management
+### 11.1 Knowledge management ✅ zrobione
 
-Zakres:
+- Baza wiedzy pod `/knowledge` (lista z wyszukiwaniem po tytule i treści, filtrami po tagu i projekcie, sortowaniem i stronicowaniem), `/knowledge/new`, `/knowledge/[slug]`, `/knowledge/[slug]/edit` oraz sekcja „Wiedza" na stronie projektu. Pozycja „Baza wiedzy" w menu dla każdego członka.
+- Treść w Markdownie (`react-markdown` + `remark-gfm`) z podglądem w formularzu. Surowy HTML nie jest wykonywany, niebezpieczne adresy są usuwane.
+- Wyszukiwanie ignoruje wielkość liter i polskie znaki (`translate`, bez rozszerzeń Postgresa).
 
-- Baza wiedzy z dokumentami/notatkami tworzonymi w HRowniku, zamiast trzymania kluczowych instrukcji w prywatnych plikach.
-- Kategorie lub tagi, np. `zarząd`, `sekcje`, `projekty`, `finanse`, `rekrutacja`, `wydarzenia`, `infrastruktura`.
-- Widoczność dokumentów: wszyscy członkowie, tylko zarząd, tylko liderzy projektów albo osoby przypisane do konkretnego projektu.
-- Dokumenty projektowe przypięte do projektu: decyzje, linki, ustalenia, instrukcje wdrożeniowe, retrospekcje.
-- Wyszukiwanie po tytule i treści.
-- Metadane: autor, ostatni edytujący, `created_at`, `updated_at`.
-
-Proponowany model danych:
+Model danych (`src/db/schema/knowledge.ts`):
 
 ```
 knowledge_article
-  id, title, slug, content
+  id, title, slug (unique), content
   visibility: enum('all_members','board','project_leads','project')
-  project_id (nullable, fk -> project.id)
-  author_member_id -> member.id
-  last_editor_member_id -> member.id
+  project_id (nullable, fk -> project.id, cascade)
+  author_member_id, last_editor_member_id (nullable, fk -> member.id, set null)
   created_at, updated_at
+  check: visibility <> 'project' OR project_id IS NOT NULL
 
 knowledge_tag
-  id, name, slug
+  id, name, slug (unique)
 
 knowledge_article_tag
-  article_id -> knowledge_article.id
-  tag_id -> knowledge_tag.id
+  article_id, tag_id (pk, cascade)
 ```
 
-Trasy:
+Widoczność (jeden wspólny warunek w `src/lib/knowledge/access.ts`; ukryty artykuł wygląda jak nieistniejący):
 
-- `/knowledge` — lista i wyszukiwarka artykułów.
-- `/knowledge/new` — tworzenie artykułu.
-- `/knowledge/[slug]` — widok artykułu.
-- `/knowledge/[slug]/edit` — edycja zgodnie z uprawnieniami.
-- `/projects/[id]` — sekcja z artykułami przypiętymi do projektu.
+- `all_members` — każdy członek; `board` — tylko z `knowledge:write`; `project_leads` — liderzy dowolnego projektu; `project` — obecni członkowie zespołów projektu, osoby z rolą w projekcie i jego liderzy.
+- `knowledge:write` (grupa „Zarząd") widzi, tworzy, edytuje i usuwa wszystko.
+- Liderzy tworzą, edytują i usuwają artykuły przypięte do swoich projektów, poza tymi tylko dla zarządu; nie mogą ich odpiąć, przenieść do cudzego projektu ani ukryć dla zarządu.
 
-Uprawnienia:
+Pozostałe decyzje: adres artykułu to tytuł plus losowa końcówka (numerowanie zdradzałoby istnienie ukrytych artykułów) i nie zmienia się po zmianie tytułu; tagi są wpisywane dowolnie, a filtry pokazują tylko tagi widocznych artykułów; zapis przestarzałego formularza jest odrzucany; historia to autor, ostatni edytujący i daty; usunięcie projektu usuwa jego artykuły (dialog o tym ostrzega).
 
-- Zarząd tworzy i edytuje wszystkie artykuły.
-- Liderzy projektów tworzą i edytują artykuły przypięte do swoich projektów.
-- Członkowie czytają tylko artykuły, do których mają widoczność.
+Poza zakresem: historia wersji, załączniki i wgrywanie obrazów, API/MCP dla bazy wiedzy.
 
 ### 11.2 Finanse projektów i budżet organizacji
 

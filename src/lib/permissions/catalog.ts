@@ -8,6 +8,9 @@ export const PERMISSION_RESOURCES = [
   { key: "boards", label: "Kadencje", actions: ["read", "write"] },
   { key: "sections", label: "Sekcje", actions: ["read", "write"] },
   { key: "projects", label: "Projekty", actions: ["read", "write"] },
+  // Create, edit, delete and read every knowledge article; everyone reads the
+  // rest by its visibility.
+  { key: "knowledge", label: "Baza wiedzy", actions: ["write"] },
   { key: "roles", label: "Role i uprawnienia", actions: ["read", "write"] },
   // read: discrepancies, account inventory, audit; write: rules, exceptions,
   // linking accounts, scans and applying access changes.

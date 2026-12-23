@@ -157,3 +157,10 @@ export const apiAuditOutcomeEnum = pgEnum("api_audit_outcome", [
   "saved",
   "rejected",
 ]);
+
+export const knowledgeVisibilityEnum = pgEnum("knowledge_visibility", [
+  "all_members",
+  "board",
+  "project_leads",
+  "project",
+]);
