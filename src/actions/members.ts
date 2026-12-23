@@ -34,6 +34,7 @@ import {
 } from "@/lib/member-import/recruitment";
 import type { ImportSummary } from "@/lib/member-import/summary";
 import {
+  prepareBulkMemberStatus,
   prepareCreateMember,
   prepareDeleteMember,
   prepareUpdateMember,
@@ -41,6 +42,7 @@ import {
 import { accessApprovalsSchema } from "@/lib/schemas/access";
 import type { RecruitmentCommitInput } from "@/lib/schemas/member-import";
 import type {
+  MemberBulkStatusInput,
   MemberFormValues,
   MemberImportCommitInput,
 } from "@/lib/schemas/members";
@@ -117,6 +119,36 @@ export async function updateMember(
     );
     throw error;
   }
+}
+
+/** Platform changes per person of a bulk status change, shown before saving. */
+export async function previewBulkMemberStatus(
+  input: MemberBulkStatusInput,
+): Promise<AccessPreview> {
+  const actor = await requireCurrentActor();
+  return previewChange(prepareBulkMemberStatus(actor, input));
+}
+
+export async function updateBulkMemberStatus(
+  input: MemberBulkStatusInput,
+  approved: AccessApprovals = {},
+) {
+  const actor = await requireCurrentActor();
+  const { result, executions } = await commitChange(
+    prepareBulkMemberStatus(actor, input),
+    accessApprovalsSchema.parse(approved),
+  );
+
+  for (const memberId of result.changedIds) {
+    revalidatePath(`/members/${memberId}`);
+  }
+  revalidatePath("/members");
+
+  return {
+    changed: result.changedIds.length,
+    unchanged: result.unchanged,
+    executions,
+  };
 }
 
 /**

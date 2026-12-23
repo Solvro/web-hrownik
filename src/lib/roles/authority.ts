@@ -56,6 +56,22 @@ export async function getMemberChangeAccess(
   );
 }
 
+/** Members the actor may not change, for disabling them in lists. */
+export async function getHigherMemberIds(
+  actorMemberId: string,
+  memberIds: readonly string[],
+): Promise<string[]> {
+  return db.transaction(
+    async (tx) => {
+      const state = await snapshot(tx);
+      return memberIds.filter((memberId) =>
+        isHigherMember(state, actorMemberId, memberId),
+      );
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+}
+
 /** Assignment editors receive options and operation decisions, never definition/matrix policy. */
 export async function getRoleAssignmentAccess(
   memberId: string | undefined,

@@ -2,6 +2,7 @@ import { refusalMessage } from "@/lib/operation-error";
 import {
   ACCOUNT_LINK_DENIED,
   BOARD_TERM_SWITCH_DENIED,
+  HIGHER_BULK_MEMBERS_DENIED,
   HIGHER_MEMBER_DENIED,
   HIGHER_SECTION_MEMBER_DENIED,
   ROLE_HIERARCHY_DENIED,
@@ -203,6 +204,7 @@ export function describeActionError(error: unknown): ActionErrorMessage {
   }
 
   if (
+    message.startsWith(HIGHER_BULK_MEMBERS_DENIED) ||
     message === UPCOMING_TERM_DENIED ||
     message === HIGHER_MEMBER_DENIED ||
     message === HIGHER_SECTION_MEMBER_DENIED ||

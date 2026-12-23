@@ -14,6 +14,16 @@ export const UPCOMING_TERM_DENIED =
 export const HIGHER_MEMBER_DENIED =
   "Ta osoba ma wyższe uprawnienia niż Ty, więc nie możesz zmieniać jej danych. Poproś kogoś z co najmniej takimi uprawnieniami.";
 
+export const HIGHER_BULK_MEMBERS_DENIED =
+  "Nie możesz zmieniać danych osób z wyższymi uprawnieniami niż Twoje. Odznacz:";
+
+/** Names who blocks a change of several people at once. */
+export function higherBulkMembersDenied(names: readonly string[]): string {
+  const shown = names.slice(0, 3).join(", ");
+  const rest = names.length - 3;
+  return `${HIGHER_BULK_MEMBERS_DENIED} ${shown}${rest > 0 ? ` i jeszcze ${rest}` : ""}.`;
+}
+
 export const HIGHER_SECTION_MEMBER_DENIED =
   "W tej sekcji jest osoba z wyższymi uprawnieniami niż Twoje, więc sekcję może usunąć tylko ktoś z co najmniej takimi uprawnieniami.";
 
@@ -27,6 +37,8 @@ export function isRoleAuthorityError(error: unknown): boolean {
   const message =
     refusalMessage(error) ?? (error instanceof Error ? error.message : error);
   return (
+    (typeof message === "string" &&
+      message.startsWith(HIGHER_BULK_MEMBERS_DENIED)) ||
     message === ROLE_HIERARCHY_DENIED ||
     message === BOARD_TERM_SWITCH_DENIED ||
     message === UPCOMING_TERM_DENIED ||
