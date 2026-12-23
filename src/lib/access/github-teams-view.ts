@@ -100,13 +100,25 @@ export interface ProjectTeamSetup {
   projectId: string;
   projectName: string;
   missing: ProjectTeamPlan[];
+  /** No rule maps the project's leaders to a GitHub team yet. */
+  unmappedLeads: boolean;
 }
 
-/** Projects whose conventional GitHub teams don't all exist yet. */
+/** Projects whose conventional GitHub teams or leaders mapping are missing. */
 export async function loadProjectTeamSetups(): Promise<ProjectTeamSetup[]> {
-  const [projects, teams, targets] = await Promise.all([
+  const [projects, teams, leadRules, targets] = await Promise.all([
     db.select().from(project),
     db.select().from(team),
+    db
+      .select({ projectId: accessRule.subjectId })
+      .from(accessRule)
+      .where(
+        and(
+          eq(accessRule.provider, "github"),
+          eq(accessRule.subjectType, "project_leads"),
+          eq(accessRule.targetKind, "github_team"),
+        ),
+      ),
     db
       .select()
       .from(accessTarget)
@@ -121,6 +133,7 @@ export async function loadProjectTeamSetups(): Promise<ProjectTeamSetup[]> {
     const slug: unknown = row.metadata.slug;
     return row.deletedAt === null && typeof slug === "string" ? [slug] : [];
   });
+  const mappedLeads = new Set(leadRules.map(({ projectId }) => projectId));
   return projects
     .filter(({ status }) => status !== "completed")
     .flatMap((row) => {
@@ -131,9 +144,17 @@ export async function loadProjectTeamSetups(): Promise<ProjectTeamSetup[]> {
         ),
         existing,
       );
-      return missing.length === 0
+      const unmappedLeads = !mappedLeads.has(row.id);
+      return missing.length === 0 && !unmappedLeads
         ? []
-        : [{ projectId: row.id, projectName: row.name, missing }];
+        : [
+            {
+              projectId: row.id,
+              projectName: row.name,
+              missing,
+              unmappedLeads,
+            },
+          ];
     });
 }
 

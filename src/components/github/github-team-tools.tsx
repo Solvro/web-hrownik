@@ -151,7 +151,9 @@ export function MissingProjectTeams({
     setPending(true);
     try {
       await createMissingProjectTeams(setup.projectId);
-      toast.success("Zespoły utworzone");
+      toast.success(
+        setup.missing.length === 0 ? "Liderzy przypisani" : "Zespoły utworzone",
+      );
       setConfirming(null);
       router.refresh();
     } catch (error) {
@@ -164,7 +166,8 @@ export function MissingProjectTeams({
   if (setups.length === 0) {
     return (
       <p className="text-muted-foreground text-sm">
-        Wszystkie zespoły projektów istnieją na GitHubie.
+        Wszystkie zespoły projektów istnieją na GitHubie, a liderzy są
+        przypisani.
       </p>
     );
   }
@@ -179,7 +182,9 @@ export function MissingProjectTeams({
             <span>
               {setup.projectName}:{" "}
               <span className="text-muted-foreground">
-                {setup.missing.map(({ name }) => name).join(", ")}
+                {setup.missing.length === 0
+                  ? "zespół liderów nie jest przypisany"
+                  : setup.missing.map(({ name }) => name).join(", ")}
               </span>
             </span>
             <Button
@@ -191,7 +196,9 @@ export function MissingProjectTeams({
               }}
             >
               <Plus aria-hidden="true" data-icon="inline-start" />
-              Utwórz brakujące
+              {setup.missing.length === 0
+                ? "Przypisz liderów"
+                : "Utwórz brakujące"}
             </Button>
           </li>
         ))}
@@ -206,11 +213,20 @@ export function MissingProjectTeams({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Utworzyć zespoły na GitHubie?</DialogTitle>
+            <DialogTitle>
+              {confirming?.missing.length === 0
+                ? "Przypisać liderów?"
+                : "Utworzyć zespoły na GitHubie?"}
+            </DialogTitle>
             <DialogDescription>
-              Powstaną zespoły:{" "}
-              {confirming?.missing.map(({ name }) => name).join(", ")}.
-              Uprawnienia do repozytoriów ustawisz osobno.
+              {confirming?.missing.length === 0
+                ? null
+                : `Powstaną zespoły: ${confirming?.missing.map(({ name }) => name).join(", ") ?? ""}. `}
+              {confirming?.unmappedLeads === true
+                ? "Zespół liderów zostanie przypisany do liderów projektu. "
+                : null}
+              Członków i uprawnienia do repozytoriów zatwierdzisz osobno w
+              rozbieżnościach.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -224,7 +240,7 @@ export function MissingProjectTeams({
               }}
             >
               <Plus aria-hidden="true" data-icon="inline-start" />
-              Utwórz
+              {confirming?.missing.length === 0 ? "Przypisz" : "Utwórz"}
             </Button>
           </DialogFooter>
         </DialogContent>

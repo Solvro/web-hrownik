@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -66,7 +66,13 @@ async function createEvents(targetId: string) {
   return db
     .select()
     .from(accessEvent)
-    .where(eq(accessEvent.targetId, targetId));
+    .where(
+      and(
+        eq(accessEvent.targetId, targetId),
+        // Mapping the leaders' team adds a rule event of its own.
+        eq(accessEvent.action, "create_team"),
+      ),
+    );
 }
 
 async function legacyRows(id: string) {

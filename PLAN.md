@@ -380,7 +380,7 @@ Fazy 5–7 (Discord, GitHub, Dysk Google) realizują issue [#11](https://github.
 ```
 access_rule              -- „kto" → „co"
   id, provider: enum('discord','github','google_drive')
-  subject_type: enum('member_status','section','role_definition','team','project')
+  subject_type: enum('member_status','section','role_definition','team','project','project_leads')
   subject_id (nullable), statuses: member_status[] (dla subject_type = 'member_status')
   target_kind: enum('discord_guild','discord_role','github_org','github_team','github_repo','drive')
   target_id, target_label (nazwa z cache)
@@ -406,7 +406,7 @@ external_membership      -- migawka faktycznego stanu z ostatniego skanu
   unique(external_account_id, target_kind, target_id)
 
 access_exception         -- świadome odstępstwo („zostaw ten dostęp", „nie nadawaj")
-  id, external_account_id lub member_id, target_kind, target_id
+  id, external_account_id, member_id lub grantee_target_id (zespół GitHuba), target_kind, target_id
   kind: enum('keep','skip'), reason, created_by_member_id, created_at, expires_at (nullable)
 
 access_scan
@@ -673,12 +673,21 @@ Konfiguracja wykorzystuje `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG
 3. **Zespoły projektów, sekcji i repozytoria.** Macierz mapowań, tworzenie zespołów według konwencji, chipy w `team-panel.tsx`, poziomy uprawnień w `team_repository`, rozbieżności repozytoriów i współpracowników, delegowanie liderom, przejście `team-sync.ts` na potwierdzany przepływ, zakończenie projektu. Testy obejmują kilka powodów jednego zespołu, odejście z zespołu projektu przy zachowaniu `<slug>`, dodanie do zespołu osoby spoza organizacji przez lidera (krok zarządu), dziedziczenie uprawnień rodzica, zmianę nazwy zespołu na GitHubie, odpięcie repozytorium i projekt `completed`.
 4. **Samodzielne powiązanie przez OAuth i wymiana konta.** „Połącz GitHub", checklista pierwszego logowania, wymiana konta z diffem, blokada samodzielnej edycji loginu. Testy obejmują powiązanie tego samego i innego konta, konto już powiązane z kimś innym i cofnięcie autoryzacji aplikacji.
 
+### Zespoły projektów i cykl życia projektu (zrobione)
+
+- **Liderzy jako podmiot reguły** `project_leads` („Liderzy projektu"): role z grantem `project_team:lead` w aktywnym zespole projektu albo z zakresem `project` (Product Owner), bez projektów zakończonych. Zespół GitHuba z taką regułą dostaje oczekiwane `maintain` do wszystkich repozytoriów projektu (nigdy `admin`), a delegowanie i „Nie deleguj" działają jak dla reguł projektu.
+- **Mapowanie `<slug>-leads`** powstaje razem z zespołami tworzonymi z HRownika (przy dodaniu projektu albo narzędziem „Utwórz brakujące"). Zespoły istniejące wcześniej mapuje „Przypisz liderów" w tym samym narzędziu; skan niczego sam nie mapuje.
+- **Tworzenie zespołów przy dodawaniu** projektu i zespołu projektu: pole w kroku potwierdzenia, domyślnie zaznaczone, widoczne z `integrations:write`. Błąd GitHuba nie cofa zapisu. REST i MCP nie tworzą zespołów.
+- **Zaproszenie do organizacji** przez dodanie do zespołu tylko dla osób, które jakaś reguła tam przewiduje; inaczej operacja jest zablokowana z wyjaśnieniem.
+- **Projekt zakończony**: oczekiwane najwyżej `pull`; różnica to zwykła rozbieżność ze zmianą uprawnienia albo „Zostaw" (wyjątek dla pary zespół–repozytorium). Nic nie zmienia się samo.
+- Otwarte: zmiana grantów roli (`project_team:lead`) nie ma podglądu dostępów, więc skutek widać dopiero w rozbieżnościach.
+
 ### Decyzje otwarte przed wdrożeniem
 
 - **Członkowie `new` i `honorary` w organizacji.** #11 przewiduje organizację od utworzenia członka. Ustalić, czy `new` dostaje zaproszenie od razu, czy dopiero po pierwszym zespole projektu, oraz czy honorowi zostają w organizacji bezterminowo.
 - **Uprawnienia zespołu nadrzędnego projektu** (`brak` czy `triage`) i domyślne uprawnienie zespołów podrzędnych (`push` czy `triage` dla zespołów nieprogramistycznych, np. UI/UX). Czy istniejące, ręcznie skonfigurowane zespoły zostają zaadoptowane jako mapowania, czy przebudowane według konwencji.
 - **Zespoły sekcji.** Czy sekcje mają mieć zespoły GitHuba i czy mają dostęp do repozytoriów, czy tylko służą do wzmianek.
-- **Zakończenie projektu.** Czy zespoły tracą członków, czy uprawnienia do repozytoriów spadają do `pull`, czy repozytoria są archiwizowane (osobna akcja w diffie zakończenia, Faza 10).
+- **Zakończenie projektu.** Przyjęte domyślnie (do potwierdzenia): członkostwa z projektu przestają być oczekiwane, a żaden zespół nie powinien mieć do repozytoriów projektu więcej niż `pull`. Projekt zawieszony zachowuje uprawnienia. Otwarte zostaje, czy repozytoria archiwizować (osobna akcja w diffie zakończenia, Faza 10).
 - **Współpracownicy repozytoriów.** Czy outside collaborators mają być w MVP tylko informacją, czy także celem mapowań (np. zewnętrzny klient projektu).
 - **Odporność.** Harmonogram pełnego skanu (koszt GraphQL i REST przy liczbie repozytoriów organizacji), maksymalny wiek migawki dopuszczający zapis i zapobieganie konfliktom skanu z wykonaniem. Przed włączeniem zapisu przejrzeć pierwszą migawkę, wyniki migracji loginów, proponowane mapowania i listę kont bez przypisania na organizacji testowej, a potem na produkcyjnej w trybie tylko do odczytu.
 - **Prywatność.** Widoczność kont bez przypisania i audytu dla liderów projektów oraz to, czy publiczne API ma zwracać powiązane ID GitHuba (dziś zwraca `githubUsername`).
