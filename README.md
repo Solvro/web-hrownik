@@ -20,7 +20,9 @@ When those sources drift apart, it becomes hard to know which data is current, w
 - Sections and organizational roles, including board and section-level responsibilities.
 - GitHub repository connections, project activity and member activity.
 - Permission-aware access so different users can manage only the data they are responsible for.
-- Onboarding and synchronization hooks for keeping external services aligned with HRownik data.
+- Discord, GitHub and Google Drive access kept in line with HRownik data, always after confirmation.
+- A knowledge base, club and project budgets, board meetings and the closing procedure of completed projects.
+- Publishing consented data to READMEs and, through the API, to the website and docs.
 
 ## Why It Exists
 
@@ -30,7 +32,7 @@ The goal is not just to store data, but to preserve organizational continuity: w
 
 ## Local Development
 
-Requirements: Node.js ≥ 22.12, pnpm and Docker.
+Requirements: Node.js ≥ 22.22.1 (the version used in CI is pinned under `volta` in `package.json`), pnpm and Docker.
 
 ```bash
 cp .env.example .env            # fill in at least the admin account
@@ -43,6 +45,7 @@ pnpm dev
 
 In development, sign in at `/login/email` with the seeded `ADMIN_EMAIL` and
 `ADMIN_PASSWORD` from `.env`. Run `pnpm db:seed` again if you change the password.
+E-mail sign-in exists only in development. Elsewhere people sign in with Solvro Auth (`OIDC_*`) or USOS (`USOS_*`), see `.env.example`.
 
 Tests:
 
@@ -135,7 +138,7 @@ HRownik rewrites only what is between a pair of markers; the rest of the file st
 | `hrownik-projects-section`                                                 | `profile/README.md` in `.github` or `.github-private` | public projects                                           |
 | `hrownik-members-section`                                                  | `profile/README.md` in `.github-private` only         | everyone who hasn't left, whatever they agreed to publish |
 
-Names and roles appear only for members who agreed to be published; others with a linked GitHub account appear as their login, the rest are left out. A public repository of a project that isn't public shows only the members who agreed.
+In the team and board sections names appear only for members who agreed to be published; others with a linked GitHub account appear as their login, the rest are left out. A public repository of a project that isn't public shows only the members who agreed.
 
 Withdrawing consent, becoming inactive or being deleted updates the sections published earlier even with automatic updates off; what could not be removed stays listed on the publishing page. A members list found in a repository that became public is emptied at the next publication.
 
