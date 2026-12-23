@@ -129,7 +129,7 @@ Uwagi:
 - `/members/import` — import przyjętych z rekrutacji (Faza 4); `/members/import/legacy` — import historycznego arkusza CSV/TSV (patrz niżej).
 - `/members/[id]` — profil: dane, aktywność GitHub, timeline projektów (`team_member`), historia ról (`role_assignment`), notatki HR tylko dla zarządu.
 - `/members/[id]/edit` — edycja: pełna dla `members:write`, ograniczona dla właściciela profilu. Nikt nie zmienia niczego u osoby z wyższymi uprawnieniami (najwyższa ranga roli, także z nadchodzącej kadencji): danych, ról w zarządzie i sekcjach, powiązanych kont ani jej samej nie usunie (`assertNotHigherMember`, `src/lib/roles/hierarchy.ts`). Sekcji, w której taka osoba ma rolę, też nie usunie. Powiązanie konta innej osobie wymaga dodatkowo możliwości nadania wszystkich jej ról (`assertCanLinkAccounts`); wyjątkiem jest akceptacja prośby o powiązanie, bo tam osoba sama potwierdziła konto logowaniem, więc wystarczy, że nie ma wyższych uprawnień. Role projektowe i składy zespołów tego nie dotyczą.
-- `/members/[id]/activity` — aktywność GitHub członka.
+- `/members/[id]/activity` — aktywność GitHub członka z filtrem projektu (`?project=`) i stronicowaniem po stronie serwera (`?page=`, `getMemberActivityPage`). Profil pokazuje w „Projektach" także role projektowe (np. Product Owner). Ranking kontrybutorów stosuje filtry „spoza listy" i „boty" w zapytaniu, przed limitem; bot to login kończący się na `[bot]`.
 - `/sections`, `/sections/[id]`, `/sections/[id]/edit`.
 - `/projects`, `/projects/new`, `/projects/[id]`, `/projects/[id]/edit`, `/projects/[id]/activity`, `/projects/[id]/repos/[repoId]`.
 

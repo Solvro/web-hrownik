@@ -60,15 +60,15 @@ interface RepoPill {
 export function ProjectLinkPills({
   productionUrl,
   driveFolderUrl,
+  projectCardUrl,
   reportUrl,
-  reportLabel,
   repositories,
   projectSlug,
 }: {
   productionUrl: string | null;
   driveFolderUrl: string | null;
+  projectCardUrl: string | null;
   reportUrl: string | null;
-  reportLabel: string;
   repositories: RepoPill[];
   projectSlug: string;
 }) {
@@ -89,11 +89,19 @@ export function ProjectLinkPills({
           icon: GoogleDriveIcon,
           className: DRIVE_PILL_CLASS,
         },
+    projectCardUrl === null
+      ? null
+      : {
+          href: projectCardUrl,
+          label: "Karta projektu",
+          icon: GoogleDriveIcon,
+          className: DRIVE_PILL_CLASS,
+        },
     reportUrl === null
       ? null
       : {
           href: reportUrl,
-          label: reportLabel,
+          label: "Sprawozdanie",
           icon: GoogleDriveIcon,
           className: DRIVE_PILL_CLASS,
         },

@@ -17,6 +17,7 @@ import { externalAccount } from "@/db/schema/access";
 import { githubActivityEvent, projectRepository } from "@/db/schema/github";
 import { member, memberEmail } from "@/db/schema/members";
 import { env } from "@/env";
+import { isBotLogin } from "@/lib/github-login";
 
 import { getGithubOctokit } from "./github";
 import {
@@ -34,9 +35,7 @@ import {
 } from "./github-repositories";
 import type { RepositoryGithubStatus } from "./github-repositories";
 
-export function isBotLogin(login: string): boolean {
-  return login.toLowerCase().endsWith("[bot]");
-}
+export { isBotLogin } from "@/lib/github-login";
 
 /**
  * Rows written before the `title` column existed have no stored commit
@@ -532,7 +531,10 @@ export async function getContributorRanking(
   projectId: string,
   since?: Date,
   limit = 5,
+  options?: { includeExternal?: boolean; includeBots?: boolean },
 ): Promise<ContributorRankingEntry[]> {
+  const includeExternal = options?.includeExternal ?? true;
+  const includeBots = options?.includeBots ?? false;
   return (
     db
       .select({
@@ -557,6 +559,14 @@ export async function getContributorRanking(
           since === undefined
             ? undefined
             : gte(githubActivityEvent.occurredAt, since),
+          // Applied before LIMIT so excluded rows don't eat the limit.
+          includeExternal ? undefined : isNotNull(githubActivityEvent.memberId),
+          includeBots
+            ? undefined
+            : or(
+                isNull(githubActivityEvent.githubLogin),
+                sql`lower(${githubActivityEvent.githubLogin}) not like '%[bot]'`,
+              ),
         ),
       )
       // One row per member (all their logins/emails merged), one per login

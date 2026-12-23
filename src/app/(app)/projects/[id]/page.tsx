@@ -118,19 +118,30 @@ export default async function ProjectPage({
   const unassignedActivityMembers = [...unassignedActivityMemberById.values()];
 
   const now = Date.now();
+  const rankingOptions = {
+    includeExternal: projectRow.leaderboardIncludeExternal,
+    includeBots: projectRow.leaderboardIncludeBots,
+  };
   const [weeklyRanking, monthlyRanking, allTimeRanking, dailyActivity] =
     await Promise.all([
       getContributorRanking(
         projectId,
         new Date(now - 7 * DAY_MS),
         projectRow.leaderboardLimit,
+        rankingOptions,
       ),
       getContributorRanking(
         projectId,
         new Date(now - 30 * DAY_MS),
         projectRow.leaderboardLimit,
+        rankingOptions,
       ),
-      getContributorRanking(projectId, undefined, projectRow.leaderboardLimit),
+      getContributorRanking(
+        projectId,
+        undefined,
+        projectRow.leaderboardLimit,
+        rankingOptions,
+      ),
       getProjectDailyActivity(projectId),
     ]);
 
@@ -249,13 +260,9 @@ export default async function ProjectPage({
       <ProjectLinkPills
         productionUrl={projectRow.productionUrl}
         driveFolderUrl={projectRow.driveFolderUrl}
+        projectCardUrl={projectRow.projectCardDriveUrl}
         reportUrl={
-          projectRow.status === "completed"
-            ? projectRow.reportDriveUrl
-            : projectRow.projectCardDriveUrl
-        }
-        reportLabel={
-          projectRow.status === "completed" ? "Sprawozdanie" : "Karta projektu"
+          projectRow.status === "completed" ? projectRow.reportDriveUrl : null
         }
         repositories={projectRow.repositories.map((repo) => ({
           id: repo.id,

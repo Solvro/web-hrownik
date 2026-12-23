@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { isBotLogin } from "@/lib/github-login";
 import { cn } from "@/lib/utils";
 
 export interface LeaderboardEntry {
@@ -111,7 +112,8 @@ function LeaderboardList({
     (entry) =>
       (includeExternal || entry.memberId !== null) &&
       (includeBots ||
-        !(entry.githubLogin?.toLowerCase().includes("bot") ?? false)),
+        entry.githubLogin === null ||
+        !isBotLogin(entry.githubLogin)),
   );
 
   if (visibleEntries.length === 0) {
