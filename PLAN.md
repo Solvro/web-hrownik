@@ -676,10 +676,10 @@ Konfiguracja wykorzystuje `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG
 ### Zespoły projektów i cykl życia projektu (zrobione)
 
 - **Liderzy jako podmiot reguły** `project_leads` („Liderzy projektu"): role z grantem `project_team:lead` w aktywnym zespole projektu albo z zakresem `project` (Product Owner), bez projektów zakończonych. Zespół GitHuba z taką regułą dostaje oczekiwane `maintain` do wszystkich repozytoriów projektu (nigdy `admin`), a delegowanie i „Nie deleguj" działają jak dla reguł projektu.
-- **Mapowanie `<slug>-leads`** powstaje razem z zespołami tworzonymi z HRownika (przy dodaniu projektu albo narzędziem „Utwórz brakujące"). Zespoły istniejące wcześniej mapuje „Przypisz liderów" w tym samym narzędziu; skan niczego sam nie mapuje.
+- **Mapowanie** automatyczne (pole przy dodawaniu) obejmuje tylko zespół utworzony w tej samej chwili. Zespoły istniejące wcześniej mapują świadome „Przypisz liderów" i „Przypisz zespół" w narzędziu zespołów projektów, chyba że wskazują je już reguły innego projektu. Skan niczego sam nie mapuje. Nazwa zespołu „leads" jest zarezerwowana dla liderów.
 - **Tworzenie zespołów przy dodawaniu** projektu i zespołu projektu: pole w kroku potwierdzenia, domyślnie zaznaczone, widoczne z `integrations:write`. Błąd GitHuba nie cofa zapisu. REST i MCP nie tworzą zespołów.
-- **Zaproszenie do organizacji** przez dodanie do zespołu tylko dla osób, które jakaś reguła tam przewiduje; inaczej operacja jest zablokowana z wyjaśnieniem.
-- **Projekt zakończony**: oczekiwane najwyżej `pull`; różnica to zwykła rozbieżność ze zmianą uprawnienia albo „Zostaw" (wyjątek dla pary zespół–repozytorium). Nic nie zmienia się samo.
+- **Zaproszenie do organizacji** przez dodanie do zespołu tylko dla osób, które jakaś reguła tam przewiduje; inaczej dodanie nie jest planowane, a bez reguły członkostwa w organizacji jest zablokowane z jednym komunikatem o brakującej regule.
+- **Projekt zakończony**: oczekiwane najwyżej `pull`; różnica to zwykła rozbieżność ze zmianą uprawnienia albo „Zostaw" (wyjątek dla pary zespół–repozytorium, ważny, dopóki faktyczny i oczekiwany poziom się nie zmienią). Nic nie zmienia się samo.
 - Otwarte: zmiana grantów roli (`project_team:lead`) nie ma podglądu dostępów, więc skutek widać dopiero w rozbieżnościach.
 
 ### Decyzje otwarte przed wdrożeniem

@@ -27,6 +27,7 @@ import {
 } from "./plan";
 import { getAccessProvider, listAccessProviders } from "./providers/registry";
 import type { AccessProvider } from "./providers/types";
+import { loadRepoLabels } from "./repo-labels";
 import { retryOnSerializationFailure } from "./retry";
 import {
   buildPlanContext,
@@ -136,6 +137,8 @@ interface PlannedChange<T> {
   factsBefore: MemberFacts[];
   factsAfter: MemberFacts[];
   accountsBefore: AccountState[];
+  /** Repository names from before and after, for unlinked and new ones. */
+  repoLabels: Record<string, string>;
 }
 
 /**
@@ -184,6 +187,7 @@ async function planChange<T>(
   const existingIds = scope.memberIds ?? [];
   const factsBefore = await loadMemberFacts(tx, existingIds);
   const rulesBefore = await loadAccessRules(tx);
+  const reposBefore = await loadRepoLabels(tx);
   const snapshotsBefore = new Map<AccessProviderKey, ProviderSnapshot>();
   for (const provider of providers) {
     snapshotsBefore.set(
@@ -215,6 +219,7 @@ async function planChange<T>(
     ...new Set([...factsBefore, ...factsAfter].map(({ memberId }) => memberId)),
   ];
   const rulesAfter = await loadAccessRules(tx);
+  const repoLabels = { ...reposBefore, ...(await loadRepoLabels(tx)) };
   const teamProjects = await loadTeamProjects(tx);
   const before = computeExpectedAccessForMembers(factsBefore, rulesBefore);
   const after = computeExpectedAccessForMembers(factsAfter, rulesAfter);
@@ -264,6 +269,7 @@ async function planChange<T>(
     rules: [...rulesBefore, ...rulesAfter],
     factsBefore,
     factsAfter,
+    repoLabels,
     accountsBefore: [...snapshotsBefore.values()].flatMap(
       ({ accounts }) => accounts,
     ),
@@ -331,7 +337,7 @@ function previewLabels<T>(
   planned: PlannedChange<T>,
   extra: Pick<AccessPreviewLabels, "avatars" | "matchedAccounts">,
 ): AccessPreviewLabels {
-  const known: Record<string, string> = {};
+  const known: Record<string, string> = { ...planned.repoLabels };
   for (const rule of planned.rules) {
     if (rule.targetLabel !== null) {
       known[targetKey(rule.target)] = rule.targetLabel;

@@ -1,13 +1,17 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus } from "lucide-react";
+import { Link2, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import * as z from "zod";
 
-import { createGithubTeam, createMissingProjectTeams } from "@/actions/github";
+import {
+  createGithubTeam,
+  createMissingProjectTeams,
+  mapConventionTeam,
+} from "@/actions/github";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,6 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { RESERVED_TEAM_NAME_MESSAGE } from "@/lib/access/github-conventions";
 import type { ProjectTeamSetup } from "@/lib/access/github-teams-view";
 import { handleFormSubmit } from "@/lib/form-submit";
 import { showActionError } from "@/lib/show-action-error";
@@ -163,6 +168,19 @@ export function MissingProjectTeams({
     }
   }
 
+  async function assign(teamId: string) {
+    setPending(true);
+    try {
+      await mapConventionTeam(teamId);
+      toast.success("Zespół przypisany");
+      router.refresh();
+    } catch (error) {
+      showActionError(error);
+    } finally {
+      setPending(false);
+    }
+  }
+
   if (setups.length === 0) {
     return (
       <p className="text-muted-foreground text-sm">
@@ -175,31 +193,60 @@ export function MissingProjectTeams({
     <>
       <ul className="divide-y rounded-md border text-sm">
         {setups.map((setup) => (
-          <li
-            key={setup.projectId}
-            className="flex items-center justify-between gap-2 p-2"
-          >
-            <span>
-              {setup.projectName}:{" "}
-              <span className="text-muted-foreground">
-                {setup.missing.length === 0
-                  ? "zespół liderów nie jest przypisany"
-                  : setup.missing.map(({ name }) => name).join(", ")}
+          <li key={setup.projectId} className="space-y-2 p-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="min-w-0">
+                {setup.projectName}
+                {setup.missing.length === 0 && !setup.unmappedLeads ? null : (
+                  <span className="text-muted-foreground">
+                    :{" "}
+                    {setup.missing.length === 0
+                      ? "zespół liderów nie jest przypisany"
+                      : setup.missing.map(({ name }) => name).join(", ")}
+                  </span>
+                )}
               </span>
-            </span>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setConfirming(setup);
-              }}
-            >
-              <Plus aria-hidden="true" data-icon="inline-start" />
-              {setup.missing.length === 0
-                ? "Przypisz liderów"
-                : "Utwórz brakujące"}
-            </Button>
+              {setup.missing.length === 0 && !setup.unmappedLeads ? null : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setConfirming(setup);
+                  }}
+                >
+                  <Plus aria-hidden="true" data-icon="inline-start" />
+                  {setup.missing.length === 0
+                    ? "Przypisz liderów"
+                    : "Utwórz brakujące"}
+                </Button>
+              )}
+            </div>
+            {setup.unmappedTeams.map(({ teamId, name }) => (
+              <div
+                key={teamId}
+                className="flex items-center justify-between gap-2"
+              >
+                <span className="text-muted-foreground min-w-0">
+                  {name} nie jest przypisany
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => void assign(teamId)}
+                >
+                  <Link2 aria-hidden="true" data-icon="inline-start" />
+                  Przypisz zespół
+                </Button>
+              </div>
+            ))}
+            {setup.reservedName ? (
+              <p className="text-muted-foreground text-xs">
+                {RESERVED_TEAM_NAME_MESSAGE}
+              </p>
+            ) : null}
           </li>
         ))}
       </ul>

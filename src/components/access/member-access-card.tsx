@@ -9,9 +9,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { MemberAccessBadge } from "@/lib/access/describe";
 import {
   MEMBER_ACCESS_BADGE_LABELS,
+  NO_ORG_RULE_MESSAGE,
   accessBadge,
   describeOperation,
-  describePrecondition,
   isDestructiveOperation,
 } from "@/lib/access/describe";
 import { memberHistoryHref } from "@/lib/access/history-filter";
@@ -130,16 +130,10 @@ export function MemberAccessCard({
             </ul>
             {provider.discrepancies.some(({ operations }) =>
               operations.some(
-                ({ precondition }) => precondition === "not_expected_in_org",
+                ({ precondition }) => precondition === "no_org_rule",
               ),
             ) ? (
-              <p className="text-destructive text-xs">
-                {describePrecondition("not_expected_in_org", {
-                  provider: provider.key,
-                  kind: "github_org",
-                  id: "",
-                })}
-              </p>
+              <p className="text-destructive text-xs">{NO_ORG_RULE_MESSAGE}</p>
             ) : null}
             {canAct &&
             provider.discrepancies.some(
@@ -152,14 +146,14 @@ export function MemberAccessCard({
                       key={discrepancy.key}
                       type="button"
                       size="sm"
+                      className="h-auto min-h-8 max-w-full shrink text-left whitespace-normal"
                       variant={
                         isDestructiveOperation(operation)
                           ? "destructive"
                           : "outline"
                       }
                       disabled={
-                        pending ||
-                        operation.precondition === "not_expected_in_org"
+                        pending || operation.precondition === "no_org_rule"
                       }
                       onClick={() => void apply([operation])}
                     >

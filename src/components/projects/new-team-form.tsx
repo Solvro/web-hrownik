@@ -37,16 +37,15 @@ export function NewTeamForm({
             }
             createGithubTeams = answer;
           }
-          const { githubTeamsCreated } = await createTeam(projectId, values, {
+          const { githubNotices } = await createTeam(projectId, values, {
             createGithubTeams,
           });
-          if (githubTeamsCreated) {
-            toast.success("Utworzono zespół na GitHubie");
-          } else if (createGithubTeams) {
-            toast.error("Nie udało się utworzyć zespołu na GitHubie", {
-              description:
-                "Zespół jest zapisany. Spróbuj ponownie przyciskiem „Utwórz” przy oznaczeniu GitHub tego zespołu.",
+          if (githubNotices.length > 0) {
+            toast.error("Zespół zapisany, ale sprawdź GitHuba", {
+              description: githubNotices.join(" "),
             });
+          } else if (createGithubTeams) {
+            toast.success("Utworzono zespół na GitHubie");
           }
           return true;
         }}

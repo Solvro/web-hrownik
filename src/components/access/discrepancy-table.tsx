@@ -1,5 +1,5 @@
 "use client";
-import { Check } from "lucide-react";
+import { Check, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
@@ -8,6 +8,7 @@ import { OperationIcon } from "@/components/access/operation-icon";
 import { GitHubRepoLink } from "@/components/github-repo-link";
 import { ListFilters } from "@/components/list-filters";
 import { ListPagination } from "@/components/list-pagination";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,10 +25,10 @@ import type { DescribeLabels } from "@/lib/access/describe";
 import {
   DISCREPANCY_KIND_LABELS,
   MEMBERSHIP_STATE_LABELS,
+  NO_ORG_RULE_MESSAGE,
   accountName,
   describeMissingIdentity,
   describeOperation,
-  describePrecondition,
   discrepancyLabel,
   isDestructiveOperation,
   levelLabel,
@@ -40,6 +41,7 @@ import {
 } from "@/lib/access/discrepancy-area";
 import type { DiscrepancyArea } from "@/lib/access/discrepancy-area";
 import type { Discrepancy, PlannedOperation } from "@/lib/access/types";
+import type { KeepRepoPermissionValues } from "@/lib/schemas/access";
 
 import { useApplyOperations } from "./use-apply-operations";
 
@@ -92,7 +94,7 @@ function reasonText(discrepancy: Discrepancy) {
 
 /** Refused by the server whoever asks, so the reason is shown up front. */
 function isInviteRefused(operation: PlannedOperation) {
-  return operation.precondition === "not_expected_in_org";
+  return operation.precondition === "no_org_rule";
 }
 
 function keepRepoProps(discrepancy: Discrepancy) {
@@ -109,6 +111,9 @@ function keepRepoProps(discrepancy: Discrepancy) {
             ? details.teamLabel
             : details.teamId,
         repoName: details.repoName,
+        actual: (details.actual ?? null) as KeepRepoPermissionValues["actual"],
+        expected: (details.expected ??
+          null) as KeepRepoPermissionValues["expected"],
       }
     : null;
 }
@@ -189,6 +194,14 @@ export function DiscrepancyTable({
   return (
     <div className="space-y-3">
       {dialog}
+      {discrepancies.some(({ operations }) =>
+        operations.some((operation) => isInviteRefused(operation)),
+      ) ? (
+        <Alert variant="warning">
+          <TriangleAlert />
+          <AlertDescription>{NO_ORG_RULE_MESSAGE}</AlertDescription>
+        </Alert>
+      ) : null}
       <ListFilters
         query={query}
         onQueryChange={(value) => {
@@ -290,9 +303,6 @@ export function DiscrepancyTable({
         <TableBody>
           {rows.map((discrepancy) => {
             const keep = canConfigure ? keepRepoProps(discrepancy) : null;
-            const refused = discrepancy.operations.find((operation) =>
-              isInviteRefused(operation),
-            );
             return (
               <TableRow key={discrepancy.key}>
                 {canApply ? (
@@ -364,14 +374,6 @@ export function DiscrepancyTable({
                 </TableCell>
                 <TableCell className="text-muted-foreground min-w-56 text-xs whitespace-normal">
                   <p>{reasonText(discrepancy)}</p>
-                  {refused === undefined ? null : (
-                    <p className="text-destructive">
-                      {describePrecondition(
-                        "not_expected_in_org",
-                        refused.target,
-                      )}
-                    </p>
-                  )}
                   {discrepancy.candidates.length === 0 ? null : (
                     <p>
                       Może to być:{" "}

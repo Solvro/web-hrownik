@@ -24,6 +24,7 @@ import { loadLegacyTeamSlugs } from "@/lib/access/github-legacy-slugs";
 import {
   createGithubTeamFor,
   createProjectGithubTeams,
+  mapExistingGithubTeam,
   recordTeam,
 } from "@/lib/access/github-project-teams";
 import { linkGithubAccountToMember } from "@/lib/access/github-self-link";
@@ -518,7 +519,23 @@ export async function createMissingProjectTeams(projectId: string) {
   if (projectRow === undefined) {
     throw new Error("Nie znaleziono projektu.");
   }
-  await createProjectGithubTeams(projectRow, permissions.memberId);
+  await createProjectGithubTeams(projectRow, permissions.memberId, {
+    mapExisting: true,
+  });
+  revalidatePath("/settings/github/teams");
+}
+
+/** „Przypisz zespół" for a team whose conventional GitHub team exists. */
+export async function mapConventionTeam(teamId: string) {
+  const permissions = await requireIntegrationsWrite();
+  const teamRow = await db.query.team.findFirst({
+    where: eq(projectTeam.id, accessIdSchema.parse(teamId)),
+    with: { project: true },
+  });
+  if (teamRow === undefined) {
+    throw new Error("Nie znaleziono zespołu.");
+  }
+  await mapExistingGithubTeam(teamRow, permissions.memberId);
   revalidatePath("/settings/github/teams");
 }
 
@@ -538,9 +555,12 @@ export async function createConventionTeam(
   if (teamRow === undefined) {
     throw new Error("Nie znaleziono zespołu.");
   }
-  const created = await createGithubTeamFor(teamRow, permissions.memberId);
+  const { id, label } = await createGithubTeamFor(
+    teamRow,
+    permissions.memberId,
+  );
   revalidatePath("/settings/github/teams");
-  return created;
+  return { id, label };
 }
 
 async function prepareAcceptLegacyTeamSlug(legacyId: string) {

@@ -689,7 +689,7 @@ describe("gitHub teams and repositories", () => {
       expect(await discrepancyKinds()).toContain("missing_access");
     });
 
-    it("never offers a team add that would invite someone not expected in the organization", async () => {
+    it("never offers a team add that would invite without an organization rule", async () => {
       addMember(world, 1, "owner", "admin");
       addTeam(world, 7, "App Backend");
       const projectRow = await createProject("app");
@@ -720,8 +720,23 @@ describe("gitHub teams and repositories", () => {
           operation.precondition,
           reason,
         ]),
-      ).toEqual([["not_expected_in_org", "precondition"]]);
+      ).toEqual([["no_org_rule", "precondition"]]);
       expect(world.writes).toEqual([]);
+
+      // With a membership rule that leaves this person out, nothing is planned.
+      await insertRule(
+        { provider: "github", kind: "github_org", id: "Solvro" },
+        { subjectType: "member_status", statuses: ["honorary"] },
+      );
+      const after = await previewAccessChanges(
+        async (tx) => join(teamRow.id, memberId, tx),
+        {
+          memberIds: [memberId],
+          permissions: await getMemberPermissions(await getAdminMemberId()),
+        },
+      );
+      expect(after.providers[0].operations).toEqual([]);
+      expect(after.providers[0].blocked).toEqual([]);
     });
 
     it("lets the project leader apply the team add for someone already in the organisation", async () => {

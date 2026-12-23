@@ -3,15 +3,10 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { keepRepoPermission } from "@/actions/access";
-import { createMissingProjectTeams } from "@/actions/github";
+import { createMissingProjectTeams, mapConventionTeam } from "@/actions/github";
 import { createProject, createTeam } from "@/actions/projects";
 import { db } from "@/db";
-import {
-  accessEvent,
-  accessException,
-  accessRule,
-  accessTarget,
-} from "@/db/schema/access";
+import { accessException, accessRule, accessTarget } from "@/db/schema/access";
 import {
   githubTeamRepoPermission,
   projectRepository,
@@ -35,6 +30,7 @@ import {
   loadProviderSnapshot,
   loadTeamProjects,
 } from "@/lib/access/state";
+import { loadTargetLabels } from "@/lib/access/views";
 import * as githubOrg from "@/lib/integrations/github-org";
 import type { ActionResult, OrgTeam } from "@/lib/integrations/github-org";
 
@@ -342,6 +338,16 @@ describe("repository permissions of project teams", () => {
     expect(await suggested()).toEqual(["11 → push", "12 → maintain"]);
   });
 
+  it("names a repository no scan has catalogued yet", async () => {
+    const { projectRow, repoId } = await setupRepo();
+    const labels = await loadTargetLabels("github");
+    expect(
+      labels[
+        targetKey({ provider: "github", kind: "github_repo", id: repoId })
+      ],
+    ).toBe(`Solvro/${projectRow.slug}`);
+  });
+
   it("drops a queued lowering after the project is reopened", async () => {
     const { holds, setStatus } = await setupRepo();
     await holds({ 11: "push" });
@@ -357,21 +363,36 @@ describe("repository permissions of project teams", () => {
       await setupRepo();
     await holds({ 11: "push", 12: "maintain" });
     await setStatus("completed");
+    const seen = { actual: "push", expected: "pull" } as const;
 
     current.memberId = await createProjectLeader(projectRow.id);
     await expect(
-      keepRepoPermission({ teamId: "11", repoId, reason: "bo tak" }),
+      keepRepoPermission({ teamId: "11", repoId, ...seen, reason: "bo tak" }),
     ).rejects.toThrow();
     expect(await db.select().from(accessException)).toEqual([]);
 
     current.memberId = "";
-    await keepRepoPermission({ teamId: "11", repoId, reason: "utrzymanie" });
+    const keep = { teamId: "11", repoId, ...seen, reason: "utrzymanie" };
+    await expect(
+      keepRepoPermission({ ...keep, actual: "admin" }),
+    ).rejects.toThrow("Coś się zmieniło");
+    await keepRepoPermission(keep);
+    await keepRepoPermission(keep);
+    expect(await db.select().from(accessException)).toHaveLength(1);
     expect(await suggested()).toEqual(["12 → pull"]);
-    const events = await db
-      .select()
-      .from(accessEvent)
-      .where(eq(accessEvent.action, "exception.create"));
-    expect(events).toHaveLength(1);
+
+    // Something else on GitHub than what was kept: shown again.
+    await holds({ 11: "admin", 12: "maintain" });
+    expect(await suggested()).toEqual(["11 → pull", "12 → pull"]);
+
+    // Something else expected than the board saw: shown again, both ways.
+    await holds({ 11: "push", 12: "maintain" });
+    await setStatus("active");
+    expect(await suggested()).toEqual([]);
+    await db.update(teamRepository).set({ permission: "triage" });
+    expect(await suggested()).toEqual(["11 → triage"]);
+    await setStatus("completed");
+    expect(await suggested()).toEqual(["12 → pull"]);
   });
 });
 
@@ -416,7 +437,7 @@ describe("creating GitHub teams with a project or team", () => {
     });
     expect(result).toEqual({
       redirectTo: `/projects/${slug}`,
-      githubTeamsCreated: true,
+      githubNotices: [],
     });
     expect(orgTeams.map(({ name }) => name)).toEqual([slug, `${slug}-leads`]);
     expect(orgTeams[1].parentId).toBe(orgTeams[0].id);
@@ -442,7 +463,9 @@ describe("creating GitHub teams with a project or team", () => {
     const result = await createProject(projectInput(slug), {
       createGithubTeams: true,
     });
-    expect(result.githubTeamsCreated).toBe(false);
+    expect(result.githubNotices).toEqual([
+      expect.stringContaining("Nie udało się utworzyć"),
+    ]);
     const row = await savedProject(slug);
     const setups = await loadProjectTeamSetups();
     expect(
@@ -489,7 +512,7 @@ describe("creating GitHub teams with a project or team", () => {
       { name: "Frontend" },
       { createGithubTeams: true },
     );
-    expect(created.githubTeamsCreated).toBe(true);
+    expect(created.githubNotices).toEqual([]);
     expect(orgTeams.map(({ name }) => name)).toEqual([
       projectRow.slug,
       `${projectRow.slug}-frontend`,
@@ -507,11 +530,143 @@ describe("creating GitHub teams with a project or team", () => {
       { name: "Mobile" },
       { createGithubTeams: true },
     );
-    expect(failed.githubTeamsCreated).toBe(false);
+    expect(failed.githubNotices).toHaveLength(1);
     const teams = await db
       .select()
       .from(team)
       .where(eq(team.projectId, projectRow.id));
     expect(teams).toHaveLength(2);
+  });
+});
+
+/** A GitHub team that was there before HRownik did anything. */
+async function existingTeam(name: string) {
+  nextId += 1;
+  orgTeams.push({
+    id: nextId,
+    nodeId: `node-${String(nextId)}`,
+    name,
+    slug: name,
+    parentId: null,
+    privacy: "closed",
+  });
+  await db.insert(accessTarget).values({
+    provider: "github",
+    kind: "github_team",
+    externalId: String(nextId),
+    label: name,
+    metadata: { slug: name },
+    seenAt: new Date(),
+  });
+  return String(nextId);
+}
+
+async function teamOf(projectId: string, name: string) {
+  const row = await db.query.team.findFirst({
+    where: and(eq(team.projectId, projectId), eq(team.name, name)),
+  });
+  return row?.id ?? "";
+}
+
+async function setupOf(projectId: string) {
+  const setups = await loadProjectTeamSetups();
+  return setups.find((setup) => setup.projectId === projectId);
+}
+
+describe("existing GitHub teams", () => {
+  beforeEach(resetWorld);
+
+  it("are never mapped by the automatic flow", async () => {
+    const slug = unique("old");
+    await existingTeam(`${slug}-leads`);
+    const result = await createProject(projectInput(slug), {
+      createGithubTeams: true,
+    });
+    expect(result.githubNotices).toEqual([
+      `Zespół ${slug}-leads już istnieje na GitHubie, przypisz go w mapowaniach.`,
+    ]);
+    const row = await savedProject(slug);
+    await existingTeam(`${slug}-web`);
+    const added = await createTeam(
+      row?.id ?? "",
+      { name: "Web" },
+      { createGithubTeams: true },
+    );
+    expect(added.githubNotices).toEqual([
+      expect.stringContaining("już istnieje"),
+    ]);
+    expect(await db.select().from(accessRule)).toEqual([]);
+
+    // A deliberate click may map both.
+    await createMissingProjectTeams(row?.id ?? "");
+    await mapConventionTeam(await teamOf(row?.id ?? "", "Web"));
+    expect(await rulesOf(row?.id ?? "")).toHaveLength(1);
+    expect(await rulesOf(await teamOf(row?.id ?? "", "Web"))).toHaveLength(1);
+  });
+
+  it("of another project are refused even on a click", async () => {
+    const [mine, other] = [await insertProject(), await insertProject()];
+    const [foreign] = await db
+      .insert(team)
+      .values({ projectId: other.id, name: "Cudzy" })
+      .returning();
+    const leads = await existingTeam(`${mine.slug}-leads`);
+    await insertRule(githubTeam(leads), {
+      subjectType: "team",
+      subjectId: foreign.id,
+      level: "member",
+    });
+    await expect(createMissingProjectTeams(mine.id)).rejects.toThrow(
+      other.name,
+    );
+    expect(await rulesOf(mine.id)).toEqual([]);
+
+    const web = await existingTeam(`${mine.slug}-web`);
+    await db.insert(team).values({ projectId: mine.id, name: "Web" });
+    await mapLeaders(other.id, web);
+    await expect(
+      mapConventionTeam(await teamOf(mine.id, "Web")),
+    ).rejects.toThrow(other.name);
+  });
+
+  it("are offered for mapping after a failed mapping, and twins count once", async () => {
+    const row = await insertProject();
+    await db.insert(team).values({ projectId: row.id, name: "Web" });
+    await existingTeam(row.slug);
+    await existingTeam(`${row.slug}-web`);
+    const setup = await setupOf(row.id);
+    expect(setup?.unmappedTeams.map(({ name }) => name)).toEqual([
+      `${row.slug}-web`,
+    ]);
+    const web = await teamOf(row.id, "Web");
+    await Promise.all([mapConventionTeam(web), mapConventionTeam(web)]);
+    expect(await rulesOf(web)).toHaveLength(1);
+    await Promise.all([
+      createMissingProjectTeams(row.id),
+      createMissingProjectTeams(row.id),
+    ]);
+    expect(await rulesOf(row.id)).toHaveLength(1);
+    expect(await setupOf(row.id)).toBeUndefined();
+  });
+
+  it("leaves the leaders' team alone when a project team is called Leads", async () => {
+    const row = await insertProject();
+    const created = await createTeam(
+      row.id,
+      { name: "Leads" },
+      { createGithubTeams: true },
+    );
+    expect(created.githubNotices).toEqual([
+      expect.stringContaining("zajęta przez zespół liderów"),
+    ]);
+    expect(githubOrg.createOrgTeam).not.toHaveBeenCalled();
+    const setup = await setupOf(row.id);
+    expect(setup?.reservedName).toBe(true);
+    await createMissingProjectTeams(row.id);
+    expect(orgTeams.map(({ name }) => name)).toEqual([
+      row.slug,
+      `${row.slug}-leads`,
+    ]);
+    expect(await rulesOf(await teamOf(row.id, "Leads"))).toEqual([]);
   });
 });

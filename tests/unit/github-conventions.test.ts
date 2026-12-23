@@ -38,6 +38,16 @@ describe("project team conventions", () => {
     ]);
   });
 
+  it("gives a team called Leads no team of its own", () => {
+    const plan = planProjectTeams({ slug: "app" }, [
+      { id: "t1", name: "Leads" },
+    ]);
+    expect(plan.map(({ kind, name }) => [kind, name])).toEqual([
+      ["project", "app"],
+      ["leads", "app-leads"],
+    ]);
+  });
+
   it("slugifies like GitHub", () => {
     expect(toTeamSlug("  Łódź  Mobile! ")).toBe("lodz-mobile");
   });

@@ -30,17 +30,19 @@ export function KeepRepoPermissionDialog({
   repoId,
   teamLabel,
   repoName,
+  actual,
+  expected,
 }: {
   teamId: string;
   repoId: string;
   teamLabel: string;
   repoName: string;
-}) {
+} & Pick<KeepRepoPermissionValues, "actual" | "expected">) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const form = useForm<KeepRepoPermissionValues>({
     resolver: zodResolver(keepRepoPermissionSchema),
-    defaultValues: { teamId, repoId, reason: "" },
+    defaultValues: { teamId, repoId, actual, expected, reason: "" },
   });
 
   async function onSubmit(values: KeepRepoPermissionValues) {
@@ -60,7 +62,7 @@ export function KeepRepoPermissionDialog({
       onOpenChange={(next) => {
         setOpen(next);
         if (next) {
-          form.reset();
+          form.reset({ teamId, repoId, actual, expected, reason: "" });
         }
       }}
     >
@@ -75,7 +77,8 @@ export function KeepRepoPermissionDialog({
           <DialogTitle>Zostawić uprawnienia?</DialogTitle>
           <DialogDescription>
             Na GitHubie nic się nie zmieni. HRownik przestanie proponować zmianę
-            dostępu zespołu {teamLabel} do {repoName}. Wyjątek możesz usunąć w
+            dostępu zespołu {teamLabel} do {repoName}, dopóki nie zmieni się ten
+            dostęp albo to, czego HRownik oczekuje. Wyjątek możesz usunąć w
             zakładce Wyjątki.
           </DialogDescription>
         </DialogHeader>

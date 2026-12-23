@@ -379,15 +379,17 @@ export async function loadExpectedRepoPermissions(
   return [...best.values()];
 }
 
-/** Team → repository permissions the board chose to leave as they are. */
+/** What the board saw when it chose to leave a permission as it is. */
+interface KeptPermission {
+  keptLevel: string | null;
+  expectedLevel: string | null;
+}
+
 async function loadKeptRepoPermissions(
   executor: DatabaseExecutor,
-): Promise<Set<string>> {
+): Promise<Map<string, KeptPermission>> {
   const rows = await executor
-    .select({
-      teamId: accessException.granteeTargetId,
-      repoId: accessException.targetId,
-    })
+    .select()
     .from(accessException)
     .where(
       and(
@@ -400,7 +402,21 @@ async function loadKeptRepoPermissions(
         ),
       ),
     );
-  return new Set(rows.map((row) => `${row.teamId}|${row.repoId}`));
+  return new Map(
+    rows.map((row) => [`${row.granteeTargetId ?? ""}|${row.targetId}`, row]),
+  );
+}
+
+/** Kept only while both sides are still what the board saw. */
+function isKept(
+  kept: ReadonlyMap<string, KeptPermission>,
+  teamId: string,
+  repoId: string,
+  actual: string | null,
+  expected: string | null,
+): boolean {
+  const entry = kept.get(`${teamId}|${repoId}`);
+  return entry?.keptLevel === actual && entry.expectedLevel === expected;
 }
 
 /** GitHub teams mapped by a team or leaders rule, with the project repositories they may be cleaned of. */
@@ -468,16 +484,15 @@ function permissionOperation(
   };
 }
 
-/** Repository permission mismatches of the stored snapshot, as discrepancies. */
-async function listRepoMismatchDiscrepancies(
+/** Every difference of the stored snapshot, kept ones included. */
+async function loadRepoMismatches(
   executor: DatabaseExecutor,
   targets: readonly TargetState[],
-): Promise<Discrepancy[]> {
-  const [expected, snapshot, scope, kept] = await Promise.all([
+): Promise<RepoMismatch[]> {
+  const [expected, snapshot, scope] = await Promise.all([
     loadExpectedRepoPermissions(executor),
     executor.select().from(githubTeamRepoPermission),
     loadRemovalScope(executor),
-    loadKeptRepoPermissions(executor),
   ]);
   if (expected.length === 0 && snapshot.length === 0) {
     return [];
@@ -491,64 +506,81 @@ async function listRepoMismatchDiscrepancies(
       .filter(({ deletedAt }) => deletedAt === null)
       .map(({ target }) => target.id),
   );
-  const labels = new Map(teams.map((state) => [state.target.id, state.label]));
   // Set by the scan that could read repository permissions; without it an
   // empty snapshot would make every assigned repository look unshared.
   const snapshotKnown = targets.some(
     ({ target, metadata }) =>
       target.kind === "github_org" && metadata.repoPermissions === true,
   );
-  const discrepancies: Discrepancy[] = [];
+  if (!snapshotKnown) {
+    return [];
+  }
+  const actual = snapshot.map((row) => ({
+    teamId: row.teamId,
+    repoId: row.repoId,
+    permission: row.permission as RepoPermission,
+  }));
+  const liveExpected = expected.filter(({ teamId }) => live.has(teamId));
+  return [
+    ...findRepoMismatches({ expected: liveExpected, actual, parents }),
+    ...findStaleAssignments({
+      // Deleted teams count as expecting nothing: their rows are moot.
+      expected,
+      actual: actual.filter(({ teamId }) => live.has(teamId)),
+      mappedTeams: scope.mappedTeams,
+      repoNames: scope.repoNames,
+    }),
+  ];
+}
 
-  if (snapshotKnown) {
-    const actual = snapshot.map((row) => ({
-      teamId: row.teamId,
-      repoId: row.repoId,
-      permission: row.permission as RepoPermission,
-    }));
-    const liveExpected = expected.filter(({ teamId }) => live.has(teamId));
-    const mismatches = [
-      ...findRepoMismatches({ expected: liveExpected, actual, parents }),
-      ...findStaleAssignments({
-        // Deleted teams count as expecting nothing: their rows are moot.
-        expected,
-        actual: actual.filter(({ teamId }) => live.has(teamId)),
-        mappedTeams: scope.mappedTeams,
-        repoNames: scope.repoNames,
-      }),
-    ];
-    for (const mismatch of mismatches.filter(
-      ({ teamId, repoId }) => !kept.has(`${teamId}|${repoId}`),
-    )) {
-      const operation = permissionOperation(
-        mismatch,
-        labels.get(mismatch.teamId) ?? mismatch.teamId,
-      );
-      discrepancies.push({
-        key: `repo_permission_mismatch|github|${mismatch.teamId}|${mismatch.repoId}`,
-        kind: "repo_permission_mismatch",
-        provider: "github",
-        memberId: null,
-        account: null,
-        target: repoTarget(mismatch.repoId),
-        expected:
-          mismatch.permission === null
-            ? null
-            : { level: mismatch.permission, reasons: [] },
-        actual: null,
-        operations: [operation],
-        delegatedProjectId: null,
-        candidates: [],
-        details: {
-          teamId: mismatch.teamId,
-          teamLabel: labels.get(mismatch.teamId) ?? null,
-          repoName: mismatch.repoName,
-          expected: mismatch.permission,
-          actual: mismatch.own,
-          effective: mismatch.actual,
-        },
-      });
+/** Repository permission mismatches of the stored snapshot, as discrepancies. */
+async function listRepoMismatchDiscrepancies(
+  executor: DatabaseExecutor,
+  targets: readonly TargetState[],
+): Promise<Discrepancy[]> {
+  const [mismatches, kept] = await Promise.all([
+    loadRepoMismatches(executor, targets),
+    loadKeptRepoPermissions(executor),
+  ]);
+  const labels = new Map(
+    targets
+      .filter(({ target }) => target.kind === "github_team")
+      .map((state) => [state.target.id, state.label]),
+  );
+  const discrepancies: Discrepancy[] = [];
+  for (const mismatch of mismatches) {
+    const { teamId, repoId, own, permission } = mismatch;
+    if (isKept(kept, teamId, repoId, own, permission)) {
+      continue;
     }
+    const operation = permissionOperation(
+      mismatch,
+      labels.get(mismatch.teamId) ?? mismatch.teamId,
+    );
+    discrepancies.push({
+      key: `repo_permission_mismatch|github|${mismatch.teamId}|${mismatch.repoId}`,
+      kind: "repo_permission_mismatch",
+      provider: "github",
+      memberId: null,
+      account: null,
+      target: repoTarget(mismatch.repoId),
+      expected:
+        mismatch.permission === null
+          ? null
+          : { level: mismatch.permission, reasons: [] },
+      actual: null,
+      operations: [operation],
+      delegatedProjectId: null,
+      candidates: [],
+      details: {
+        teamId: mismatch.teamId,
+        teamLabel: labels.get(mismatch.teamId) ?? null,
+        repoName: mismatch.repoName,
+        expected: mismatch.permission,
+        actual: mismatch.own,
+        effective: mismatch.actual,
+      },
+    });
   }
 
   return discrepancies;
@@ -649,6 +681,18 @@ function hasKeepException(
   );
 }
 
+/** The current difference of one team and repository, kept or not. */
+export async function findRepoMismatch(
+  targets: readonly TargetState[],
+  teamId: string,
+  repoId: string,
+): Promise<RepoMismatch | undefined> {
+  const mismatches = await loadRepoMismatches(db, targets);
+  return mismatches.find(
+    (mismatch) => mismatch.teamId === teamId && mismatch.repoId === repoId,
+  );
+}
+
 /** Whether a retried repository permission change is still needed. */
 export async function isRepoPermissionStillNeeded(
   operation: PlannedOperation,
@@ -671,11 +715,8 @@ export async function isRepoPermissionStillNeeded(
     return collaborators.length > 0;
   }
   const teamId = operation.grantee.id;
-  const kept = await loadKeptRepoPermissions(db);
-  if (kept.has(`${teamId}|${operation.target.id}`)) {
-    return false;
-  }
-  const [expected, snapshot, teams] = await Promise.all([
+  const [kept, expected, snapshot, teams] = await Promise.all([
+    loadKeptRepoPermissions(db),
     loadExpectedRepoPermissions(),
     db.select().from(githubTeamRepoPermission),
     db
@@ -697,6 +738,17 @@ export async function isRepoPermissionStillNeeded(
   const own = snapshot.find(
     (row) => row.teamId === teamId && row.repoId === operation.target.id,
   );
+  if (
+    isKept(
+      kept,
+      teamId,
+      operation.target.id,
+      own?.permission ?? null,
+      wanted?.permission ?? null,
+    )
+  ) {
+    return false;
+  }
   if (operation.level === null) {
     // Removal: needed only while the team still holds it and isn't expected to.
     return wanted === undefined && own !== undefined;

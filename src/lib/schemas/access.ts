@@ -147,10 +147,21 @@ export type AccessExceptionFormValues = z.infer<
   typeof accessExceptionFormSchema
 >;
 
+const repoPermissionOptions = [
+  "pull",
+  "triage",
+  "push",
+  "maintain",
+  "admin",
+] as const;
+
 /** „Zostaw": a GitHub team keeps the repository permission it has. */
 export const keepRepoPermissionSchema = z.object({
   teamId: accessIdSchema,
   repoId: accessIdSchema,
+  // What the dialog showed; null means no access.
+  actual: z.enum(repoPermissionOptions).nullable(),
+  expected: z.enum(repoPermissionOptions).nullable(),
   reason: z.string().trim().min(3, "Podaj powód wyjątku").max(500),
 });
 

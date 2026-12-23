@@ -143,7 +143,7 @@ export interface AccountSnapshot {
  * - `awaiting_membership` — the account must join the guild/org first,
  * - `sends_invite` — runs, but also invites the account to the org
  *   (GitHub team membership of a non-member),
- * - `not_expected_in_org` — it would invite someone no rule expects in the org,
+ * - `no_org_rule` — it would invite to an org that no membership rule covers,
  * - `target_missing` — the target disappeared from the platform,
  * - `not_manageable` — the bot/app can't change the target.
  */
@@ -151,7 +151,7 @@ export type Precondition =
   | "missing_identity"
   | "awaiting_membership"
   | "sends_invite"
-  | "not_expected_in_org"
+  | "no_org_rule"
   | "target_missing"
   | "not_manageable";
 

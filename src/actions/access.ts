@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 import type { Transaction } from "@/db";
@@ -56,6 +56,7 @@ import {
   isExecutable,
   planUnknownAccountRemoval,
 } from "@/lib/access/plan";
+import { findRepoMismatch } from "@/lib/access/providers/github-repos";
 import { getAccessProvider } from "@/lib/access/providers/registry";
 import type { AccessProvider } from "@/lib/access/providers/types";
 import type { AccessRuleValues } from "@/lib/access/rules";
@@ -66,7 +67,7 @@ import {
   updateAccessRuleRow,
 } from "@/lib/access/rules";
 import { runAccessScan } from "@/lib/access/scan";
-import { loadPlanContext } from "@/lib/access/state";
+import { loadPlanContext, loadProviderSnapshot } from "@/lib/access/state";
 import type {
   AccessProviderKey,
   AccessSubjectType,
@@ -593,7 +594,8 @@ export async function createAccessException(input: AccessExceptionFormValues) {
 /** „Zostaw": stops suggesting a change of a GitHub team's repository permission. */
 export async function keepRepoPermission(input: KeepRepoPermissionValues) {
   const permissions = await requireIntegrationsWrite();
-  const { teamId, repoId, reason } = keepRepoPermissionSchema.parse(input);
+  const { teamId, repoId, actual, expected, reason } =
+    keepRepoPermissionSchema.parse(input);
   const [teamTarget, repository] = await Promise.all([
     db.query.accessTarget.findFirst({
       where: and(
@@ -612,16 +614,42 @@ export async function keepRepoPermission(input: KeepRepoPermissionValues) {
       "Nie znaleziono zespołu lub repozytorium.",
     );
   }
+  const { targets } = await loadProviderSnapshot(db, "github");
+  const mismatch = await findRepoMismatch(targets, teamId, repoId);
+  if (mismatch?.own !== actual || mismatch.permission !== expected) {
+    throw new OperationError(
+      "conflict",
+      "Coś się zmieniło w międzyczasie. Odśwież stronę.",
+    );
+  }
+  const kept = {
+    keptLevel: actual,
+    expectedLevel: expected,
+    reason,
+    createdByMemberId: permissions.memberId,
+  };
   await db.transaction(async (tx) => {
-    await tx.insert(accessException).values({
-      provider: "github",
-      granteeTargetId: teamId,
-      targetKind: "github_repo",
-      targetId: repoId,
-      kind: "keep",
-      reason,
-      createdByMemberId: permissions.memberId,
-    });
+    await tx
+      .insert(accessException)
+      .values({
+        provider: "github",
+        granteeTargetId: teamId,
+        targetKind: "github_repo",
+        targetId: repoId,
+        kind: "keep",
+        ...kept,
+      })
+      // A second click, or keeping a newer state, updates the one row.
+      .onConflictDoUpdate({
+        target: [
+          accessException.provider,
+          accessException.granteeTargetId,
+          accessException.targetKind,
+          accessException.targetId,
+        ],
+        targetWhere: sql`${accessException.kind} = 'keep'`,
+        set: kept,
+      });
     await recordAccessEvent(tx, {
       provider: "github",
       action: "exception.create",

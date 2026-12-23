@@ -200,13 +200,12 @@ export function ProjectForm({
         }
         // Returns only when there is a GitHub result to report.
         const created = await createProject(values, { createGithubTeams });
-        if (created.githubTeamsCreated) {
-          toast.success("Utworzono zespoły na GitHubie");
-        } else {
-          toast.error("Nie udało się utworzyć zespołów na GitHubie", {
-            description:
-              "Projekt jest zapisany. Spróbuj ponownie w Ustawienia → GitHub → Zespoły („Utwórz brakujące”).",
+        if (created.githubNotices.length > 0) {
+          toast.error("Projekt zapisany, ale sprawdź zespoły na GitHubie", {
+            description: created.githubNotices.join(" "),
           });
+        } else if (createGithubTeams) {
+          toast.success("Utworzono zespoły na GitHubie");
         }
         setNavigating(true);
         form.reset(values);

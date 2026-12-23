@@ -256,8 +256,10 @@ function assessMember(
     if (context.provider.capabilities.addRequiresMembership) {
       return "awaiting_membership";
     }
-    // Only people a rule expects in the org may be invited to it.
-    return expected.has(rootKey) ? "sends_invite" : "not_expected_in_org";
+    // Only people a rule expects in the org may be invited to it. In a managed
+    // org `gateByRoot` already dropped the grants of everyone else, so a grant
+    // without the org's means no rule covers membership at all.
+    return expected.has(rootKey) ? "sends_invite" : "no_org_rule";
   };
 
   const findings: Finding[] = [];
