@@ -20,7 +20,10 @@ import {
   isMemberFormRole,
   roleRowsVersion,
 } from "@/lib/roles/assignment-version";
-import { getRoleAssignmentAccess } from "@/lib/roles/authority";
+import {
+  getMemberChangeAccess,
+  getRoleAssignmentAccess,
+} from "@/lib/roles/authority";
 import { studyYearOptions } from "@/lib/schemas/members";
 
 export default async function EditMemberPage({
@@ -56,6 +59,11 @@ export default async function EditMemberPage({
         Brak uprawnień do edycji tego profilu.
       </p>
     );
+  }
+
+  const changeAccess = await getMemberChangeAccess(currentMember?.id, id);
+  if (!changeAccess.allowed) {
+    return <p className="text-muted-foreground">{changeAccess.reason}</p>;
   }
 
   const hrNote = fullAccess

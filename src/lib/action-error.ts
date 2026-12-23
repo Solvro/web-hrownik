@@ -1,7 +1,11 @@
 import { refusalMessage } from "@/lib/operation-error";
 import {
+  ACCOUNT_LINK_DENIED,
   BOARD_TERM_SWITCH_DENIED,
+  HIGHER_MEMBER_DENIED,
+  HIGHER_SECTION_MEMBER_DENIED,
   ROLE_HIERARCHY_DENIED,
+  SIGN_IN_DENIED,
   UPCOMING_TERM_DENIED,
 } from "@/lib/roles/messages";
 
@@ -198,7 +202,13 @@ export function describeActionError(error: unknown): ActionErrorMessage {
     };
   }
 
-  if (message === UPCOMING_TERM_DENIED) {
+  if (
+    message === UPCOMING_TERM_DENIED ||
+    message === HIGHER_MEMBER_DENIED ||
+    message === HIGHER_SECTION_MEMBER_DENIED ||
+    message === ACCOUNT_LINK_DENIED ||
+    message === SIGN_IN_DENIED
+  ) {
     return { title: forbiddenTitle, description: message };
   }
 

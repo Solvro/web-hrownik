@@ -1,11 +1,15 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
+import type { Transaction } from "@/db";
 import { db } from "@/db";
+import { roleAssignment } from "@/db/schema/roles";
 import { section } from "@/db/schema/sections";
 import type { PreparedChange } from "@/lib/access/prepared-change";
 import type { Actor } from "@/lib/actor";
 import { assertActorCan } from "@/lib/actor";
 import { OperationError } from "@/lib/operation-error";
+import { isHigherMember, snapshot } from "@/lib/roles/hierarchy";
+import { HIGHER_SECTION_MEMBER_DENIED } from "@/lib/roles/messages";
 import type { SectionFormValues } from "@/lib/schemas/sections";
 import { sectionFormSchema } from "@/lib/schemas/sections";
 import { emptyToNull } from "@/lib/utils";
@@ -70,6 +74,29 @@ export function prepareUpdateSection(
   };
 }
 
+/** Deleting a section ends its roles, so it takes what ending them would. */
+async function assertNoHigherRoleHolder(
+  tx: Transaction,
+  actor: Actor,
+  sectionId: string,
+) {
+  const holders = await tx.query.roleAssignment.findMany({
+    columns: { memberId: true },
+    where: and(
+      eq(roleAssignment.sectionId, sectionId),
+      isNull(roleAssignment.endedAt),
+    ),
+  });
+  const state = await snapshot(tx);
+  if (
+    holders.some(({ memberId }) =>
+      isHigherMember(state, actor.permissions.memberId, memberId),
+    )
+  ) {
+    throw new OperationError("forbidden", HIGHER_SECTION_MEMBER_DENIED);
+  }
+}
+
 export async function prepareDeleteSection(
   actor: Actor,
   sectionId: string,
@@ -79,6 +106,9 @@ export async function prepareDeleteSection(
     actor,
     origin: "section.delete",
     memberIds: await sectionMemberIds(db, sectionId),
-    mutate: async (tx) => deleteSectionRecord(tx, sectionId),
+    mutate: async (tx) => {
+      await assertNoHigherRoleHolder(tx, actor, sectionId);
+      await deleteSectionRecord(tx, sectionId);
+    },
   };
 }

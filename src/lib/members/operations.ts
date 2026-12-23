@@ -16,12 +16,17 @@ import { runOnboardingAutomations } from "@/lib/onboarding";
 import { OperationError } from "@/lib/operation-error";
 import { can, canEditOwnProfile } from "@/lib/permissions";
 import {
+  assertCouldHandOutRolesOf,
+  assertNotHigherMember,
   computeAuthority,
   isUpcomingTerm,
-  roleIdsIncludingUpcoming,
   snapshot,
 } from "@/lib/roles/hierarchy";
-import { STALE_FORM_MESSAGE, UPCOMING_TERM_DENIED } from "@/lib/roles/messages";
+import {
+  SIGN_IN_DENIED,
+  STALE_FORM_MESSAGE,
+  UPCOMING_TERM_DENIED,
+} from "@/lib/roles/messages";
 import type { MemberFormValues } from "@/lib/schemas/members";
 import {
   activeRoleKey,
@@ -132,8 +137,8 @@ function loginsOf(emails: readonly { email: string; kind: string }[]): string {
 /**
  * Whoever signs in with a member's login e-mail or student index becomes that
  * member (see `getCurrentMember`); the GitHub login and Discord name decide
- * whose accounts get the member's access. Through the API, changing them is limited
- * like handing out roles, and not allowed for the key's own owner: a key must
+ * whose accounts get the member's access. Changing someone else's is limited
+ * like handing out roles, and a key can't change its own owner's either: it must
  * not be a way into a higher account or into its owner's session.
  */
 async function assertCanChangeSignIn(
@@ -143,7 +148,8 @@ async function assertCanChangeSignIn(
   values: Partial<MemberFormValues>,
 ) {
   const { memberId: actorId } = actor.permissions;
-  if (actor.source === "ui") {
+  // In the app people manage their own sign-in data.
+  if (actor.source === "ui" && actorId === current.id) {
     return;
   }
   const changesIndex =
@@ -186,8 +192,6 @@ async function assertCanChangeSignIn(
   if (actorId === current.id) {
     return;
   }
-  // Whoever takes over the account gets all its roles, so the same rule as
-  // for handing those roles out applies: a lower rank and every grant.
   const field = changesLogin
     ? "emails"
     : changesIndex
@@ -195,30 +199,13 @@ async function assertCanChangeSignIn(
       : changesGithub
         ? "githubUsername"
         : "discordHandleHint";
-  const state = await snapshot(tx);
-  const own = computeAuthority(state, actorId);
-  const now = new Date();
-  // Taking over a seat in the next board equals filling it, which only the
-  // top level may do.
-  const holdsUpcomingSeat = state.assignments.some(
-    (row) =>
-      row.memberId === current.id &&
-      row.boardTermId !== null &&
-      isUpcomingTerm(state, row.boardTermId, now),
+  assertCouldHandOutRolesOf(
+    await snapshot(tx),
+    actorId,
+    current.id,
+    SIGN_IN_DENIED,
+    field,
   );
-  if (holdsUpcomingSeat && !own.isTop) {
-    throw new OperationError("forbidden", UPCOMING_TERM_DENIED, field);
-  }
-  const outranked = roleIdsIncludingUpcoming(state, current.id, now).some(
-    (roleId) => !own.canManageRole(roleId, { targetMemberId: current.id }),
-  );
-  if (outranked) {
-    throw new OperationError(
-      "forbidden",
-      "Adresy do logowania, numer indeksu, login GitHub i nazwę na Discordzie tej osoby może zmienić tylko ktoś, kto mógłby nadać jej wszystkie role.",
-      field,
-    );
-  }
 }
 
 /**
@@ -355,6 +342,12 @@ export async function prepareUpdateMember(
     );
   }
 
+  // Refused again inside the transaction; asked first so that a higher person
+  // gets this answer rather than one about a single field.
+  await db.transaction(async (tx) =>
+    assertNotHigherMember(tx, actor.permissions.memberId, memberId),
+  );
+
   // Self edits validate only the fields a member can touch, so stale hidden
   // board values cannot block saving. The Discord and GitHub fields stay in so
   // that the explicit refusals below still explain why a change is rejected;
@@ -438,6 +431,7 @@ export async function prepareUpdateMember(
     origin: "member.update",
     memberIds: [memberId],
     mutate: async (tx) => {
+      await assertNotHigherMember(tx, actor.permissions.memberId, memberId);
       const current = await requireMember(tx, memberId);
       // The form saves every field, so it must not undo a change made since
       // it was opened, e.g. a status set through the API.
@@ -472,6 +466,9 @@ export async function prepareDeleteMember(
     actor,
     origin: "member.delete",
     memberIds: [memberId],
-    mutate: async (tx) => deleteMemberRecord(tx, memberId),
+    mutate: async (tx) => {
+      await assertNotHigherMember(tx, actor.permissions.memberId, memberId);
+      await deleteMemberRecord(tx, memberId);
+    },
   };
 }

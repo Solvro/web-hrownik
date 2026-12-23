@@ -4,8 +4,12 @@ import * as z from "zod";
 import { describeActionError, genericActionError } from "@/lib/action-error";
 import { OperationError } from "@/lib/operation-error";
 import {
+  ACCOUNT_LINK_DENIED,
   BOARD_TERM_SWITCH_DENIED,
+  HIGHER_MEMBER_DENIED,
+  HIGHER_SECTION_MEMBER_DENIED,
   ROLE_HIERARCHY_DENIED,
+  SIGN_IN_DENIED,
 } from "@/lib/roles/messages";
 
 function zodError() {
@@ -75,6 +79,17 @@ describe("describeActionError", () => {
     expect(result.title).toBe("Brak uprawnień");
     expect(result.description).toMatch(/rol|kadencję/u);
     expect(result.description).not.toContain("DENIED");
+  });
+
+  it.each([
+    HIGHER_MEMBER_DENIED,
+    HIGHER_SECTION_MEMBER_DENIED,
+    ACCOUNT_LINK_DENIED,
+    SIGN_IN_DENIED,
+  ])("titles a protected person's refusal as missing rights: %s", (message) => {
+    expect(
+      describeActionError(new OperationError("forbidden", message)),
+    ).toEqual({ title: "Brak uprawnień", description: message });
   });
 
   it("treats the browser being offline as a network error", () => {

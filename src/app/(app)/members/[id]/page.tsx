@@ -19,6 +19,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { DisabledReason } from "@/components/ui/disabled-reason";
 import { db } from "@/db";
 import { accessLinkRequest, externalAccount } from "@/db/schema/access";
 import { boardTerm } from "@/db/schema/boards";
@@ -39,7 +40,10 @@ import {
   canEditOwnProfile,
   getMemberPermissions,
 } from "@/lib/permissions";
-import { getRoleAssignmentAccess } from "@/lib/roles/authority";
+import {
+  getMemberChangeAccess,
+  getRoleAssignmentAccess,
+} from "@/lib/roles/authority";
 
 const RECENT_ACTIVITY_PREVIEW_LIMIT = 5;
 
@@ -110,6 +114,7 @@ export default async function MemberProfilePage({
     (permissions !== null && canEditOwnProfile(permissions, id));
   const canManageRoles =
     permissions !== null && can(permissions, "roles", "write");
+  const changeAccess = await getMemberChangeAccess(currentMember?.id, id);
   const canViewHrNotes = canManageMembers;
   const hrNote = canViewHrNotes
     ? await db.query.memberHrNote.findFirst({
@@ -216,22 +221,34 @@ export default async function MemberProfilePage({
         </div>
         <div className="flex flex-col gap-2 min-[360px]:flex-row sm:flex-row">
           {canEdit ? (
-            <Button asChild variant="outline">
-              <Link href={`/members/${id}/edit`}>
-                <Pencil aria-hidden="true" data-icon="inline-start" />
-                Edytuj
-              </Link>
-            </Button>
+            <DisabledReason decision={changeAccess}>
+              {changeAccess.allowed ? (
+                <Button asChild variant="outline">
+                  <Link href={`/members/${id}/edit`}>
+                    <Pencil aria-hidden="true" data-icon="inline-start" />
+                    Edytuj
+                  </Link>
+                </Button>
+              ) : (
+                <Button type="button" variant="outline" disabled>
+                  <Pencil aria-hidden="true" data-icon="inline-start" />
+                  Edytuj
+                </Button>
+              )}
+            </DisabledReason>
           ) : null}
           {canManageMembers ? (
-            <DeleteButton
-              action={deleteMember.bind(null, id)}
-              preview={previewDeleteMember.bind(null, id)}
-              hasAccessProviders={hasAccessProviders}
-              confirmMessage={`Na pewno usunąć ${profile.fullName}? Tej operacji nie można cofnąć.`}
-            >
-              Usuń członka
-            </DeleteButton>
+            <DisabledReason decision={changeAccess}>
+              <DeleteButton
+                action={deleteMember.bind(null, id)}
+                preview={previewDeleteMember.bind(null, id)}
+                hasAccessProviders={hasAccessProviders}
+                confirmMessage={`Na pewno usunąć ${profile.fullName}? Tej operacji nie można cofnąć.`}
+                disabled={!changeAccess.allowed}
+              >
+                Usuń członka
+              </DeleteButton>
+            </DisabledReason>
           ) : null}
         </div>
       </div>
@@ -359,6 +376,7 @@ export default async function MemberProfilePage({
           <CardContent>
             <RoleManager
               assignmentAccess={assignmentAccess}
+              memberAccess={changeAccess}
               memberId={id}
               activeRoles={roles
                 .filter((assignment) => assignment.endedAt === null)

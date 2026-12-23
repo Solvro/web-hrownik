@@ -70,8 +70,14 @@ import type {
   PlannedOperation,
 } from "@/lib/access/types";
 import { getCurrentMember } from "@/lib/current-member";
+import { OperationError } from "@/lib/operation-error";
 import type { MemberPermissions } from "@/lib/permissions";
 import { can, getMemberPermissions } from "@/lib/permissions";
+import {
+  assertCanLinkAccounts,
+  assertNotHigherMember,
+  withRoleHierarchy,
+} from "@/lib/roles/hierarchy";
 import type {
   AccessExceptionFormValues,
   AccessRuleFormValues,
@@ -301,7 +307,7 @@ async function findAccount(accountId: string) {
     where: eq(externalAccount.id, accessIdSchema.parse(accountId)),
   });
   if (account === undefined) {
-    throw new Error("Nie znaleziono konta.");
+    throw new OperationError("not_found", "Nie znaleziono konta.");
   }
   return account;
 }
@@ -324,23 +330,27 @@ export async function linkExternalAccount(accountId: string, memberId: string) {
   const permissions = await requireIntegrationsWrite();
   const parsedMemberId = accessIdSchema.parse(memberId);
   const account = await findAccount(accountId);
-  const otherAccount = await db.query.externalAccount.findFirst({
-    where: and(
-      eq(externalAccount.provider, account.provider),
-      eq(externalAccount.memberId, parsedMemberId),
-    ),
-  });
-  if (otherAccount !== undefined && otherAccount.id !== account.id) {
-    throw new Error("Ten członek ma już powiązane konto na tej platformie.");
-  }
-  await db.transaction(async (tx) =>
-    linkAccountToMember(
+  await withRoleHierarchy(permissions.memberId, async (tx) => {
+    await assertCanLinkAccounts(tx, permissions.memberId, parsedMemberId);
+    const otherAccount = await tx.query.externalAccount.findFirst({
+      where: and(
+        eq(externalAccount.provider, account.provider),
+        eq(externalAccount.memberId, parsedMemberId),
+      ),
+    });
+    if (otherAccount !== undefined && otherAccount.id !== account.id) {
+      throw new OperationError(
+        "conflict",
+        "Ten członek ma już powiązane konto na tej platformie.",
+      );
+    }
+    await linkAccountToMember(
       tx,
       { accountId: account.id },
       parsedMemberId,
       permissions.memberId,
-    ),
-  );
+    );
+  });
   revalidateAccessViews();
 }
 
@@ -352,8 +362,15 @@ function linkMutation(
   const parsedInput = accountLinkInputSchema.parse(input);
   const parsedMemberId = accessIdSchema.parse(memberId);
   return {
-    mutate: async (tx: Transaction) =>
-      linkAccountToMember(tx, parsedInput, parsedMemberId, actorMemberId),
+    mutate: async (tx: Transaction) => {
+      await assertCanLinkAccounts(tx, actorMemberId, parsedMemberId);
+      return linkAccountToMember(
+        tx,
+        parsedInput,
+        parsedMemberId,
+        actorMemberId,
+      );
+    },
     memberIds: [parsedMemberId],
   };
 }
@@ -401,10 +418,13 @@ function bulkAccountLinkMutation(
   const parsedProvider = bulkAccountLinkProviderSchema.parse(provider);
   const { links } = bulkAccountLinksSchema.parse(input);
   const selected = links.filter(({ memberId }) => memberId !== "");
+  const memberIds = selected.map(({ memberId }) => memberId);
   return {
-    mutate: async (tx: Transaction) =>
-      linkAccounts(tx, parsedProvider, selected, actorMemberId),
-    memberIds: selected.map(({ memberId }) => memberId),
+    mutate: async (tx: Transaction) => {
+      await assertCanLinkAccounts(tx, actorMemberId, ...memberIds);
+      return linkAccounts(tx, parsedProvider, selected, actorMemberId);
+    },
+    memberIds,
   };
 }
 
@@ -444,14 +464,20 @@ export async function commitBulkAccountLinks(
 
 export async function unlinkExternalAccount(accountId: string) {
   const permissions = await requireIntegrationsWrite();
-  const account = await findAccount(accountId);
-  if (account.memberId === null) {
-    return;
-  }
-  const memberRow = await db.query.member.findFirst({
-    where: eq(member.id, account.memberId),
-  });
-  await db.transaction(async (tx) => {
+  const { id } = await findAccount(accountId);
+  await withRoleHierarchy(permissions.memberId, async (tx) => {
+    // Read here: the account may have moved to another member meanwhile.
+    const account = await tx.query.externalAccount.findFirst({
+      where: eq(externalAccount.id, id),
+    });
+    const memberId = account?.memberId;
+    if (account === undefined || memberId === undefined || memberId === null) {
+      return;
+    }
+    await assertNotHigherMember(tx, permissions.memberId, memberId);
+    const memberRow = await tx.query.member.findFirst({
+      where: eq(member.id, memberId),
+    });
     await tx
       .update(externalAccount)
       .set({ memberId: null, disposition: "unmatched", linkSource: null })
@@ -460,7 +486,7 @@ export async function unlinkExternalAccount(accountId: string) {
       provider: account.provider,
       action: "unlink",
       externalAccountId: account.id,
-      memberId: account.memberId,
+      memberId,
       subjectSnapshot: {
         memberName: memberRow?.fullName ?? null,
         account: accountSnapshot(account),
