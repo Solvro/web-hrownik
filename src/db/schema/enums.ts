@@ -189,3 +189,29 @@ export const budgetEntryStatusEnum = pgEnum("budget_entry_status", [
   "settled",
   "rejected",
 ]);
+
+// Board meetings (PLAN.md 11.3).
+export const meetingTypeEnum = pgEnum("meeting_type", [
+  "board",
+  "strategic",
+  "operational",
+  "other",
+]);
+
+export const meetingStatusEnum = pgEnum("meeting_status", [
+  "planned",
+  "completed",
+  "cancelled",
+]);
+
+export const meetingPresenceEnum = pgEnum("meeting_presence", [
+  "present",
+  "absent",
+  "excused",
+]);
+
+export const meetingActionStatusEnum = pgEnum("meeting_action_status", [
+  "open",
+  "done",
+  "cancelled",
+]);

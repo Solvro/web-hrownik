@@ -18,6 +18,9 @@ export const PERMISSION_RESOURCES = [
   // read: the club budget and every project budget; write: decide entries
   // (approve, settle, reject), manage categories and the club budget.
   { key: "finances", label: "Finanse", actions: ["read", "write"] },
+  // Board meetings: agendas, attendance and action items. An action item's
+  // owner may still see and tick off their own items without it.
+  { key: "meetings", label: "Spotkania zarządu", actions: ["read", "write"] },
   {
     key: "project_team",
     label: "Zespoły projektowe (lider)",
