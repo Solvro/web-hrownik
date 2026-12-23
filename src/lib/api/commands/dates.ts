@@ -1,7 +1,7 @@
 import * as z from "zod";
 
 import { db } from "@/db";
-import { toFormDate } from "@/lib/form-dates";
+import { toClubFormDate, toFormDate } from "@/lib/form-dates";
 import { OperationError } from "@/lib/operation-error";
 import { isUpcomingTerm, snapshot } from "@/lib/roles/hierarchy";
 
@@ -19,10 +19,7 @@ export function dateInput(description: string) {
 
 /** The club's current day, whatever timezone the server runs in. */
 export function today(now = new Date()): string {
-  // sv-SE formats dates as YYYY-MM-DD.
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Europe/Warsaw",
-  }).format(now);
+  return toClubFormDate(now);
 }
 
 /**

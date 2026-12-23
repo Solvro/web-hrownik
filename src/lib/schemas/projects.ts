@@ -18,7 +18,11 @@ const projectRoleFormSchema = z
   });
 
 export const projectFormSchema = z.object({
-  name: z.string().trim().min(2, "Podaj nazwę projektu").max(160),
+  name: z
+    .string()
+    .trim()
+    .min(2, "Podaj nazwę projektu, co najmniej 2 znaki")
+    .max(160),
   slug: z
     .string()
     .trim()
@@ -37,7 +41,42 @@ export const projectFormSchema = z.object({
   leaderboardIncludeBots: z.boolean(),
   repositoryIds: z.array(z.string().trim()),
   projectRoles: z.array(projectRoleFormSchema),
+  /** Edit form only: the roles it was opened with (`roleRowsVersion`). */
+  projectRolesVersion: z.string().trim().optional(),
+  /** Edit form only: when the project was last changed as the form opened. */
+  loadedUpdatedAt: z.string().trim().optional(),
+  /**
+   * Read-only in the edit form (the stored end of a completed project, for
+   * checking the start date); when creating, the end of a completed project.
+   */
+  endedAt: optionalFormDateSchema,
 });
+
+/** A completed project can't start after it ended. */
+export const projectFormWithDatesSchema = projectFormSchema.superRefine(
+  (values, context) => {
+    if (
+      values.status === "completed" &&
+      (values.startedAt ?? "") !== "" &&
+      (values.endedAt ?? "") !== "" &&
+      (values.startedAt ?? "") > (values.endedAt ?? "")
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["startedAt"],
+        message: "Data rozpoczęcia nie może być późniejsza niż zakończenie",
+      });
+    }
+  },
+);
+
+/** The project's own fields, without roles and repositories. */
+export const projectDetailsSchema = projectFormSchema.omit({
+  repositoryIds: true,
+  projectRoles: true,
+});
+
+export type ProjectDetailsValues = z.infer<typeof projectDetailsSchema>;
 
 export type ProjectFormValues = z.infer<typeof projectFormSchema>;
 
@@ -51,20 +90,29 @@ export type TeamFormValues = z.infer<typeof teamFormSchema>;
 export const addTeamMemberSchema = z.object({
   memberId: z.string().trim().min(1, "Wybierz członka"),
   roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
+  /** Today when omitted. */
+  joinedAt: optionalFormDateSchema,
+  /** For adding a past membership to the history. */
+  leftAt: optionalFormDateSchema,
 });
 
 export type AddTeamMemberFormValues = z.infer<typeof addTeamMemberSchema>;
 
-export const teamMemberDetailsSchema = z
-  .object({
-    roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
-    joinedAt: z.string().trim().pipe(z.iso.date()),
-    leftAt: optionalFormDateSchema,
-  })
-  .refine((value) => isFormDateRangeOrdered(value.joinedAt, value.leftAt), {
+export const teamMemberFieldsSchema = z.object({
+  roleDefinitionId: z.string().trim().min(1, "Wybierz rolę"),
+  joinedAt: z.string().trim().pipe(z.iso.date()),
+  leftAt: optionalFormDateSchema,
+  /** App form only: the membership it was opened with (`membershipVersion`). */
+  loadedVersion: z.string().trim().optional(),
+});
+
+export const teamMemberDetailsSchema = teamMemberFieldsSchema.refine(
+  (value) => isFormDateRangeOrdered(value.joinedAt, value.leftAt),
+  {
     error: "Data zakończenia nie może być wcześniejsza niż data dołączenia.",
     path: ["leftAt"],
-  });
+  },
+);
 
 export type TeamMemberDetailsFormValues = z.input<
   typeof teamMemberDetailsSchema

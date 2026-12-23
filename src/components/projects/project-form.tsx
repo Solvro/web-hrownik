@@ -44,13 +44,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
+import { useSyncedDefaults } from "@/components/use-synced-defaults";
+import { toClubFormDate } from "@/lib/form-dates";
 import { handleFormSubmit } from "@/lib/form-submit";
+import { refusalMessage } from "@/lib/operation-error";
 import { declineNumeric } from "@/lib/polish";
+import { PROJECT_SLUG_TAKEN_MESSAGE } from "@/lib/projects/messages";
 import { isRedirectError } from "@/lib/redirect-error";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import type { ProjectFormValues } from "@/lib/schemas/projects";
-import { projectFormSchema } from "@/lib/schemas/projects";
+import { projectFormWithDatesSchema } from "@/lib/schemas/projects";
 import { showActionError } from "@/lib/show-action-error";
 
 function slugify(value: string) {
@@ -85,7 +89,7 @@ export function ProjectForm({
   const confirmAccess = useAccessConfirmedSubmit();
 
   const form = useForm<ProjectFormValues>({
-    resolver: zodResolver(projectFormSchema),
+    resolver: zodResolver(projectFormWithDatesSchema),
     defaultValues: defaultValues ?? {
       name: "",
       slug: "",
@@ -103,6 +107,11 @@ export function ProjectForm({
       projectRoles: [],
     },
   });
+  useSyncedDefaults(
+    form,
+    defaultValues,
+    `${defaultValues?.loadedUpdatedAt ?? ""}|${defaultValues?.projectRolesVersion ?? ""}`,
+  );
   // Keeps the form locked between a successful save and the route change, so a
   // second click cannot submit the same change again.
   const [navigating, setNavigating] = useState(false);
@@ -157,6 +166,11 @@ export function ProjectForm({
         setNavigating(true);
         form.reset(form.getValues());
         throw error;
+      }
+      // A taken slug belongs next to the field.
+      if (refusalMessage(error) === PROJECT_SLUG_TAKEN_MESSAGE) {
+        form.setError("slug", { message: PROJECT_SLUG_TAKEN_MESSAGE });
+        return;
       }
       showActionError(error);
       router.refresh();
@@ -288,6 +302,28 @@ export function ProjectForm({
               </Field>
             )}
           />
+          {mode === "create" && status === "completed" ? (
+            <Controller
+              name="endedAt"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor={field.name}>Data zakończenia</FieldLabel>
+                  <Input
+                    {...field}
+                    value={field.value ?? ""}
+                    id={field.name}
+                    type="date"
+                    aria-label="Data zakończenia projektu"
+                    aria-invalid={fieldState.invalid}
+                  />
+                  {fieldState.invalid ? (
+                    <FieldError errors={[fieldState.error]} />
+                  ) : null}
+                </Field>
+              )}
+            />
+          ) : null}
           <Controller
             name="productionUrl"
             control={form.control}
@@ -466,7 +502,8 @@ export function ProjectForm({
               <FieldLabel>Historia statusów</FieldLabel>
               <FieldDescription>
                 Kolejne zmiany statusu projektu. Dodaj nowy wpis, aby zmienić
-                aktualny status.
+                aktualny status. Wpis usuniesz, gdy formularz nie ma
+                niezapisanych zmian.
               </FieldDescription>
               <div className="space-y-2">
                 {statusHistory.map((entry) => (
@@ -498,7 +535,9 @@ export function ProjectForm({
                       variant="ghost"
                       size="icon"
                       className="ml-auto size-6"
-                      disabled={statusHistory.length <= 1}
+                      // Deleting refreshes the project, which would make
+                      // unsaved edits outdated.
+                      disabled={statusHistory.length <= 1 || hasUnsavedChanges}
                       onClick={() => {
                         confirmAccess
                           .run({
@@ -789,7 +828,7 @@ export function ProjectForm({
                     projectRoles.append({
                       memberId: "",
                       roleDefinitionId: "",
-                      startedAt: new Date().toISOString().slice(0, 10),
+                      startedAt: toClubFormDate(new Date()),
                       endedAt: "",
                     });
                   }}

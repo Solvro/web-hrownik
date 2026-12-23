@@ -1,12 +1,27 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import type { DatabaseExecutor, Transaction } from "@/db";
 import { projectRepository } from "@/db/schema/github";
 import { project, projectStatus, team, teamMember } from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { deleteRulesForSubject } from "@/lib/access/state";
-import { parseFormDate } from "@/lib/form-dates";
-import type { ProjectFormValues } from "@/lib/schemas/projects";
+import {
+  parseFormDate,
+  toFormDate,
+  toOptionalFormDate,
+} from "@/lib/form-dates";
+import { OperationError } from "@/lib/operation-error";
+import {
+  PROJECT_SLUG_TAKEN_MESSAGE,
+  TEAM_NAME_TAKEN_MESSAGE,
+} from "@/lib/projects/messages";
+import { syncRoleAssignments } from "@/lib/roles/assignment-rows";
+import { roleRowsVersion } from "@/lib/roles/assignment-version";
+import { STALE_FORM_MESSAGE, STALE_ROLES_MESSAGE } from "@/lib/roles/messages";
+import type {
+  ProjectDetailsValues,
+  ProjectFormValues,
+} from "@/lib/schemas/projects";
 import { emptyToNull } from "@/lib/utils";
 
 /*
@@ -16,6 +31,9 @@ import { emptyToNull } from "@/lib/utils";
  */
 
 export type ProjectStatusValue = "active" | "completed" | "suspended";
+export type ProjectRow = typeof project.$inferSelect;
+export type TeamRow = typeof team.$inferSelect;
+export type TeamMemberRow = typeof teamMember.$inferSelect;
 
 /**
  * Members whose expected access can depend on the project: active members
@@ -48,11 +66,74 @@ export async function projectMemberIds(
   ];
 }
 
-export async function insertTeamMember(
+/** The database doesn't stop the same active membership from existing twice. */
+async function assertNotYetInTeam(
   tx: Transaction,
   values: { teamId: string; memberId: string; roleDefinitionId: string },
 ): Promise<void> {
-  await tx.insert(teamMember).values(values);
+  const existing = await tx.query.teamMember.findFirst({
+    where: and(
+      eq(teamMember.teamId, values.teamId),
+      eq(teamMember.memberId, values.memberId),
+      eq(teamMember.roleDefinitionId, values.roleDefinitionId),
+      isNull(teamMember.leftAt),
+    ),
+    columns: { id: true },
+  });
+  if (existing !== undefined) {
+    throw new OperationError(
+      "conflict",
+      "Ta osoba ma już tę rolę w tym zespole.",
+    );
+  }
+}
+
+export async function insertTeamMember(
+  tx: Transaction,
+  values: {
+    teamId: string;
+    memberId: string;
+    roleDefinitionId: string;
+    joinedAt?: Date;
+    leftAt?: Date | null;
+  },
+): Promise<TeamMemberRow> {
+  const { joinedAt, leftAt } = values;
+  if (
+    joinedAt !== undefined &&
+    leftAt != null &&
+    toFormDate(leftAt) < toFormDate(joinedAt)
+  ) {
+    throw new OperationError(
+      "invalid",
+      "Data zakończenia nie może być wcześniejsza niż data dołączenia.",
+      "leftAt",
+    );
+  }
+  // A finished membership is history and may repeat an active one.
+  if (leftAt == null) {
+    await assertNotYetInTeam(tx, values);
+  }
+  const [created] = await tx.insert(teamMember).values(values).returning();
+  return created;
+}
+
+/** Teams have no unique name in the database, so a repeated call is caught here. */
+export async function assertTeamNameFree(
+  tx: Transaction,
+  projectId: string,
+  name: string,
+) {
+  const existing = await tx.query.team.findFirst({
+    where: and(
+      eq(team.projectId, projectId),
+      sql`lower(${team.name}) = lower(${name})`,
+    ),
+    columns: { id: true },
+  });
+  if (existing !== undefined) {
+    throw new OperationError("conflict", TEAM_NAME_TAKEN_MESSAGE);
+  }
 }
 
 /**
@@ -68,13 +149,14 @@ export async function assignMemberToTeam(
     newTeamName?: string;
     roleDefinitionId: string;
   },
-): Promise<typeof team.$inferSelect> {
-  let teamRow: typeof team.$inferSelect | undefined;
+): Promise<TeamRow> {
+  let teamRow: TeamRow | undefined;
   if (values.teamId === "new") {
     const name = values.newTeamName?.trim() ?? "";
     if (name === "") {
-      throw new Error("Podaj nazwę nowego zespołu.");
+      throw new OperationError("invalid", "Podaj nazwę nowego zespołu.");
     }
+    await assertTeamNameFree(tx, values.projectId, name);
     [teamRow] = await tx
       .insert(team)
       .values({ projectId: values.projectId, name })
@@ -85,7 +167,10 @@ export async function assignMemberToTeam(
     });
   }
   if (teamRow?.projectId !== values.projectId) {
-    throw new Error("Nie znaleziono zespołu w tym projekcie.");
+    throw new OperationError(
+      "not_found",
+      "Nie znaleziono zespołu w tym projekcie.",
+    );
   }
   await insertTeamMember(tx, {
     teamId: teamRow.id,
@@ -95,25 +180,71 @@ export async function assignMemberToTeam(
   return teamRow;
 }
 
+/**
+ * Changes only the given fields. Duplicates are checked only when the edit could
+ * create one, so older rows can still be corrected or ended.
+ */
 export async function updateTeamMemberRow(
   tx: Transaction,
   teamMemberId: string,
-  values: { roleDefinitionId: string; joinedAt: Date; leftAt: Date | null },
-): Promise<void> {
-  await tx
+  values: { roleDefinitionId?: string; joinedAt?: Date; leftAt?: Date | null },
+): Promise<TeamMemberRow> {
+  const existing = await tx.query.teamMember.findFirst({
+    where: eq(teamMember.id, teamMemberId),
+  });
+  if (existing === undefined) {
+    throw new OperationError(
+      "not_found",
+      "Nie znaleziono członkostwa w zespole.",
+    );
+  }
+  const next = {
+    ...existing,
+    roleDefinitionId: values.roleDefinitionId ?? existing.roleDefinitionId,
+    joinedAt: values.joinedAt ?? existing.joinedAt,
+    leftAt: values.leftAt === undefined ? existing.leftAt : values.leftAt,
+  };
+  // Calendar days: someone may join and leave on the same day.
+  const leftOn = toOptionalFormDate(next.leftAt);
+  const joinedOn = toOptionalFormDate(next.joinedAt);
+  if (leftOn !== null && joinedOn !== null && leftOn < joinedOn) {
+    throw new OperationError(
+      "invalid",
+      "Data zakończenia nie może być wcześniejsza niż data dołączenia.",
+      "leftAt",
+    );
+  }
+  const roleChanged = next.roleDefinitionId !== existing.roleDefinitionId;
+  if (next.leftAt === null && (roleChanged || existing.leftAt !== null)) {
+    await assertNotYetInTeam(tx, next);
+  }
+  const [updated] = await tx
     .update(teamMember)
-    .set(values)
-    .where(eq(teamMember.id, teamMemberId));
+    .set({
+      roleDefinitionId: next.roleDefinitionId,
+      joinedAt: next.joinedAt,
+      leftAt: next.leftAt,
+    })
+    .where(eq(teamMember.id, teamMemberId))
+    .returning();
+  return updated;
 }
 
 export async function leaveTeam(
   tx: Transaction,
   teamMemberId: string,
 ): Promise<void> {
-  await tx
+  const left = await tx
     .update(teamMember)
     .set({ leftAt: new Date() })
-    .where(eq(teamMember.id, teamMemberId));
+    .where(and(eq(teamMember.id, teamMemberId), isNull(teamMember.leftAt)))
+    .returning({ id: teamMember.id });
+  if (left.length === 0) {
+    throw new OperationError(
+      "conflict",
+      "To członkostwo w zespole jest już zakończone.",
+    );
+  }
 }
 
 /** Deletes the team together with its access rules. */
@@ -141,6 +272,26 @@ export async function deleteProjectRecord(
   await tx.delete(project).where(eq(project.id, projectId));
 }
 
+/**
+ * What a status change implies, the same on every path: completing sets the
+ * end date and becoming active dates a project that never started. Nothing is
+ * cleared, so undoing a mistaken change loses nothing; the end date only
+ * counts (and is shown) while the project is completed.
+ */
+export function statusChangeFields(
+  before: Pick<ProjectRow, "status" | "startedAt">,
+  status: ProjectStatusValue,
+  now = new Date(),
+): Partial<typeof project.$inferInsert> {
+  if (status === before.status) {
+    return {};
+  }
+  return {
+    ...(status === "completed" && { endedAt: now }),
+    ...(status === "active" && before.startedAt === null && { startedAt: now }),
+  };
+}
+
 /** Appends a status history entry and makes it the project's status. */
 export async function addProjectStatus(
   tx: Transaction,
@@ -148,23 +299,17 @@ export async function addProjectStatus(
   status: ProjectStatusValue,
 ): Promise<void> {
   await tx.insert(projectStatus).values({ projectId, status });
-  const existing = await tx.query.project.findFirst({
-    where: eq(project.id, projectId),
-    columns: { startedAt: true },
-  });
-  const now = new Date();
-  await tx
+  const existing = await requireProject(tx, projectId);
+  const [updated] = await tx
     .update(project)
     .set({
       status,
-      updatedAt: now,
-      ...(status === "completed" && { endedAt: now }),
-      ...(status === "active" &&
-        existing?.startedAt === null && {
-          startedAt: now,
-        }),
+      updatedAt: new Date(),
+      ...statusChangeFields(existing, status),
     })
-    .where(eq(project.id, projectId));
+    .where(eq(project.id, projectId))
+    .returning();
+  assertProjectDatesOrdered(updated);
 }
 
 /** Removes a history entry; the latest remaining one becomes the status. */
@@ -176,24 +321,29 @@ export async function deleteProjectStatusRecord(
     where: eq(projectStatus.id, statusEntryId),
   });
   if (entry === undefined) {
-    throw new Error("Nie znaleziono wpisu statusu.");
+    throw new OperationError("not_found", "Nie znaleziono wpisu statusu.");
   }
   const statuses = await tx.query.projectStatus.findMany({
     where: eq(projectStatus.projectId, entry.projectId),
     orderBy: (row, { desc }) => desc(row.createdAt),
   });
   if (statuses.length <= 1) {
-    throw new Error("Nie można usunąć ostatniego wpisu statusu.");
+    throw new OperationError(
+      "conflict",
+      "Nie można usunąć ostatniego wpisu statusu.",
+    );
   }
 
   await tx.delete(projectStatus).where(eq(projectStatus.id, statusEntryId));
 
   const latestStatus = statuses.find((row) => row.id !== statusEntryId)?.status;
   if (latestStatus !== undefined) {
-    await tx
+    const [updated] = await tx
       .update(project)
       .set({ status: latestStatus, updatedAt: new Date() })
-      .where(eq(project.id, entry.projectId));
+      .where(eq(project.id, entry.projectId))
+      .returning();
+    assertProjectDatesOrdered(updated);
   }
 }
 
@@ -201,6 +351,187 @@ export async function deleteProjectStatusRecord(
 export interface ProjectRepositoryChange {
   removedIds: string[];
   added: { fullName: string; id: number }[];
+}
+
+/** Creates the project with its first status entry and linked repositories. */
+export async function insertProjectRecord(
+  tx: Transaction,
+  values: ProjectDetailsValues,
+  repositories: ProjectRepositoryChange["added"],
+): Promise<ProjectRow> {
+  await assertSlugFree(tx, values.slug);
+  const [created] = await tx
+    .insert(project)
+    .values({
+      name: values.name,
+      slug: values.slug,
+      status: values.status,
+      visibility: values.visibility,
+      productionUrl: emptyToNull(values.productionUrl),
+      driveFolderUrl: emptyToNull(values.driveFolderUrl),
+      projectCardDriveUrl: emptyToNull(values.projectCardDriveUrl),
+      reportDriveUrl:
+        values.status === "completed"
+          ? emptyToNull(values.reportDriveUrl)
+          : null,
+      // An old project entered with only its end has no known start.
+      startedAt:
+        parseFormDate(values.startedAt) ??
+        (values.status === "completed" && (values.endedAt ?? "") !== ""
+          ? null
+          : new Date()),
+      // Only a completed project has an end; it may be unknown for old ones.
+      endedAt:
+        values.status === "completed" ? parseFormDate(values.endedAt) : null,
+      leaderboardLimit: values.leaderboardLimit,
+      leaderboardIncludeExternal: values.leaderboardIncludeExternal,
+      leaderboardIncludeBots: values.leaderboardIncludeBots,
+    })
+    .returning();
+  assertProjectDatesOrdered(created);
+  await tx
+    .insert(projectStatus)
+    .values({ projectId: created.id, status: values.status });
+  await linkRepositories(tx, created.id, repositories);
+  return created;
+}
+
+async function linkRepositories(
+  tx: Transaction,
+  projectId: string,
+  repositories: ProjectRepositoryChange["added"],
+): Promise<void> {
+  if (repositories.length === 0) {
+    return;
+  }
+  await tx.insert(projectRepository).values(
+    repositories.map((repo) => ({
+      projectId,
+      githubRepoFullName: repo.fullName,
+      githubRepoId: String(repo.id),
+    })),
+  );
+}
+
+/** undefined = unchanged (drizzle skips it), blank = cleared. */
+function optionalColumn(value: string | undefined): string | null | undefined {
+  return value === undefined ? undefined : emptyToNull(value);
+}
+
+/** Writes the given fields and adds a history entry when the status changes. */
+async function saveProjectFields(
+  tx: Transaction,
+  existing: ProjectRow,
+  values: Partial<ProjectDetailsValues>,
+  overrides: Partial<typeof project.$inferInsert>,
+): Promise<ProjectRow> {
+  const implied =
+    values.status === undefined
+      ? {}
+      : statusChangeFields(existing, values.status);
+  if (values.slug !== undefined && values.slug !== existing.slug) {
+    await assertSlugFree(tx, values.slug);
+  }
+  const [updated] = await tx
+    .update(project)
+    .set({
+      ...implied,
+      name: values.name,
+      slug: values.slug,
+      status: values.status,
+      visibility: values.visibility,
+      productionUrl: optionalColumn(values.productionUrl),
+      driveFolderUrl: optionalColumn(values.driveFolderUrl),
+      projectCardDriveUrl: optionalColumn(values.projectCardDriveUrl),
+      reportDriveUrl: optionalColumn(values.reportDriveUrl),
+      startedAt: parseFormDate(values.startedAt) ?? implied.startedAt,
+      leaderboardLimit: values.leaderboardLimit,
+      leaderboardIncludeExternal: values.leaderboardIncludeExternal,
+      leaderboardIncludeBots: values.leaderboardIncludeBots,
+      updatedAt: new Date(),
+      ...overrides,
+    })
+    .where(eq(project.id, existing.id))
+    .returning();
+  assertProjectDatesOrdered(updated);
+  if (updated.status !== existing.status) {
+    await tx
+      .insert(projectStatus)
+      .values({ projectId: existing.id, status: updated.status });
+  }
+  return updated;
+}
+
+/** A completed project can't start after it ended, whichever path saves it. */
+function assertProjectDatesOrdered(
+  row: Pick<ProjectRow, "status" | "startedAt" | "endedAt">,
+): void {
+  if (
+    row.status === "completed" &&
+    row.startedAt !== null &&
+    row.endedAt !== null &&
+    toFormDate(row.startedAt) > toFormDate(row.endedAt)
+  ) {
+    throw new OperationError(
+      "invalid",
+      "Data rozpoczęcia nie może być późniejsza niż data zakończenia projektu.",
+      "startedAt",
+    );
+  }
+}
+
+/** The database guards this too, but its error can't be shown at the field. */
+async function assertSlugFree(tx: Transaction, slug: string): Promise<void> {
+  const existing = await tx.query.project.findFirst({
+    where: eq(project.slug, slug),
+    columns: { id: true },
+  });
+  if (existing !== undefined) {
+    throw new OperationError("conflict", PROJECT_SLUG_TAKEN_MESSAGE, "slug");
+  }
+}
+
+async function requireProject(
+  tx: Transaction,
+  projectId: string,
+): Promise<ProjectRow> {
+  const existing = await tx.query.project.findFirst({
+    where: eq(project.id, projectId),
+  });
+  if (existing === undefined) {
+    throw new OperationError("not_found", "Nie znaleziono projektu.");
+  }
+  return existing;
+}
+
+/** The form hides the report link until then; the API has to say it. */
+export function assertReportAllowed(
+  status: ProjectStatusValue,
+  reportDriveUrl: string | undefined,
+): void {
+  if (status !== "completed" && emptyToNull(reportDriveUrl) !== null) {
+    throw new OperationError(
+      "invalid",
+      "Raport można dodać tylko do zakończonego projektu.",
+    );
+  }
+}
+
+/**
+ * Changes only the given fields; roles, teams and repositories stay. Completing
+ * the project sets its end date, as adding a status entry does; a project that
+ * isn't completed has none.
+ */
+export async function updateProjectDetails(
+  tx: Transaction,
+  projectId: string,
+  values: Partial<ProjectDetailsValues>,
+): Promise<{ before: ProjectRow; after: ProjectRow }> {
+  const before = await requireProject(tx, projectId);
+  const status = values.status ?? before.status;
+  assertReportAllowed(status, values.reportDriveUrl);
+  const after = await saveProjectFields(tx, before, values, {});
+  return { before, after };
 }
 
 /**
@@ -214,71 +545,72 @@ export async function updateProjectRecord(
   values: ProjectFormValues,
   repositories: ProjectRepositoryChange | null,
 ): Promise<number> {
-  const existing = await tx.query.project.findFirst({
-    where: eq(project.id, projectId),
+  const existing = await requireProject(tx, projectId);
+  // The form saves every field, so it must not undo a change made since it
+  // was opened, e.g. a status set through the API.
+  if (
+    values.loadedUpdatedAt !== undefined &&
+    values.loadedUpdatedAt !== existing.updatedAt.toISOString()
+  ) {
+    throw new OperationError("conflict", STALE_FORM_MESSAGE);
+  }
+  await saveProjectFields(tx, existing, values, {
+    // The form sends every field, so a missing one is blank.
+    productionUrl: emptyToNull(values.productionUrl),
+    driveFolderUrl: emptyToNull(values.driveFolderUrl),
+    projectCardDriveUrl: emptyToNull(values.projectCardDriveUrl),
+    // The form only shows the report of a completed project, so otherwise
+    // the stored link stays, as on every other path.
+    reportDriveUrl:
+      values.status === "completed"
+        ? emptyToNull(values.reportDriveUrl)
+        : undefined,
   });
-  const startsWithStatusChange =
-    existing?.startedAt === null &&
-    existing.status !== "active" &&
-    values.status === "active";
 
-  await tx
-    .update(project)
-    .set({
-      name: values.name,
-      slug: values.slug,
-      status: values.status,
-      visibility: values.visibility,
-      productionUrl: emptyToNull(values.productionUrl),
-      driveFolderUrl: emptyToNull(values.driveFolderUrl),
-      projectCardDriveUrl: emptyToNull(values.projectCardDriveUrl),
-      reportDriveUrl:
-        values.status === "completed"
-          ? emptyToNull(values.reportDriveUrl)
-          : null,
-      startedAt:
-        parseFormDate(values.startedAt) ??
-        (startsWithStatusChange ? new Date() : undefined),
-      leaderboardLimit: values.leaderboardLimit,
-      leaderboardIncludeExternal: values.leaderboardIncludeExternal,
-      leaderboardIncludeBots: values.leaderboardIncludeBots,
-      updatedAt: new Date(),
-    })
-    .where(eq(project.id, projectId));
-
-  if (existing !== undefined && existing.status !== values.status) {
-    await tx.insert(projectStatus).values({ projectId, status: values.status });
+  const definitions =
+    values.projectRoles.length === 0
+      ? []
+      : await tx.query.roleDefinition.findMany({
+          where: inArray(
+            roleDefinition.id,
+            values.projectRoles.map((role) => role.roleDefinitionId),
+          ),
+        });
+  const definitionById = new Map(definitions.map((role) => [role.id, role]));
+  // The form lists the project-wide roles only.
+  const stored = await tx.query.roleAssignment.findMany({
+    where: eq(roleAssignment.projectId, projectId),
+    with: { roleDefinition: { columns: { scope: true } } },
+  });
+  const shown = stored.filter((row) => row.roleDefinition.scope === "project");
+  if (
+    values.projectRolesVersion !== undefined &&
+    values.projectRolesVersion !== roleRowsVersion(shown)
+  ) {
+    throw new OperationError("conflict", STALE_ROLES_MESSAGE, "projectRoles");
   }
-
-  await tx
-    .delete(roleAssignment)
-    .where(eq(roleAssignment.projectId, projectId));
-  if (values.projectRoles.length > 0) {
-    const definitions = await tx.query.roleDefinition.findMany({
-      where: inArray(
-        roleDefinition.id,
-        values.projectRoles.map((role) => role.roleDefinitionId),
-      ),
-    });
-    const definitionById = new Map(definitions.map((role) => [role.id, role]));
-    await tx.insert(roleAssignment).values(
-      values.projectRoles.map((role) => {
-        const definition = definitionById.get(role.roleDefinitionId);
-        if (definition?.scope !== "project") {
-          throw new Error("Wybrana rola nie jest rolą całego projektu.");
-        }
-        return {
-          memberId: role.memberId,
-          roleDefinitionId: role.roleDefinitionId,
-          boardTermId: null,
-          sectionId: null,
-          projectId,
-          startedAt: parseFormDate(role.startedAt) ?? new Date(),
-          endedAt: parseFormDate(role.endedAt),
-        };
-      }),
-    );
-  }
+  await syncRoleAssignments(
+    tx,
+    shown,
+    values.projectRoles.map((role) => {
+      const definition = definitionById.get(role.roleDefinitionId);
+      if (definition?.scope !== "project") {
+        throw new OperationError(
+          "invalid",
+          "Wybrana rola nie jest rolą całego projektu.",
+        );
+      }
+      return {
+        memberId: role.memberId,
+        roleDefinitionId: role.roleDefinitionId,
+        boardTermId: null,
+        sectionId: null,
+        projectId,
+        startedAt: parseFormDate(role.startedAt) ?? new Date(),
+        endedAt: parseFormDate(role.endedAt),
+      };
+    }),
+  );
 
   if (repositories === null) {
     return 0;
@@ -293,20 +625,8 @@ export async function updateProjectRecord(
         ),
       );
   }
-  if (repositories.added.length === 0) {
-    return 0;
-  }
-  const inserted = await tx
-    .insert(projectRepository)
-    .values(
-      repositories.added.map((repo) => ({
-        projectId,
-        githubRepoFullName: repo.fullName,
-        githubRepoId: String(repo.id),
-      })),
-    )
-    .returning();
-  return inserted.length;
+  await linkRepositories(tx, projectId, repositories.added);
+  return repositories.added.length;
 }
 
 /** Members a project form save can change: current ones and newly named role holders. */

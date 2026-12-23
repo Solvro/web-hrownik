@@ -20,13 +20,15 @@ import {
   listIntegrationProviders,
 } from "@/lib/access/views";
 import { getCurrentMember } from "@/lib/current-member";
+import { toFormDate, toOptionalFormDate } from "@/lib/form-dates";
 import {
   isRepositoryRegistered,
   repositorySelectionId,
 } from "@/lib/github-repository-id";
 import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
-import { toProjectStartDate } from "@/lib/project-dates";
+import { projectEndDate } from "@/lib/project-dates";
+import { roleRowsVersion } from "@/lib/roles/assignment-version";
 import { getRoleAssignmentAccess } from "@/lib/roles/authority";
 
 export default async function EditProjectPage({
@@ -157,7 +159,7 @@ export default async function EditProjectPage({
       .map((row) => row.memberId)
       .filter((id): id is string => id !== null),
   );
-  const projectStartDate = toProjectStartDate(projectRow.startedAt);
+  const projectStartDate = toOptionalFormDate(projectRow.startedAt);
 
   const assignmentAccess = await getRoleAssignmentAccess(currentMember?.id, {
     projectId: projectRow.id,
@@ -207,6 +209,13 @@ export default async function EditProjectPage({
           leaderboardIncludeExternal: projectRow.leaderboardIncludeExternal,
           leaderboardIncludeBots: projectRow.leaderboardIncludeBots,
           repositoryIds: linkedRepoIds,
+          endedAt: toOptionalFormDate(projectEndDate(projectRow)) ?? "",
+          loadedUpdatedAt: projectRow.updatedAt.toISOString(),
+          projectRolesVersion: roleRowsVersion(
+            projectRow.roleAssignments.filter(
+              (assignment) => assignment.roleDefinition.scope === "project",
+            ),
+          ),
           projectRoles: projectRow.roleAssignments
             .filter(
               (assignment) =>
@@ -216,11 +225,11 @@ export default async function EditProjectPage({
             .map((assignment) => ({
               memberId: assignment.memberId,
               roleDefinitionId: assignment.roleDefinitionId,
-              startedAt: toDateInput(assignment.startedAt),
+              startedAt: toFormDate(assignment.startedAt),
               endedAt:
                 assignment.endedAt === null
                   ? ""
-                  : toDateInput(assignment.endedAt),
+                  : toFormDate(assignment.endedAt),
             })),
         }}
       />
@@ -296,14 +305,12 @@ export default async function EditProjectPage({
                   availableMembers={availableMembersTyped}
                   projectStartedAt={projectStartDate ?? undefined}
                   projectEndedAt={
-                    projectRow.endedAt === null
-                      ? undefined
-                      : toDateInput2(projectRow.endedAt)
+                    toOptionalFormDate(projectEndDate(projectRow)) ?? undefined
                   }
                   firstCommitDate={
                     firstEvent === undefined
                       ? undefined
-                      : firstEvent.occurredAt.toISOString().slice(0, 10)
+                      : toFormDate(firstEvent.occurredAt)
                   }
                 />
               </div>
@@ -318,12 +325,4 @@ export default async function EditProjectPage({
       />
     </div>
   );
-}
-
-function toDateInput(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-function toDateInput2(date: Date): string {
-  return date.toISOString().slice(0, 10);
 }

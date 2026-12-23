@@ -44,6 +44,8 @@ import {
 } from "@/components/ui/select";
 import type { TeamGithubChip } from "@/lib/access/github-teams-view";
 import type { AccessTargetRow } from "@/lib/access/views";
+import { CLUB_TIME_ZONE, toClubFormDate } from "@/lib/form-dates";
+import { membershipVersion } from "@/lib/projects/membership-version";
 import type { RoleAssignmentAccess } from "@/lib/roles/access";
 import { allowedRoleIds, assignmentDecisions } from "@/lib/roles/access";
 import {
@@ -291,8 +293,13 @@ export function TeamPanel({
                 <div>
                   <span>{memberRow.fullName}</span>
                   <span className="text-muted-foreground ml-2">
-                    {memberRow.joinedAt.toLocaleDateString("pl-PL")} –{" "}
-                    {memberRow.leftAt?.toLocaleDateString("pl-PL") ?? "obecnie"}
+                    {memberRow.joinedAt.toLocaleDateString("pl-PL", {
+                      timeZone: CLUB_TIME_ZONE,
+                    })}{" "}
+                    –{" "}
+                    {memberRow.leftAt?.toLocaleDateString("pl-PL", {
+                      timeZone: CLUB_TIME_ZONE,
+                    }) ?? "obecnie"}
                   </span>
                 </div>
                 {canManage ? (
@@ -309,10 +316,13 @@ export function TeamPanel({
                             memberRow.memberId,
                           ).includes(role.id),
                       )}
-                      joinedAt={memberRow.joinedAt.toISOString().slice(0, 10)}
+                      joinedAt={toClubFormDate(memberRow.joinedAt)}
                       leftAt={
-                        memberRow.leftAt?.toISOString().slice(0, 10) ?? ""
+                        memberRow.leftAt === null
+                          ? ""
+                          : toClubFormDate(memberRow.leftAt)
                       }
+                      loadedVersion={membershipVersion(memberRow)}
                       projectStartedAt={projectStartedAt}
                       projectEndedAt={projectEndedAt}
                       firstCommitDate={firstCommitDate}
