@@ -28,6 +28,8 @@ export interface ConfirmedSubmit<R extends ConfirmedResult> {
   title?: string;
   confirmLabel?: string;
   destructive?: boolean;
+  /** The change concerns several people: show diff and results per person. */
+  byMember?: boolean;
 }
 
 export interface ResultsContent {
@@ -35,6 +37,7 @@ export interface ResultsContent {
   labels: DescribeLabels;
   planned?: PlannedOperation[];
   description: string;
+  byMember?: boolean;
 }
 
 type ApplyState = Partial<Record<AccessProviderKey, boolean>>;
@@ -71,6 +74,7 @@ function hasLeft(entry: Entry): boolean {
 function resultsContent(
   preview: AccessPreview,
   result: ConfirmedResult,
+  byMember: boolean | undefined,
 ): AccessDialogState {
   return {
     phase: "results",
@@ -78,6 +82,7 @@ function resultsContent(
     labels: preview.labels,
     planned: preview.providers.flatMap(({ operations }) => operations),
     description: SAVED_DESCRIPTION,
+    byMember,
   };
 }
 
@@ -207,7 +212,8 @@ export function createAccessDialogStore({
         return result;
       }
       // Already committed, so shown wherever the person is by now.
-      return (await open(resultsContent(preview, result), result, {
+      const content = resultsContent(preview, result, options.byMember);
+      return (await open(content, result, {
         onShow: () => {
           if (isStillHere()) {
             options.onResults?.(result);
@@ -284,7 +290,7 @@ export function createAccessDialogStore({
       return;
     }
     current.result = result;
-    emit(resultsContent(preview, result));
+    emit(resultsContent(preview, result, options.byMember));
     if (!hasLeft(current)) {
       options.onResults?.(result);
     }

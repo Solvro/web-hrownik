@@ -8,6 +8,7 @@ import {
   BLOCKED_UNAUTHORIZED_MESSAGE,
   PROVIDER_LOCATIVE,
   describePrecondition,
+  groupByMember,
 } from "@/lib/access/describe";
 import type {
   AccessPreview,
@@ -58,16 +59,53 @@ function ProviderSection({
   apply,
   onApplyChange,
   disabled,
+  byMember,
 }: {
   provider: AccessPreviewProvider;
   preview: AccessPreview;
   apply: boolean;
   onApplyChange?: (apply: boolean) => void;
   disabled: boolean;
+  byMember: boolean;
 }) {
   const checkboxId = useId();
-  const showMember = involvesSeveralMembers(provider);
+  const showMember = !byMember && involvesSeveralMembers(provider);
   const canApply = provider.operations.length > 0;
+  const entries = [
+    ...provider.operations.map((operation, index) => ({
+      key: `${index}`,
+      operation,
+      blocked: false,
+      note:
+        operation.precondition === null
+          ? undefined
+          : describePrecondition(operation.precondition, operation.target),
+    })),
+    ...provider.blocked.map(({ operation, reason }, index) => ({
+      key: `blocked-${index}`,
+      operation,
+      blocked: true,
+      note:
+        reason === "unauthorized" || operation.precondition === null
+          ? BLOCKED_UNAUTHORIZED_MESSAGE
+          : describePrecondition(operation.precondition, operation.target),
+    })),
+  ];
+  const rows = (items: typeof entries) =>
+    items.map(({ key, operation, blocked, note }) => (
+      <AccessOperationRow
+        // Operations have no id before they are approved.
+        key={key}
+        operation={operation}
+        labels={preview.labels}
+        avatars={preview.labels.avatars}
+        matchedAccounts={preview.labels.matchedAccounts}
+        showMember={showMember}
+        blocked={blocked}
+        reasons={operation.reasons}
+        note={note}
+      />
+    ));
 
   return (
     <section className="space-y-2 rounded-lg border p-3">
@@ -88,44 +126,24 @@ function ProviderSection({
           rozbieżności.
         </p>
       ) : null}
-      <ul className="space-y-1">
-        {provider.operations.map((operation, index) => (
-          <AccessOperationRow
-            // Operations have no id before they are approved.
-            // eslint-disable-next-line react/no-array-index-key
-            key={index}
-            operation={operation}
-            labels={preview.labels}
-            avatars={preview.labels.avatars}
-            matchedAccounts={preview.labels.matchedAccounts}
-            showMember={showMember}
-            reasons={operation.reasons}
-            note={
-              operation.precondition === null
-                ? undefined
-                : describePrecondition(operation.precondition, operation.target)
-            }
-          />
-        ))}
-        {provider.blocked.map(({ operation, reason }, index) => (
-          <AccessOperationRow
-            // eslint-disable-next-line react/no-array-index-key
-            key={`blocked-${index}`}
-            operation={operation}
-            labels={preview.labels}
-            avatars={preview.labels.avatars}
-            matchedAccounts={preview.labels.matchedAccounts}
-            showMember={showMember}
-            blocked
-            reasons={operation.reasons}
-            note={
-              reason === "unauthorized" || operation.precondition === null
-                ? BLOCKED_UNAUTHORIZED_MESSAGE
-                : describePrecondition(operation.precondition, operation.target)
-            }
-          />
-        ))}
-      </ul>
+      {byMember ? (
+        <ul className="space-y-3">
+          {groupByMember(
+            entries,
+            ({ operation }) => operation.memberId,
+            preview.labels,
+          ).map((group) => (
+            <li key={group.memberId ?? ""} className="space-y-1">
+              {group.name === null ? null : (
+                <p className="text-sm font-medium">{group.name}</p>
+              )}
+              <ul className="space-y-1">{rows(group.items)}</ul>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ul className="space-y-1">{rows(entries)}</ul>
+      )}
     </section>
   );
 }
@@ -141,11 +159,14 @@ export function AccessDiffPanel({
   apply,
   onApplyChange,
   disabled = false,
+  byMember = false,
 }: {
   preview: AccessPreview;
   apply: AccessApplyState;
   onApplyChange?: (provider: AccessProviderKey, apply: boolean) => void;
   disabled?: boolean;
+  /** For changes of several people: a heading per person. */
+  byMember?: boolean;
 }) {
   const providers = preview.providers.filter(
     (provider) => provider.operations.length > 0 || provider.blocked.length > 0,
@@ -166,6 +187,7 @@ export function AccessDiffPanel({
                 }
           }
           disabled={disabled}
+          byMember={byMember}
         />
       ))}
     </div>
