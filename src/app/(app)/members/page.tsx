@@ -43,7 +43,7 @@ export default async function MembersPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-2xl font-semibold">Członkowie</h1>
         {permissions !== null && can(permissions, "members", "write") ? (
-          <div className="flex flex-col gap-2 min-[360px]:flex-row sm:flex-row">
+          <div className="flex flex-col gap-2 sm:flex-row">
             <Button asChild variant="outline" className="w-full sm:w-auto">
               <Link href="/members/import">
                 <FileUp />
