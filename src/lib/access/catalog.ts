@@ -83,7 +83,8 @@ export function targetProblem(target: {
   if (target.deleted) {
     return "deleted";
   }
-  return target.kind === "discord_role" && !target.manageable
+  return (target.kind === "discord_role" || target.kind === "drive") &&
+    !target.manageable
     ? "not_manageable"
     : null;
 }

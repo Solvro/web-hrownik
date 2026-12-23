@@ -39,7 +39,7 @@ import {
 } from "@/components/ui/table";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { suggestAccountMembers } from "@/lib/access/account-name-suggestions";
-import { EXCEPTION_KIND_LABELS } from "@/lib/access/describe";
+import { EXCEPTION_KIND_LABELS, formatHandle } from "@/lib/access/describe";
 import type { DescribeLabels } from "@/lib/access/describe";
 import type { AccessProviderKey } from "@/lib/access/types";
 import type { AccessTargetRow, ExternalAccountRow } from "@/lib/access/views";
@@ -220,7 +220,7 @@ function LinkDialog({
               ? ` „${account.displayName}”`
               : ""}
             {account.handle !== null && account.handle !== ""
-              ? ` (@${account.handle})`
+              ? ` (${formatHandle(account.handle)})`
               : ""}
             . Przed zapisaniem zobaczysz, jakie dostępy się zmienią.
           </DialogDescription>
@@ -366,7 +366,8 @@ export function ExternalAccountsTable({
         </TableHeader>
         <TableBody>
           {rows.map((account) => {
-            const removal = account.discrepancy?.operations[0];
+            // One removal from the guild/org, or one per shared drive.
+            const removals = account.discrepancy?.operations ?? [];
             return (
               <TableRow key={account.id}>
                 <TableCell>
@@ -387,7 +388,7 @@ export function ExternalAccountsTable({
                       </span>
                       {account.handle === null ? null : (
                         <span className="text-muted-foreground text-xs">
-                          @{account.handle}
+                          {formatHandle(account.handle)}
                         </span>
                       )}
                       <span className="text-muted-foreground text-xs">
@@ -447,7 +448,11 @@ export function ExternalAccountsTable({
                     )}
                     {account.teams.length === 0 ? null : (
                       <p>
-                        {provider === "discord" ? "" : "Zespoły: "}
+                        {provider === "github"
+                          ? "Zespoły: "
+                          : provider === "google_drive"
+                            ? "Dyski: "
+                            : ""}
                         {account.teams.join(", ")}
                       </p>
                     )}
@@ -487,19 +492,23 @@ export function ExternalAccountsTable({
                           }
                         />
                       )}
-                      {removal === undefined ? null : (
+                      {removals.length === 0 ? null : (
                         <DeleteButton
                           size="sm"
-                          action={async () => apply([removal])}
+                          action={async () => apply(removals)}
                           confirmMessage={
                             provider === "discord"
                               ? "Usunąć to konto z serwera Discord? Ta osoba straci dostęp do serwera."
-                              : "Usunąć to konto z platformy? HRownik nie zrobi tego automatycznie, decyzja należy do Ciebie."
+                              : provider === "google_drive"
+                                ? "Usunąć ten adres z dysków współdzielonych? Ta osoba straci do nich dostęp."
+                                : "Usunąć to konto z platformy? HRownik nie zrobi tego automatycznie, decyzja należy do Ciebie."
                           }
                         >
                           {provider === "discord"
                             ? "Usuń z serwera"
-                            : "Usuń z platformy"}
+                            : provider === "google_drive"
+                              ? "Usuń z dysku"
+                              : "Usuń z platformy"}
                         </DeleteButton>
                       )}
                     </div>

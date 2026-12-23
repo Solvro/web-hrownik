@@ -36,6 +36,8 @@ const actionLabels: Record<string, string> = {
   login_rename: "Zmiana loginu",
   "operation.skip": "Pominięcie operacji",
   "operation.cancel": "Anulowanie operacji",
+  "target.register": "Dodanie dysku",
+  "target.unregister": "Usunięcie dysku z HRownika",
   scan: "Skan",
 };
 

@@ -488,6 +488,9 @@ export async function runAccessScan(
         const linked = await linkAuthoritativeMatches(tx, provider, [
           ...accountIds.values(),
         ]);
+        if (scope.kind === "full") {
+          await provider.ensureIdentities?.(tx, "all");
+        }
         const memberships = await replaceMemberships(
           tx,
           provider,

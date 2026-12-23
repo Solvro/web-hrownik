@@ -15,6 +15,7 @@ import { externalAccount } from "@/db/schema/access";
 import { member } from "@/db/schema/members";
 import { listMissingDefaultRules } from "@/lib/access/default-rules";
 import type { DiscrepancyArea } from "@/lib/access/discrepancy-area";
+import { historyHref } from "@/lib/access/history-filter";
 import type { AccessProviderKey } from "@/lib/access/types";
 import {
   listAccessEvents,
@@ -68,6 +69,7 @@ async function memberOptions() {
 const MAPPINGS_PAGES: Partial<Record<AccessProviderKey, string>> = {
   discord: "/settings/discord/mappings",
   github: "/settings/github/teams",
+  google_drive: "/settings/google-drive/mappings",
 };
 
 /** „Przegląd": health, last scan with „Skanuj teraz", discrepancy counts. */
@@ -125,6 +127,7 @@ export async function IntegrationDiscrepanciesSection({
         permissions.leadProjectIds.length > 0
       }
       canConfigure={can(permissions, "integrations", "write")}
+      canLink={can(permissions, "integrations", "write")}
     />
   );
 }
@@ -291,7 +294,7 @@ export async function IntegrationHistorySection({
             Tylko operacje dotyczące: {personName ?? "nieznanej osoby"}.
           </span>
           <Link
-            href={`/settings/${provider}/history`}
+            href={historyHref(provider)}
             className="text-foreground hover:underline"
           >
             Pokaż wszystkich

@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   Field,
+  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -338,6 +339,12 @@ export function AccessRuleDialog({
                         ))}
                       </SelectContent>
                     </Select>
+                    {field.value === "organizer" ? (
+                      <FieldDescription>
+                        Menedżerów dysku HRownik nigdy sam nie usuwa ani nie
+                        obniża im poziomu.
+                      </FieldDescription>
+                    ) : null}
                     {fieldState.invalid ? (
                       <FieldError errors={[fieldState.error]} />
                     ) : null}

@@ -57,6 +57,11 @@ export const env = createEnv({
     // Channel the bot creates onboarding invite links for.
     DISCORD_INVITE_CHANNEL_ID: z.string().trim().min(1).optional(),
 
+    // Google Drive shared drive access. The service account is added to each
+    // drive as its manager; no domain-wide delegation.
+    GOOGLE_SERVICE_ACCOUNT_EMAIL: z.email().optional(),
+    GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: z.string().trim().min(1).optional(),
+
     // Bearer token for the scheduled jobs under /api/v1/cron/* (access scan
     // and operation worker); the routes answer 503 while it's unset.
     CRON_SECRET: z.string().trim().min(1).optional(),
@@ -101,6 +106,9 @@ export const env = createEnv({
     DISCORD_BOT_TOKEN: process.env.DISCORD_BOT_TOKEN,
     DISCORD_GUILD_ID: process.env.DISCORD_GUILD_ID,
     DISCORD_INVITE_CHANNEL_ID: process.env.DISCORD_INVITE_CHANNEL_ID,
+    GOOGLE_SERVICE_ACCOUNT_EMAIL: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
+    GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY:
+      process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY,
     CRON_SECRET: process.env.CRON_SECRET,
     TOPWR_API_BASE_URL: process.env.TOPWR_API_BASE_URL,
     WEBSITE_REVALIDATE_URL: process.env.WEBSITE_REVALIDATE_URL,

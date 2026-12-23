@@ -373,11 +373,14 @@ export default async function MemberProfilePage({
       ) : null}
 
       <MemberAccessCard
+        memberId={id}
         providers={memberAccess}
         canAct={canActOnAccess}
-        memberId={id}
         canReadHistory={
           permissions !== null && can(permissions, "integrations", "read")
+        }
+        canLink={
+          permissions !== null && can(permissions, "integrations", "write")
         }
       />
 

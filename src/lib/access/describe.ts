@@ -102,13 +102,18 @@ export function targetLabel(
   return labels.targets?.[targetKey(target)] ?? target.id;
 }
 
+/** „@handle"; e-mail addresses (Google accounts) are shown as they are. */
+export function formatHandle(handle: string): string {
+  return handle.includes("@") ? handle : `@${handle}`;
+}
+
 /** „@handle" or the display name; „konto" without either. */
 export function accountName(account: AccountSnapshot | null): string {
   if (account === null) {
     return "brak konta";
   }
   if (account.handle !== null && account.handle !== "") {
-    return `@${account.handle}`;
+    return formatHandle(account.handle);
   }
   return account.displayName ?? account.externalId;
 }
@@ -265,6 +270,9 @@ export function describePrecondition(
   const platform = ACCESS_PROVIDER_LABELS[target.provider];
   switch (precondition) {
     case "missing_identity": {
+      if (target.provider === "google_drive") {
+        return "Nie ma adresu Google. Dodaj go w sekcji „Dostępy” na profilu tej osoby.";
+      }
       return `Członek nie ma powiązanego konta ${platform}. Powiąż konto, żeby wykonać tę zmianę.`;
     }
     case "awaiting_membership": {

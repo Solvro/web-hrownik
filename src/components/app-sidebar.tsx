@@ -4,7 +4,6 @@ import { ChevronsUpDown, LogOut, Plug, User } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { toast } from "sonner";
 
 import logoSolvro from "@/assets/logo_solvro.svg";
 import type { IntegrationNavItem } from "@/components/app-nav-items";
@@ -196,29 +195,14 @@ export function AppSidebar({
                 {integrationNavItems.map((item) => (
                   <SidebarMenuItem key={item.href}>
                     <SidebarMenuButton
-                      asChild={item.comingSoonMessage === undefined}
+                      asChild
                       isActive={pathname.startsWith(item.href)}
                       tooltip={item.label}
-                      onClick={
-                        item.comingSoonMessage === undefined
-                          ? undefined
-                          : () => {
-                              closeMobileSidebar();
-                              toast.info(item.comingSoonMessage);
-                            }
-                      }
                     >
-                      {item.comingSoonMessage === undefined ? (
-                        <Link href={item.href} onClick={closeMobileSidebar}>
-                          <IntegrationIcon href={item.href} />
-                          <span>{item.label}</span>
-                        </Link>
-                      ) : (
-                        <>
-                          <IntegrationIcon href={item.href} />
-                          <span>{item.label}</span>
-                        </>
-                      )}
+                      <Link href={item.href} onClick={closeMobileSidebar}>
+                        <IntegrationIcon href={item.href} />
+                        <span>{item.label}</span>
+                      </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}

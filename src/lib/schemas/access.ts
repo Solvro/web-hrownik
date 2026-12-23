@@ -225,6 +225,10 @@ const EXTERNAL_ID_FORMATS: Partial<
       /^[1-9]\d*$/.test(externalId) && Number.isSafeInteger(Number(externalId)),
     message: "ID konta GitHub musi być liczbą",
   },
+  google_drive: {
+    isValid: (externalId) => z.email().safeParse(externalId).success,
+    message: "Podaj poprawny adres e-mail",
+  },
 };
 
 /** Linking an account that isn't in the inventory yet (typed by the board). */
@@ -235,6 +239,16 @@ export const newExternalAccountSchema = z
     handle: z.string().trim().max(200).nullable(),
     displayName: z.string().trim().max(200).nullable(),
   })
+  // A Google account is its e-mail address, compared in lower case.
+  .transform((value) =>
+    value.provider === "google_drive"
+      ? {
+          ...value,
+          externalId: value.externalId.toLowerCase(),
+          handle: value.externalId.toLowerCase(),
+        }
+      : value,
+  )
   .superRefine((value, context) => {
     const format = EXTERNAL_ID_FORMATS[value.provider];
     if (format !== undefined && !format.isValid(value.externalId)) {

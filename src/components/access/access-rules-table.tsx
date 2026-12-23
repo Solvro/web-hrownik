@@ -68,11 +68,16 @@ function TargetProblemBadge({
   target: AccessTargetRow | undefined;
 }) {
   const problem = target === undefined ? null : targetProblem(target);
-  return problem === null ? null : (
+  if (problem === null) {
+    return null;
+  }
+  const notManageable =
+    target?.kind === "drive"
+      ? "HRownik nie jest jego Menedżerem"
+      : "Bot nie może nią zarządzać";
+  return (
     <Badge variant="destructive" className="mt-1 flex w-fit">
-      {problem === "deleted"
-        ? "Już nie istnieje"
-        : "Bot nie może nią zarządzać"}
+      {problem === "deleted" ? "Już nie istnieje" : notManageable}
     </Badge>
   );
 }
