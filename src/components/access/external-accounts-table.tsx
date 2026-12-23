@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/table";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { suggestAccountMembers } from "@/lib/access/account-name-suggestions";
+import { EXCEPTION_KIND_LABELS } from "@/lib/access/describe";
 import type { DescribeLabels } from "@/lib/access/describe";
 import type { AccessProviderKey } from "@/lib/access/types";
 import type { AccessTargetRow, ExternalAccountRow } from "@/lib/access/views";
@@ -420,6 +421,21 @@ export function ExternalAccountsTable({
                   {account.isOwner ? (
                     <Badge variant="outline">Właściciel</Badge>
                   ) : null}
+                  {account.exceptions.map((exception) => (
+                    <div
+                      key={exception.id}
+                      className="mt-1 max-w-[35ch] space-x-1 whitespace-normal"
+                    >
+                      <Badge variant="outline">Wyjątek</Badge>
+                      <span className="text-muted-foreground text-xs wrap-anywhere">
+                        {EXCEPTION_KIND_LABELS[exception.kind]}
+                        {exception.targetLabel === null
+                          ? ""
+                          : ` („${exception.targetLabel}”)`}
+                        : {exception.reason}
+                      </span>
+                    </div>
+                  ))}
                 </TableCell>
                 <TableCell className="w-64 max-w-64 text-sm whitespace-normal">
                   <div className="max-w-[35ch] space-y-1 wrap-anywhere">

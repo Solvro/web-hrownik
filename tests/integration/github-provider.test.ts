@@ -132,6 +132,20 @@ function form() {
   };
 }
 
+const repoRow = async (externalId: string) => {
+  const account = await accountOf(externalId);
+  await db.insert(externalMembership).values({
+    externalAccountId: account.id,
+    provider: "github",
+    targetKind: "github_repo",
+    targetId: "900",
+    state: "collaborator",
+    accessLevel: "push",
+    seenVia: "scan",
+    seenAt: new Date(),
+  });
+};
+
 describe("provider scan and identity on GitHub", () => {
   let world: FakeOrgWorld;
 
@@ -789,6 +803,32 @@ describe("provider scan and identity on GitHub", () => {
   });
 
   describe("review fixes", () => {
+    it("keeps what a single-account refresh does not read", async () => {
+      addUser(world, 6, "outside");
+      world.outsideCollaborators.add(6);
+      await scanGithub();
+      await repoRow("6");
+
+      await runAccessScan(githubAccessProvider, { accountExternalIds: ["6"] });
+
+      const account = await accountOf("6");
+      expect(account.metadata).toEqual({ outsideCollaborator: true });
+      expect(await holdingsOf("6")).toEqual(["github_repo:900:collaborator"]);
+    });
+
+    it("forgets an outside collaborator a full scan no longer lists", async () => {
+      addUser(world, 6, "outside");
+      world.outsideCollaborators.add(6);
+      await scanGithub();
+      world.outsideCollaborators.delete(6);
+
+      await scanGithub();
+      await runAccessScan(githubAccessProvider, { accountExternalIds: ["6"] });
+
+      const account = await accountOf("6");
+      expect(account.metadata).not.toHaveProperty("outsideCollaborator");
+    });
+
     it("survives a stored team that no longer exists on GitHub", async () => {
       addUser(world, 4, "waiting");
       invite(world, 4);

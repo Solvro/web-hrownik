@@ -31,6 +31,11 @@ const actionLabels: Record<string, string> = {
   "rule.update": "Zmiana reguły",
   "rule.delete": "Usunięcie reguły",
   "target.delegation": "Zmiana delegowania",
+  "delegation.enable": "Włączenie delegowania",
+  "delegation.disable": "Wyłączenie delegowania",
+  login_rename: "Zmiana loginu",
+  "operation.skip": "Pominięcie operacji",
+  "operation.cancel": "Anulowanie operacji",
   scan: "Skan",
 };
 
@@ -70,7 +75,15 @@ export function AccessEventLog({
               <TableCell className="text-muted-foreground text-xs whitespace-nowrap">
                 {row.createdAt.toLocaleString("pl-PL")}
               </TableCell>
-              <TableCell>{actionLabels[row.action] ?? row.action}</TableCell>
+              <TableCell>
+                {actionLabels[row.action] ?? row.action}
+                {/* Other details are internal notes, not written for reading. */}
+                {row.action.startsWith("operation.") && row.detail !== null ? (
+                  <p className="text-muted-foreground min-w-48 text-xs whitespace-normal">
+                    {row.detail}
+                  </p>
+                ) : null}
+              </TableCell>
               <TableCell>{row.subject}</TableCell>
               <TableCell>{row.targetLabel ?? "—"}</TableCell>
               <TableCell>

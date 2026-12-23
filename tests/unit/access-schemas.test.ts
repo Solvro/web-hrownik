@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { operationKey } from "@/lib/access/catalog";
+import { operationKey, targetProblem } from "@/lib/access/catalog";
 import { exceptionExpiry } from "@/lib/access/exceptions";
 import type { AccessRuleFormValues } from "@/lib/schemas/access";
-import { accessRuleFormSchema } from "@/lib/schemas/access";
+import {
+  accessRuleFormSchema,
+  newExternalAccountSchema,
+} from "@/lib/schemas/access";
 
 const rule = (
   overrides: Partial<AccessRuleFormValues>,
@@ -19,6 +22,21 @@ const rule = (
   ...overrides,
 });
 
+describe("newExternalAccountSchema ids", () => {
+  it.each([
+    ["discord", "123456789012345678", true],
+    ["discord", "jan.kowalski", false],
+    ["discord", "12345", false],
+    ["github", "583231", true],
+    ["github", "octocat", false],
+    ["github", "1234567890123456789012345", false],
+    ["google_drive", "jan@student.pwr.edu.pl", true],
+  ] as const)("%s %j → %s", (provider, externalId, valid) => {
+    const account = { provider, externalId, handle: null, displayName: null };
+    expect(newExternalAccountSchema.safeParse(account).success).toBe(valid);
+  });
+});
+
 describe("accessRuleFormSchema levels", () => {
   it.each([
     ["push", true],
@@ -31,6 +49,21 @@ describe("accessRuleFormSchema levels", () => {
       valid,
     );
   });
+});
+
+describe("targetProblem", () => {
+  it.each([
+    ["discord_role", true, true, "deleted"],
+    ["github_team", true, true, "deleted"],
+    ["discord_role", false, false, "not_manageable"],
+    ["discord_role", false, true, null],
+    ["github_team", false, false, null],
+  ] as const)(
+    "%s deleted=%s manageable=%s → %s",
+    (kind, deleted, manageable, problem) => {
+      expect(targetProblem({ kind, deleted, manageable })).toBe(problem);
+    },
+  );
 });
 
 describe("exceptionExpiry", () => {

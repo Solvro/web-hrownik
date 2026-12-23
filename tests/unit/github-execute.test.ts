@@ -190,6 +190,81 @@ describe("executeGithubOperation", () => {
     expect(client.removeOrgMember).toHaveBeenCalledWith("fresh-login");
   });
 
+  it("withdraws a pending invitation whose stored id is missing or outdated", async () => {
+    client.getOrgMembershipDetails.mockResolvedValue({
+      state: "pending",
+      role: "member",
+    });
+    client.removeOrgMember.mockResolvedValue({ alreadyDone: false });
+    // Gone on GitHub: the invitation was sent again since the last scan.
+    client.cancelOrgInvitation.mockResolvedValue({ alreadyDone: true });
+
+    for (const externalRef of [null, "77"]) {
+      client.removeOrgMember.mockClear();
+      await executeGithubOperation(
+        operation({
+          kind: "cancel_invite",
+          actual: {
+            accountId: "acc",
+            target: { provider: "github", kind: "github_org", id: "Solvro" },
+            state: "invited",
+            level: null,
+            externalRef,
+            expiresAt: null,
+            detail: null,
+          },
+        }),
+      );
+      expect(client.removeOrgMember).toHaveBeenCalledWith("fresh-login");
+    }
+    expect(client.cancelOrgInvitation).toHaveBeenCalledTimes(1);
+  });
+
+  it("finds a re-sent e-mail invitation by its address", async () => {
+    client.listOrgInvitations.mockResolvedValue([
+      {
+        id: 88,
+        inviteeLogin: null,
+        email: "Jan@Example.com",
+        role: "direct_member",
+        createdAt: new Date(),
+        expiresAt: new Date("2026-06-08T00:00:00Z"),
+      },
+    ]);
+    client.cancelOrgInvitation
+      .mockResolvedValueOnce({ alreadyDone: true })
+      .mockResolvedValueOnce({ alreadyDone: false });
+    const cancel = operation({
+      kind: "cancel_invite",
+      account: {
+        accountId: "acc",
+        externalId: "email:jan@example.com",
+        handle: null,
+        displayName: "jan@example.com",
+      },
+      actual: {
+        accountId: "acc",
+        target: { provider: "github", kind: "github_org", id: "Solvro" },
+        state: "invited",
+        level: null,
+        externalRef: "77",
+        expiresAt: null,
+        detail: null,
+      },
+    });
+
+    expect(await executeGithubOperation(cancel)).toEqual({
+      status: "succeeded",
+    });
+    expect(client.cancelOrgInvitation).toHaveBeenLastCalledWith(88);
+
+    client.listOrgInvitations.mockResolvedValue([]);
+    client.cancelOrgInvitation.mockResolvedValue({ alreadyDone: true });
+    expect(await executeGithubOperation(cancel)).toMatchObject({
+      detail: "Zaproszenia już nie ma.",
+    });
+  });
+
   it("removes members using their current login", async () => {
     client.getOrgMembershipDetails.mockResolvedValue({
       state: "active",

@@ -1,9 +1,23 @@
 import { RequestError } from "@octokit/request-error";
-import { and, eq, ilike, inArray, isNotNull, isNull } from "drizzle-orm";
+import {
+  and,
+  eq,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 
 import type { Transaction } from "@/db";
 import { db } from "@/db";
-import { accessRule, accessTarget, externalAccount } from "@/db/schema/access";
+import {
+  accessRule,
+  accessTarget,
+  externalAccount,
+  externalMembership,
+} from "@/db/schema/access";
 import { member } from "@/db/schema/members";
 import {
   getGithubOrgName,
@@ -89,6 +103,8 @@ interface GithubScanExtra {
   renames: GithubLoginRename[];
   /** Absent when repository permissions couldn't be read: the old snapshot stays. */
   teamRepos?: TeamRepoRow[];
+  /** Only a full scan reads the list. */
+  outsideCollaboratorIds?: string[];
 }
 
 function isScanExtra(value: unknown): value is GithubScanExtra {
@@ -422,6 +438,7 @@ async function scanAll(): Promise<ScanResult> {
   const extra: GithubScanExtra = {
     renames: findRenames(allAccounts, storedHandles),
     teamRepos: repos?.teamRepos,
+    outsideCollaboratorIds: outsideCollaborators.map(({ id }) => String(id)),
   };
   const names = await getGithubUserNames(allAccounts);
   return {
@@ -582,10 +599,16 @@ async function scanAccounts(
       continue;
     }
     const orgState = await getOrgMembershipDetails(user.login);
+    // This refresh reads neither repository collaborators nor the list of
+    // outside collaborators, so what a full scan stored about them stays.
+    const previous = await loadStoredAccess(externalId);
+    memberships.push(...previous.repositories);
     accounts.push(
       userAccount(user, {
         isBot: user.type === "Bot",
         isOwner: orgState?.role === "admin" && orgState.state === "active",
+        // Someone in the organization is not an outside collaborator.
+        metadata: orgState === null ? previous.metadata : {},
       }),
     );
     if (orgState === null) {
@@ -635,6 +658,40 @@ async function scanAccounts(
     targets: [],
     stats: { accounts: accounts.length },
     extra,
+  };
+}
+
+async function loadStoredAccess(externalId: string): Promise<{
+  metadata: Record<string, unknown>;
+  repositories: ScannedMembership[];
+}> {
+  const account = await db.query.externalAccount.findFirst({
+    where: and(
+      eq(externalAccount.provider, "github"),
+      eq(externalAccount.externalId, externalId),
+    ),
+  });
+  if (account === undefined) {
+    return { metadata: {}, repositories: [] };
+  }
+  const rows = await db.query.externalMembership.findMany({
+    where: and(
+      eq(externalMembership.externalAccountId, account.id),
+      eq(externalMembership.targetKind, "github_repo"),
+    ),
+  });
+  return {
+    metadata: account.metadata,
+    repositories: rows.map((row) => ({
+      accountExternalId: externalId,
+      targetKind: row.targetKind,
+      targetId: row.targetId,
+      state: row.state,
+      level: row.accessLevel,
+      externalRef: row.externalRef,
+      expiresAt: row.expiresAt,
+      detail: row.detail,
+    })),
   };
 }
 
@@ -706,7 +763,31 @@ async function persistGithubScan(
     if (result.extra.teamRepos !== undefined) {
       await persistTeamRepos(tx, result.extra.teamRepos, scanStartedAt);
     }
+    if (result.extra.outsideCollaboratorIds !== undefined) {
+      await forgetFormerCollaborators(tx, result.extra.outsideCollaboratorIds);
+    }
   }
+}
+
+/** Accounts a full scan no longer sees keep their row, but not the mark. */
+async function forgetFormerCollaborators(
+  tx: Transaction,
+  currentIds: readonly string[],
+): Promise<void> {
+  await tx
+    .update(externalAccount)
+    .set({
+      metadata: sql`${externalAccount.metadata} - 'outsideCollaborator'`,
+    })
+    .where(
+      and(
+        eq(externalAccount.provider, "github"),
+        sql`${externalAccount.metadata}->>'outsideCollaborator' = 'true'`,
+        currentIds.length > 0
+          ? notInArray(externalAccount.externalId, [...currentIds])
+          : undefined,
+      ),
+    );
 }
 
 async function getHealth(): Promise<ProviderHealth> {

@@ -144,7 +144,7 @@ describe("access flows", () => {
     ]);
     const newAccount = {
       provider: "discord" as const,
-      externalId: "new",
+      externalId: "100000000000000001",
       handle: "jan-nowy",
       displayName: null,
     };
@@ -154,7 +154,7 @@ describe("access flows", () => {
       preview.providers[0].operations.map(
         ({ kind, account }) => `${kind} ${account?.externalId}`,
       ),
-    ).toEqual(["invite new", "remove_from_platform old"]);
+    ).toEqual(["invite 100000000000000001", "remove_from_platform old"]);
 
     let failing = true;
     provider.respond = (operation) =>

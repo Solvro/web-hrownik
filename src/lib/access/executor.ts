@@ -8,6 +8,7 @@ import {
 } from "@/db/schema/access";
 
 import { isRootTarget, keyOfOperation, targetKey } from "./catalog";
+import { OPERATION_KIND_LABELS } from "./describe";
 import { computeExpectedAccessForMembers } from "./expected";
 import { loadMemberFacts } from "./facts";
 import { withProviderLock } from "./locks";
@@ -323,10 +324,14 @@ async function runOperation(
       .where(eq(accessOperation.id, row.id));
   };
 
-  const recordEvent = async (ok: boolean, detail: string | null) => {
+  const recordEvent = async (
+    ok: boolean,
+    detail: string | null,
+    action: string = row.kind,
+  ) => {
     await db.insert(accessEvent).values({
       provider: row.provider,
-      action: row.kind,
+      action,
       targetKind: row.targetKind,
       targetId: row.targetId,
       externalAccountId: row.externalAccountId,
@@ -383,6 +388,11 @@ async function runOperation(
       ))
     ) {
       await settle({ status: "skipped", lastError: NOT_NEEDED_MESSAGE });
+      await recordEvent(
+        true,
+        `Operacja „${OPERATION_KIND_LABELS[row.kind]}” nie była już potrzebna, więc jej nie wykonaliśmy.`,
+        "operation.skip",
+      );
       return result("skipped", NOT_NEEDED_MESSAGE);
     }
     const { context } = await options.planState();
