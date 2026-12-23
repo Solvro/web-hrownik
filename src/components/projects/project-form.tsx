@@ -77,6 +77,7 @@ export function ProjectForm({
   repoOptions,
   githubProjects,
   linkedGithubProject,
+  offerReportTask = false,
   statusHistory = [],
   memberOptions = [],
   projectRoleDefinitions = [],
@@ -88,6 +89,8 @@ export function ProjectForm({
   projectId?: string;
   repoOptions: { value: string; label: string }[];
   githubProjects: OrgProjectsResult;
+  /** Completing the project can also create the report task on GitHub. */
+  offerReportTask?: boolean;
   /** Stays selectable when GitHub no longer lists it. */
   linkedGithubProject?: { value: string; label: string };
   statusHistory?: { id: string; status: string; createdAt: Date }[];
@@ -423,6 +426,29 @@ export function ProjectForm({
               </Field>
             )}
           />
+          {offerReportTask &&
+          status === "completed" &&
+          defaultValues?.status !== "completed" ? (
+            <Controller
+              name="createReportTask"
+              control={form.control}
+              render={({ field }) => (
+                <Field orientation="horizontal">
+                  <Checkbox
+                    id={field.name}
+                    checked={field.value}
+                    onCheckedChange={(checked) => {
+                      field.onChange(checked === true);
+                    }}
+                  />
+                  <FieldLabel htmlFor={field.name} className="font-normal">
+                    Utwórz na GitHubie zadanie „Wypełnij sprawozdanie” dla
+                    liderów projektu
+                  </FieldLabel>
+                </Field>
+              )}
+            />
+          ) : null}
           {status === "completed" ? (
             <Controller
               name="reportDriveUrl"

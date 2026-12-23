@@ -31,6 +31,7 @@ import { listOrgReposOrEmpty } from "@/lib/integrations/github";
 import { listOrgProjects } from "@/lib/integrations/github-projects";
 import { can, canManageProject, getMemberPermissions } from "@/lib/permissions";
 import { projectEndDate } from "@/lib/project-dates";
+import { isReportTaskConfigured } from "@/lib/projects/report-task";
 import { roleRowsVersion } from "@/lib/roles/assignment-version";
 import { getRoleAssignmentAccess } from "@/lib/roles/authority";
 
@@ -197,6 +198,7 @@ export default async function EditProjectPage({
         projectId={projectRow.id}
         repoOptions={repoOptions}
         githubProjects={githubProjects}
+        offerReportTask={isReportTaskConfigured()}
         linkedGithubProject={
           projectRow.githubProjectNodeId === null
             ? undefined
@@ -233,6 +235,7 @@ export default async function EditProjectPage({
           leaderboardIncludeBots: projectRow.leaderboardIncludeBots,
           repositoryIds: linkedRepoIds,
           githubProjectId: projectRow.githubProjectNodeId ?? "",
+          createReportTask: true,
           endedAt: toOptionalFormDate(projectEndDate(projectRow)) ?? "",
           loadedUpdatedAt: projectRow.updatedAt.toISOString(),
           projectRolesVersion: roleRowsVersion(

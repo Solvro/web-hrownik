@@ -38,6 +38,19 @@ export const env = createEnv({
     // GitHub App's "Webhook secret").
     GITHUB_WEBHOOK_SECRET: z.string().trim().min(1).optional(),
 
+    // Where the "fill in the project report" task of a completed project is
+    // created (owner/name), and optionally the GitHub Project it's added to.
+    GITHUB_REPORTS_REPOSITORY: z
+      .string()
+      .trim()
+      .regex(/^[\w.-]+\/[\w.-]+$/u)
+      .optional(),
+    GITHUB_REPORTS_PROJECT_NUMBER: z.coerce
+      .number()
+      .int()
+      .positive()
+      .optional(),
+
     // Discord automation (invites, role sync) — wired up starting Phase 1.
     DISCORD_BOT_TOKEN: z.string().trim().min(1).optional(),
     DISCORD_GUILD_ID: z.string().trim().min(1).optional(),
@@ -71,6 +84,8 @@ export const env = createEnv({
     GITHUB_APP_CLIENT_ID: process.env.GITHUB_APP_CLIENT_ID,
     GITHUB_APP_CLIENT_SECRET: process.env.GITHUB_APP_CLIENT_SECRET,
     GITHUB_WEBHOOK_SECRET: process.env.GITHUB_WEBHOOK_SECRET,
+    GITHUB_REPORTS_REPOSITORY: process.env.GITHUB_REPORTS_REPOSITORY,
+    GITHUB_REPORTS_PROJECT_NUMBER: process.env.GITHUB_REPORTS_PROJECT_NUMBER,
     DISCORD_BOT_TOKEN: process.env.DISCORD_BOT_TOKEN,
     DISCORD_GUILD_ID: process.env.DISCORD_GUILD_ID,
     DISCORD_INVITE_CHANNEL_ID: process.env.DISCORD_INVITE_CHANNEL_ID,

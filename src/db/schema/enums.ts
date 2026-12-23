@@ -164,3 +164,8 @@ export const knowledgeVisibilityEnum = pgEnum("knowledge_visibility", [
   "project_leads",
   "project",
 ]);
+
+export const projectReportReviewEnum = pgEnum("project_report_review", [
+  "accepted",
+  "returned",
+]);

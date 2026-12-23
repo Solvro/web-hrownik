@@ -82,6 +82,7 @@ Integrations are optional: a provider whose variables are missing is simply disa
 | `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `DISCORD_INVITE_CHANNEL_ID` | Discord bot, server and the channel invites are created in. |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG`              | GitHub App and the organization it is installed on.         |
 | `GITHUB_WEBHOOK_SECRET`                                              | Verifies webhook deliveries.                                |
+| `GITHUB_REPORTS_REPOSITORY`, `GITHUB_REPORTS_PROJECT_NUMBER`         | Optional: tasks for the reports of completed projects.      |
 | `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`                   | OAuth, so members can link their own GitHub account.        |
 
 ### Discord bot
@@ -90,8 +91,8 @@ Enable the **Server Members** privileged intent. Permissions: View Channels, Cre
 
 ### GitHub App
 
-- Organization permissions: Members (read and write) and Projects (read), for connecting a project to a GitHub Project.
-- Repository permissions: Administration (read and write, for team repository permissions), Contents, Issues, Pull requests and Metadata (read). GitHub's Administration write permission also allows deleting repositories. HRownik never does that; it needs the permission only to set team permissions.
+- Organization permissions: Members (read and write) and Projects (read, for connecting a project to a GitHub Project; read and write if `GITHUB_REPORTS_PROJECT_NUMBER` is set).
+- Repository permissions: Administration (read and write, for team repository permissions), Contents, Issues, Pull requests and Metadata (read). `GITHUB_REPORTS_REPOSITORY` additionally needs Issues (read and write). GitHub's Administration write permission also allows deleting repositories. HRownik never does that; it needs the permission only to set team permissions.
 - Webhook URL `<NEXT_PUBLIC_APP_URL>/api/v1/webhooks/github` with the secret from `GITHUB_WEBHOOK_SECRET`. Subscribe to: organization, membership, team, member, repository, installation, installation_repositories, push, pull_request and issues.
 - Callback URL (user authorization): `<NEXT_PUBLIC_APP_URL>/api/v1/github/oauth/callback`.
 

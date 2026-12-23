@@ -41,6 +41,8 @@ export const projectFormSchema = z.object({
   leaderboardLimit: z.int().min(1).max(50),
   leaderboardIncludeExternal: z.boolean(),
   leaderboardIncludeBots: z.boolean(),
+  /** Edit form only: also create the report task when completing. */
+  createReportTask: z.boolean().optional(),
   repositoryIds: z.array(z.string().trim()),
   projectRoles: z.array(projectRoleFormSchema),
   /** Edit form only: the roles it was opened with (`roleRowsVersion`). */
@@ -76,11 +78,25 @@ export const projectFormWithDatesSchema = projectFormSchema.superRefine(
 export const projectDetailsSchema = projectFormSchema.omit({
   repositoryIds: true,
   projectRoles: true,
+  createReportTask: true,
 });
 
 export type ProjectDetailsValues = z.infer<typeof projectDetailsSchema>;
 
 export type ProjectFormValues = z.infer<typeof projectFormSchema>;
+
+/** The board's verdict on a submitted project report. */
+export const reportReviewSchema = z
+  .object({
+    decision: z.enum(["accepted", "returned"]),
+    comment: z.string().trim().max(2000),
+  })
+  .refine((value) => value.decision === "accepted" || value.comment !== "", {
+    error: "Napisz, co trzeba poprawić",
+    path: ["comment"],
+  });
+
+export type ReportReviewValues = z.infer<typeof reportReviewSchema>;
 
 export const teamFormSchema = z.object({
   name: z.string().trim().min(1, "Podaj nazwę zespołu").max(160),

@@ -232,6 +232,13 @@
       "when": 1798002054863,
       "tag": "0032_github_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798002067002,
+      "tag": "0033_project_closing",
+      "breakpoints": true
     }
   ]
 }

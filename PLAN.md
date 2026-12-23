@@ -767,10 +767,12 @@ Pozostała część issue #11 („Dodatkowe miejsca do synchronizacji") i issue 
 - Wymaga katalogu znanych template-repo per stack (do ustalenia z zarządem, jakie stacki/szablony istnieją).
 - Korzysta z Fazy 6: nowe repo od razu dostaje uprawnienia zespołu projektu na GitHubie (`team_repository` + `setTeamRepoPermission`).
 
-## Faza 10 — Zakończenie projektu (częściowo)
+## Faza 10 — Zakończenie projektu (procedura i sprawozdanie zrobione)
 
 - Zrobione: pole `project.report_drive_url` (edytowalne przy statusie `completed`), `ended_at` ustawiane przy zmianie statusu na `completed`, historia statusów w `project_status_history`.
-- Do zrobienia: po zmianie statusu na `completed` utworzenie issue w repo „KN Solvro" przypisanego do liderów projektu („wypełnij sprawozdanie projektu"), z checklistą 4 kroków śledzoną w HRowniku (status checklisty).
+- Zrobione: procedura zakończenia w `project_closing` (`src/lib/projects/closing.ts`). Startuje przy każdej zmianie statusu na `completed` (formularz, historia statusów, API/MCP); projekty zakończone wcześniej lub dodane jako historyczne uruchamia się ręcznie. Kroki: dokument w folderze na Dysku, link w HRowniku (z `report_drive_url`), uzupełnienie, przekazanie zarządowi; liderzy wykonują kroki, `projects:write` przyjmuje albo odsyła z komentarzem do kroku 3. Ponowne otwarcie ukrywa procedurę bez utraty danych.
+- Zrobione: zadanie „Wypełnij sprawozdanie projektu" jako issue w repozytorium `GITHUB_REPORTS_REPOSITORY`, przypisane do liderów z loginem GitHub i opcjonalnie dodane do tablicy `GITHUB_REPORTS_PROJECT_NUMBER`. Powstaje tylko na życzenie (pole w formularzu przy kończeniu albo przycisk na stronie projektu), najwyżej raz, błąd GitHuba nie blokuje zakończenia; po przyjęciu sprawozdania issue jest zamykane (`src/lib/projects/report-task.ts`).
+- Otwarte: przypomnienia o zaległych sprawozdaniach i zbiorczy widok procedur.
 - Po zakończeniu projektu: zespoły przestają dawać dostęp, więc ich role Discord, zespoły GitHub i dyski projektu pojawiają się jako rozbieżności (Fazy 5–7) z sugerowanymi akcjami: odebrać, zostawić (wyjątek) albo obniżyć do `reader`/archiwum; sekcja zespołu w README (Faza 8) dostaje oznaczenie „projekt zakończony".
 
 ## Faza 11 — Wiedza, finanse i spotkania zarządu

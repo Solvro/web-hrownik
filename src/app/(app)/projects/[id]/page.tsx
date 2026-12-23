@@ -11,6 +11,7 @@ import { PageNavigation } from "@/components/page-navigation";
 import { AssignActivityMemberToTeam } from "@/components/projects/assign-activity-member-to-team";
 import { ContributorLeaderboardCard } from "@/components/projects/contributor-leaderboard";
 import { ProjectActivityPanel } from "@/components/projects/project-activity-panel";
+import { ProjectClosingSection } from "@/components/projects/project-closing-section";
 import { ProjectLinkPills } from "@/components/projects/project-link-pills";
 import { TeamPanel } from "@/components/projects/team-panel";
 import { ProjectStatusBadge } from "@/components/status-badge";
@@ -79,11 +80,11 @@ export default async function ProjectPage({
     permissions !== null && canManageProject(permissions, projectId);
   const canAddMembers =
     permissions !== null && can(permissions, "members", "write");
-  const canDeleteProject =
+  const canWriteProjects =
     permissions !== null && can(permissions, "projects", "write");
   const knowledgeViewer = await getKnowledgeViewer();
   // Only the number: the deleter is warned, titles stay with their readers.
-  const articleCount = canDeleteProject
+  const articleCount = canWriteProjects
     ? await db.$count(
         knowledgeArticle,
         eq(knowledgeArticle.projectId, projectId),
@@ -256,7 +257,7 @@ export default async function ProjectPage({
               </Link>
             </Button>
           ) : null}
-          {canDeleteProject ? (
+          {canWriteProjects ? (
             <DeleteButton
               action={deleteProject.bind(null, projectId)}
               preview={previewDeleteProject.bind(null, projectId)}
@@ -291,6 +292,14 @@ export default async function ProjectPage({
         }))}
         projectSlug={projectRow.slug}
       />
+
+      {projectRow.status === "completed" ? (
+        <ProjectClosingSection
+          project={projectRow}
+          canManage={canManage}
+          canReview={canWriteProjects}
+        />
+      ) : null}
 
       <ContributorLeaderboardCard
         weekly={weeklyRanking}

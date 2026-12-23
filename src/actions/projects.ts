@@ -8,7 +8,7 @@ import type * as z from "zod";
 import type { Transaction } from "@/db";
 import { db } from "@/db";
 import { projectRepository, teamRepository } from "@/db/schema/github";
-import { team } from "@/db/schema/projects";
+import { project, team } from "@/db/schema/projects";
 import type { AccessApprovals, AccessPreview } from "@/lib/access/operations";
 import {
   commitWithAccessChanges,
@@ -23,6 +23,15 @@ import { syncRepositories } from "@/lib/integrations/github-activity";
 import type { SyncResult } from "@/lib/integrations/github-activity";
 import { OperationError } from "@/lib/operation-error";
 import { assertCanManageProject } from "@/lib/projects/authorize";
+import type { ClosingStep } from "@/lib/projects/closing";
+import {
+  requestReportTask,
+  retryClosingReportTask,
+  reviewProjectReport,
+  setClosingStep,
+  startProjectClosing,
+  submitProjectReport,
+} from "@/lib/projects/closing";
 import type { ProjectStatusValue } from "@/lib/projects/mutations";
 import {
   prepareAddProjectStatus,
@@ -31,6 +40,7 @@ import {
   prepareDeleteProjectStatus,
   prepareUpdateProject,
 } from "@/lib/projects/operations";
+import { createReportTask } from "@/lib/projects/report-task";
 import {
   prepareAddTeamMember,
   prepareAssignProjectMemberToTeam,
@@ -49,6 +59,7 @@ import {
 } from "@/lib/schemas/projects";
 import type {
   ProjectFormValues,
+  ReportReviewValues,
   TeamFormInput,
   TeamMemberDetailsFormValues,
   assignProjectMemberToTeamSchema,
@@ -89,12 +100,26 @@ export async function updateProject(
   approved: AccessApprovals = {},
 ): Promise<CommittedWithRedirect> {
   const actor = await requireCurrentActor();
+  const change = await prepareUpdateProject(actor, projectId, input);
+  const before = await db.query.project.findFirst({
+    where: eq(project.id, projectId),
+    columns: { status: true },
+  });
   const { result: addedRepositoryCount, executions } = await commitChange(
-    await prepareUpdateProject(actor, projectId, input),
+    change,
     accessApprovalsSchema.parse(approved),
   );
 
-  const { slug } = projectFormSchema.parse(input);
+  const values = projectFormSchema.parse(input);
+  const { slug } = values;
+  if (
+    values.createReportTask === true &&
+    values.status === "completed" &&
+    before?.status !== "completed"
+  ) {
+    // Never throws: a failure shows on the project page with a retry.
+    await createReportTask(projectId);
+  }
   // The slug may have changed, so refresh every project page and the list.
   revalidatePath(PROJECT_PAGE, "page");
   revalidatePath("/projects");
@@ -476,4 +501,47 @@ export async function deleteProject(
 
   revalidatePath("/projects");
   return redirectUnlessResultsMatter("/projects", executions);
+}
+
+/** Runs a step of the closing procedure and refreshes the project page. */
+async function changeClosing(change: (actor: Actor) => Promise<void>) {
+  await change(await requireCurrentActor());
+  revalidatePath(PROJECT_PAGE, "page");
+}
+
+export async function startClosingProcedure(projectId: string) {
+  await changeClosing(async (actor) => startProjectClosing(actor, projectId));
+}
+
+export async function setProjectClosingStep(
+  projectId: string,
+  step: ClosingStep,
+  done: boolean,
+) {
+  await changeClosing(async (actor) =>
+    setClosingStep(actor, projectId, step, done),
+  );
+}
+
+export async function submitReport(projectId: string) {
+  await changeClosing(async (actor) => submitProjectReport(actor, projectId));
+}
+
+export async function reviewReport(
+  projectId: string,
+  input: ReportReviewValues,
+) {
+  await changeClosing(async (actor) =>
+    reviewProjectReport(actor, projectId, input),
+  );
+}
+
+export async function createProjectReportTask(projectId: string) {
+  await changeClosing(async (actor) => requestReportTask(actor, projectId));
+}
+
+export async function closeProjectReportTask(projectId: string) {
+  await changeClosing(async (actor) =>
+    retryClosingReportTask(actor, projectId),
+  );
 }

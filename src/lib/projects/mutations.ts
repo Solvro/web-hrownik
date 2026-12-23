@@ -2,7 +2,13 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import type { DatabaseExecutor, Transaction } from "@/db";
 import { projectRepository } from "@/db/schema/github";
-import { project, projectStatus, team, teamMember } from "@/db/schema/projects";
+import {
+  project,
+  projectClosing,
+  projectStatus,
+  team,
+  teamMember,
+} from "@/db/schema/projects";
 import { roleAssignment, roleDefinition } from "@/db/schema/roles";
 import { deleteRulesForSubject } from "@/lib/access/state";
 import {
@@ -293,6 +299,18 @@ export function statusChangeFields(
   };
 }
 
+/**
+ * Completing a project starts the closing procedure, on every path. A project
+ * that was completed before (or entered as historical) has none until someone
+ * starts it, and completing again continues the earlier one.
+ */
+export async function startClosing(
+  tx: Transaction,
+  projectId: string,
+): Promise<void> {
+  await tx.insert(projectClosing).values({ projectId }).onConflictDoNothing();
+}
+
 /** Appends a status history entry and makes it the project's status. */
 export async function addProjectStatus(
   tx: Transaction,
@@ -311,6 +329,9 @@ export async function addProjectStatus(
     .where(eq(project.id, projectId))
     .returning();
   assertProjectDatesOrdered(updated);
+  if (status === "completed" && existing.status !== "completed") {
+    await startClosing(tx, projectId);
+  }
 }
 
 /** Removes a history entry; the latest remaining one becomes the status. */
@@ -476,6 +497,9 @@ async function saveProjectFields(
     await tx
       .insert(projectStatus)
       .values({ projectId: existing.id, status: updated.status });
+    if (updated.status === "completed") {
+      await startClosing(tx, existing.id);
+    }
   }
   return updated;
 }
