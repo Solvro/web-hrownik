@@ -189,14 +189,19 @@ export const accessApprovalsSchema = z.partialRecord(
 
 /** Shape of an account id per platform; Google uses e-mail addresses. */
 const EXTERNAL_ID_FORMATS: Partial<
-  Record<AccessProviderKey, { pattern: RegExp; message: string }>
+  Record<
+    AccessProviderKey,
+    { isValid: (externalId: string) => boolean; message: string }
+  >
 > = {
   discord: {
-    pattern: DISCORD_SNOWFLAKE,
+    isValid: (externalId) => DISCORD_SNOWFLAKE.test(externalId),
     message: "ID konta Discord składa się z 17–20 cyfr",
   },
   github: {
-    pattern: /^[1-9]\d*$/,
+    // The API takes the id as a number, so it must survive the conversion.
+    isValid: (externalId) =>
+      /^[1-9]\d*$/.test(externalId) && Number.isSafeInteger(Number(externalId)),
     message: "ID konta GitHub musi być liczbą",
   },
 };
@@ -211,7 +216,7 @@ export const newExternalAccountSchema = z
   })
   .superRefine((value, context) => {
     const format = EXTERNAL_ID_FORMATS[value.provider];
-    if (format !== undefined && !format.pattern.test(value.externalId)) {
+    if (format !== undefined && !format.isValid(value.externalId)) {
       context.addIssue({
         code: "custom",
         path: ["externalId"],

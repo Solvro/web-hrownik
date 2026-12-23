@@ -29,6 +29,7 @@ describe("newExternalAccountSchema ids", () => {
     ["discord", "12345", false],
     ["github", "583231", true],
     ["github", "octocat", false],
+    ["github", "1234567890123456789012345", false],
     ["google_drive", "jan@student.pwr.edu.pl", true],
   ] as const)("%s %j → %s", (provider, externalId, valid) => {
     const account = { provider, externalId, handle: null, displayName: null };
