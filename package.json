@@ -48,7 +48,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-hook-form": "^7.93.0",
-    "read-excel-file": "^9.3.20",
+    "read-excel-file": "^9.3.32",
     "recharts": "3.11.3",
     "shadcn": "^4.23.1",
     "sonner": "^2.0.8",
