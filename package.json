@@ -72,7 +72,7 @@
     "lint-staged": "^17.6.1",
     "prettier": "^3.10.2",
     "tailwindcss": "^4",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^6",
     "vitest": "^4.1.12",
     "write-excel-file": "^4.1.21"
